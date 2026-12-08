@@ -2,6 +2,8 @@
 #include <Engine/Base/DynamicLoader.h>
 #include <Engine/Base/FileName.h>
 #include <Engine/Base/Stream.h>
+#include <Engine/Base/Timer.h>
+#include <Engine/Network/Network.h>
 #include <Engine/World/World.h>
 #include <GameMP/Game.h>
 
@@ -18,6 +20,22 @@
 CGame* _pGame = nullptr;
 
 namespace {
+
+using CreateGame = CGame* (*)();
+
+bool UseLocalSession()
+{
+  const CTString path = _fnmApplicationPath + "runtime-session.txt";
+  FILE* file = fopen(path, "r");
+  if (!file) return false;
+  char mode[24];
+  const int fields = fscanf(file, "%23s", mode);
+  fclose(file);
+  if (fields != 1 || strcmp(mode, "single-player") != 0) {
+    throw "runtime-session.txt requires single-player";
+  }
+  return true;
+}
 
 CTFileName ReadWorldName()
 {
@@ -70,6 +88,58 @@ void VerifyMixer()
   sio_puts("SSPS2 RUNTIME: engine mixer played the menu sample");
 }
 
+void FinishGame(CGame* game)
+{
+  game->End();
+  delete game;
+  _pGame = nullptr;
+}
+
+void RunLocalSession(CreateGame create, const CTFileName& world)
+{
+  std::unique_ptr<CGame> pending(create());
+  if (!pending) throw "the game factory returned no game";
+  _pGame = pending.get();
+  try {
+    pending->Initialize(CTFILENAME("Data\\SeriousSam.gms"));
+  } catch (...) {
+    _pGame = nullptr;
+    throw;
+  }
+  std::unique_ptr<CGame, decltype(&FinishGame)> game(pending.release(), FinishGame);
+
+  game->gm_strNetworkProvider = "Local";
+  game->gm_aiStartLocalPlayers[0] = game->gm_iSinglePlayer;
+  for (int slot = 1; slot < 4; ++slot) game->gm_aiStartLocalPlayers[slot] = -1;
+  game->gm_StartSplitScreenCfg = CGame::SSC_PLAY1;
+  CSessionProperties properties;
+  game->SetSinglePlayerSession(properties);
+  sio_puts("SSPS2 SESSION: starting a local single-player game");
+  if (!game->NewGame(world, world, properties)) throw "could not start the local game";
+
+  const TIME start = _pNetwork->GetGameTime();
+  TIME elapsed = 0;
+  for (int frame = 0; frame < 300 && elapsed < 3.0f; ++frame) {
+    _pTimer->HandleTimerHandlers();
+    game->GameMainLoop();
+    elapsed = _pNetwork->GetGameTime() - start;
+    usleep(15000);
+  }
+  const long players = game->GetPlayersCount();
+  const long live = game->GetLivePlayersCount();
+  char message[160];
+  snprintf(message, sizeof(message),
+           "SSPS2 SESSION: %ld players, %ld live, %.2f simulation seconds, EE heap %ld B",
+           players, live, static_cast<double>(elapsed), static_cast<long>(mallinfo().uordblks));
+  sio_puts(message);
+  if (elapsed < 3.0f || players != 1 || live != 1) {
+    throw "the local game did not advance three seconds with a live player";
+  }
+  RenderLoadedWorld(_pNetwork->ga_World);
+  game.reset();
+  sio_puts("SSPS2 SESSION: PASS");
+}
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -83,11 +153,17 @@ int main(int argc, char** argv)
     SE_InitEngine(argc > 0 ? argv[0] : nullptr, "serioussam");
     sio_puts("SSPS2 RUNTIME: engine initialized");
     const std::unique_ptr<CDynamicLoader> symbols(CDynamicLoader::GetInstance(nullptr));
-    if (!symbols->FindSymbol("CPlayer_DLLClass") || !symbols->FindSymbol("GAME_Create")) {
+    auto create = reinterpret_cast<CreateGame>(symbols->FindSymbol("GAME_Create"));
+    if (!symbols->FindSymbol("CPlayer_DLLClass") || !create) {
       throw "missing linked gameplay symbols";
     }
     sio_puts("SSPS2 RUNTIME: registered Player and GAME_Create");
-    LoadWorld(ReadWorldName());
+    const CTFileName world = ReadWorldName();
+    if (UseLocalSession()) {
+      RunLocalSession(create, world);
+    } else {
+      LoadWorld(world);
+    }
     VerifyMixer();
     SE_EndEngine();
     CTStream::DisableStreamHandling();

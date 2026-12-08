@@ -1741,9 +1741,15 @@ void CCollisionInfo::FromBrush(CBrush3D *pbrBrush)
     }}
   }}
 
-  // create a sphere from the relative box
-  ci_absSpheres[0].ms_vCenter = box.Center();
-  ci_absSpheres[0].ms_fR = box.Size().Length()/2;
+  // An empty moving brush still needs a placement, but has no collision extent.
+  // The empty box's sentinel bounds would otherwise span the collision grid.
+  if (box.IsEmpty()) {
+    ci_absSpheres[0].ms_vCenter = FLOAT3D(0, 0, 0);
+    ci_absSpheres[0].ms_fR = 0;
+  } else {
+    ci_absSpheres[0].ms_vCenter = box.Center();
+    ci_absSpheres[0].ms_fR = box.Size().Length()/2;
+  }
   ci_fMinHeight = UpperLimit(1.0f);
   ci_fMaxHeight = LowerLimit(1.0f);
   ci_fHandleY   = 0.0f;

@@ -241,3 +241,21 @@ for 180 frames through the PS2 Graphics Synthesizer. Capture at
 `SSPS2 LIVE: presenting` and check for `SSPS2 LIVE: PASS` in the log.
 Walking, portal traversal and static models are available in the
 separate `serioussam-room` viewer.
+
+For the local single-player smoke test, put `single-player` in
+`runtime-session.txt` next to the ELF. Use a writable copy of the
+fixture with `Controls/`, `Data/Var/`, `Players/`, `Scripts/` and
+`SaveGame/Player0/Quick/` directories. The game can save settings and
+startup checkpoints to those directories. Use the same world and view
+files to render a fixed view from the running session's world after the
+simulation check.
+
+```sh
+PCSX2_HOSTFS=1 PCSX2_TIMEOUT_SECONDS=110 bash ps2/run-pcsx2-headless.sh "$BIOS" \
+    "$FIXTURE/serioussam-runtime-probe.elf" ps2/build/runs \
+    'SSPS2 RUNTIME: PASS' 'SSPS2 SESSION: 1 players'
+```
+
+This check requires one living player and three seconds of game time,
+then shuts down the local session. Controller movement during the session
+and the game camera are outside this test.
