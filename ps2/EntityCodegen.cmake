@@ -32,6 +32,7 @@ set(PS2_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${PS2_GENERATED_DIR}")
 
 set(entity_outputs)
+set(entity_sources)
 foreach(stem IN LISTS ENTITY_STEMS)
   get_filename_component(stem_dir "${stem}" DIRECTORY)
   set(source "${SOURCES}/${stem}.es")
@@ -48,6 +49,43 @@ foreach(stem IN LISTS ENTITY_STEMS)
     VERBATIM
   )
   list(APPEND entity_outputs "${generated}.cpp" "${generated}.h" "${generated}_tables.h")
+  list(APPEND entity_sources "${generated}.cpp")
 endforeach()
 
 add_custom_target(ps2-entities DEPENDS ${entity_outputs})
+
+add_library(ps2-entity-code STATIC EXCLUDE_FROM_ALL
+  ${entity_sources}
+  "${SOURCES}/Entities/Common/Common.cpp"
+  "${SOURCES}/Entities/Common/Debris.cpp"
+  "${SOURCES}/Entities/Common/Particles.cpp"
+  "${SOURCES}/Entities/Common/Stats.cpp"
+  "${SOURCES}/Entities/Common/PathFinding.cpp"
+  "${SOURCES}/Entities/Common/HUD.cpp"
+)
+target_include_directories(ps2-entity-code PRIVATE
+  "${PS2_GENERATED_DIR}" "${SOURCES}/Entities")
+target_link_libraries(ps2-entity-code PRIVATE Engine)
+
+add_library(ps2-game-code STATIC EXCLUDE_FROM_ALL
+  "${SOURCES}/GameMP/Camera.cpp"
+  "${SOURCES}/GameMP/CompMessage.cpp"
+  "${SOURCES}/GameMP/CompModels.cpp"
+  "${SOURCES}/GameMP/Computer.cpp"
+  "${SOURCES}/GameMP/Console.cpp"
+  "${SOURCES}/GameMP/Controls.cpp"
+  "${SOURCES}/GameMP/Game.cpp"
+  "${SOURCES}/GameMP/LCDDrawing.cpp"
+  "${SOURCES}/GameMP/LoadingHook.cpp"
+  "${SOURCES}/GameMP/Map.cpp"
+  "${SOURCES}/GameMP/SessionProperties.cpp"
+  "${SOURCES}/GameMP/WEDInterface.cpp"
+)
+target_include_directories(ps2-game-code PRIVATE "${PS2_GENERATED_DIR}")
+target_link_libraries(ps2-game-code PRIVATE Engine ps2-entity-code)
+
+foreach(target ps2-entity-code ps2-game-code)
+  add_dependencies(${target} ps2-entities)
+  target_compile_definitions(${target} PRIVATE _MT=1 _REENTRANT=1)
+  target_compile_options(${target} PRIVATE -ffunction-sections -fdata-sections)
+endforeach()

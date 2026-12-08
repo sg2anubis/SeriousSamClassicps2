@@ -25,14 +25,6 @@ extern void ClearRenderer(void);
 #include "CompMessage.h"
 #include "Render.h"
 
-#ifdef PLATFORM_UNIX
-#if defined(PLATFORM_DREAMCAST)
-#include <Engine/Base/Dreamcast/DCEvents.h>
-#else
-#include <Engine/Base/SDL/SDLEvents.h>
-#endif
-#endif
-
 extern CGame *_pGame;
 
 static const FLOAT tmComputerFade   = 1.0f;  // how many seconds it takes computer to fade in/out

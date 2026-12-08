@@ -26,7 +26,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #define DECL_DLL 
 #endif
 
-#include "../Global.h"
+#include <Entities/Global.h>
 #include "../Common/Flags.h"
 #include "../Common/Common.h"
 #include "../Common/Particles.h"

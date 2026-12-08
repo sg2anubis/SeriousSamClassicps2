@@ -17,7 +17,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #define __GAME_H 1
 
 #ifdef PLATFORM_UNIX
-#if defined(PLATFORM_DREAMCAST)
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
 #include <Engine/Base/Dreamcast/DCEvents.h>
 #else
 #include <Engine/Base/SDL/SDLEvents.h>

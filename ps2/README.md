@@ -84,6 +84,11 @@ and texture objects. Other hosts can supply an existing native Ecc through
 `-DPS2_ECC_EXECUTABLE=/path/to/ecc`. The world probe links the stream
 subsystem from those objects.
 
+`cmake --build ps2/build --target ps2-game-code --parallel` also compiles the
+generated TFE entities and the game library for the EE. These static
+archives are build targets. The room viewer and the probes still have
+their own entry points.
+
 ## Technology Test room
 
 Build `serioussam-room` with the same EE toolchain and native Ecc. In a
