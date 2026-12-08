@@ -3,6 +3,7 @@
 #include <Engine/Brushes/Brush.h>
 #include <Engine/Entities/Entity.h>
 #include <Engine/Math/Placement.h>
+#include <Engine/Templates/BSP.h>
 #include <Engine/Templates/DynamicArray.cpp>
 
 #include "room_world.h"
@@ -54,16 +55,15 @@ void RoomWorld::ReadPlacements_t(CTStream& stream)
 
   CTString stateName;
   ReadInfo_t(stream, stateName);
-  ULONG background;
-  stream >> background;
+  stream >> backgroundColor;
   if (stream.PeekID_t() == CChunkID("NFID")) {
     stream.GetID_t();
     ULONG nextId;
     stream >> nextId;
   }
   stream.ExpectID_t("BGVW");
-  INDEX backgroundViewer;
-  stream >> backgroundViewer;
+  INDEX backgroundViewerId;
+  stream >> backgroundViewerId;
   stream.ExpectID_t("BRDP");
   CTString backdrop;
   for (int i = 0; i < 3; ++i) stream >> backdrop;
@@ -108,16 +108,24 @@ void RoomWorld::ReadPlacements_t(CTStream& stream)
     }
     ULONG type;
     stream >> type;
-    if (type == CEntity::RT_BRUSH || type == CEntity::RT_FIELDBRUSH) {
-      if (bytes < renderHeaderBytes + static_cast<SLONG>(sizeof(INDEX))) {
-        throw "truncated world brush placement record";
-      }
-      stream.SetPos_t(start + 5 * sizeof(ULONG));
+    const bool brushEntity = type == CEntity::RT_BRUSH || type == CEntity::RT_FIELDBRUSH;
+    const bool backgroundEntity = backgroundViewerId != -1 && id == static_cast<ULONG>(backgroundViewerId);
+    if (brushEntity || backgroundEntity) {
+      stream.SetPos_t(start + 4 * sizeof(ULONG));
+      ULONG flags;
       FLOATmatrix3D rotation;
-      INDEX brush;
-      stream >> rotation >> brush;
-      if (brush < 0 || brush >= brushes.ba_abrBrushes.Count()) throw "invalid world brush index";
-      transforms[brush] = {entry.placement.pl_PositionVector, rotation, true};
+      stream >> flags >> rotation;
+      const RoomBrushTransform transform{entry.placement.pl_PositionVector, rotation, flags, true};
+      if (backgroundEntity) backgroundViewer = transform;
+      if (brushEntity) {
+        if (bytes < renderHeaderBytes + static_cast<SLONG>(sizeof(INDEX))) {
+          throw "truncated world brush placement record";
+        }
+        INDEX brush;
+        stream >> brush;
+        if (brush < 0 || brush >= brushes.ba_abrBrushes.Count()) throw "invalid world brush index";
+        transforms[brush] = transform;
+      }
     }
     stream.SetPos_t(start + bytes);
   }
@@ -129,4 +137,22 @@ const RoomBrushTransform& RoomWorld::Transform_t(const CBrushSector& sector)
   const INDEX index = brushes.ba_abrBrushes.Index(sector.bsc_pbmBrushMip->bm_pbrBrush);
   if (!transforms[index].placed) throw "selected room has no saved brush placement";
   return transforms[index];
+}
+
+std::vector<INDEX> RoomWorld::BackgroundSectors()
+{
+  std::vector<INDEX> sectors;
+  if (!backgroundViewer.placed) return sectors;
+  const DOUBLE3D eye = FLOATtoDOUBLE(backgroundViewer.position);
+  for (INDEX i = 0; i < brushes.ba_apbsc.Count(); ++i) {
+    const auto& sector = *brushes.ba_apbsc[i];
+    CBrush3D* const brush = sector.bsc_pbmBrushMip->bm_pbrBrush;
+    const auto& transform = transforms[brushes.ba_abrBrushes.Index(brush)];
+    if (!transform.placed || !(transform.flags & ENF_BACKGROUND)
+        || (transform.flags & (ENF_DELETED | ENF_HIDDEN))
+        || sector.bsc_pbmBrushMip != brush->GetFirstMip()
+        || !(sector.bsc_ulTempFlags & BSCTF_PRELOADEDBSP)) continue;
+    if (sector.bsc_bspBSPTree.TestSphere(eye, 0.01) >= 0) sectors.push_back(i);
+  }
+  return sectors;
 }

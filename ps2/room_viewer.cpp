@@ -7,6 +7,7 @@
 #include <Engine/Base/Unzip.h>
 #include <Engine/Brushes/Brush.h>
 #include <Engine/Brushes/BrushArchive.h>
+#include <Engine/Graphics/Color.h>
 #include <Engine/Graphics/Texture.h>
 #include <Engine/Templates/DynamicArray.cpp>
 #include <Engine/Templates/StaticArray.cpp>
@@ -108,6 +109,7 @@ constexpr int MaxPortalEdges = 8;
 constexpr int PortalPlaneCapacity = 1 + MaxPortalEdges;
 constexpr int MaxAperturePlanes = 2 * PortalPlaneCapacity;
 constexpr int MaxClippedVertices = 3 + 5 + MaxAperturePlanes;
+constexpr int ForegroundDepth = 128;
 constexpr unsigned MaxTextureSide = 128;
 enum class RoomMode { Still, Pad, Script, Tour, Route };
 
@@ -491,9 +493,12 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransfo
 }
 
 unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
-                     const CameraPlane* aperture = nullptr, int apertureCount = 0)
+                     const CameraPlane* aperture = nullptr, int apertureCount = 0,
+                     bool background = false)
 {
   const float verticalHalfTangent = (gs->Height * 0.5f) / camera.focal;
+  const int depthBase = background ? 1 : ForegroundDepth;
+  const int depthRange = background ? ForegroundDepth - 2 : 65535 - ForegroundDepth;
   unsigned triangles = 0;
   for (auto& surface : surfaces) {
     const RoomTexture& material = *surface.material;
@@ -512,7 +517,7 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
         const float q = 1.0f / v.z;
         const float x = gs->Width * 0.5f + camera.focal * v.x * q;
         const float y = gs->Height * 0.5f - camera.focal * v.y * q;
-        const int depth = 1 + static_cast<int>(Clamp(Near * q, 0.0f, 1.0f) * 65534.0f);
+        const int depth = depthBase + static_cast<int>(Clamp(Near * q, 0.0f, 1.0f) * depthRange);
         projected[i].xyz2 = vertex_to_XYZ2(gs, x, y, depth);
         projected[i].rgbaq = color_to_RGBAQ(0x80, 0x80, 0x80, 0x80, q);
         projected[i].stq = vertex_to_STQ(v.s * q / material.mexWidth, v.t * q / material.mexHeight);
@@ -537,7 +542,18 @@ struct RoomScene {
   std::vector<RoomPortal> portals;
   std::vector<std::unique_ptr<RoomTexture>> materials;
   std::vector<RoomMesh> meshes;
+  std::vector<RoomMesh> background;
 };
+
+bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* material)
+{
+  for (const auto& mesh : meshes) {
+    for (const auto& surface : mesh.surfaces) {
+      if (surface.material == material) return true;
+    }
+  }
+  return false;
+}
 
 void LoadRegion(GSGLOBAL* gs, CBrushArchive& archive, const RoomBrushTransform& transform,
                 INDEX center, bool usePortals, RoomScene& scene)
@@ -564,11 +580,7 @@ void LoadRegion(GSGLOBAL* gs, CBrushArchive& archive, const RoomBrushTransform& 
   }), scene.meshes.end());
   scene.materials.erase(
       std::remove_if(scene.materials.begin(), scene.materials.end(), [&](const std::unique_ptr<RoomTexture>& m) {
-        for (const auto& mesh : scene.meshes) {
-          for (const auto& surface : mesh.surfaces) {
-            if (surface.material == m.get()) return false;
-          }
-        }
+        if (UsesTexture(scene.meshes, m.get()) || UsesTexture(scene.background, m.get())) return false;
         gsKit_TexManager_free(gs, &m->texture);
         return true;
       }), scene.materials.end());
@@ -590,8 +602,9 @@ void LoadRegion(GSGLOBAL* gs, CBrushArchive& archive, const RoomBrushTransform& 
   }
 }
 
-unsigned ProjectScene(GSGLOBAL* gs, const RoomView& view, std::vector<RoomMesh>& meshes,
-                      const std::vector<RoomPortal>& portals, unsigned& throughPortal)
+unsigned ProjectScene(GSGLOBAL* gs, const RoomView& view, RoomScene& scene,
+                      const RoomBrushTransform& backgroundViewer,
+                      unsigned& throughPortal, unsigned& backgroundTriangles)
 {
   const float yaw = view.yaw * DegreesToRadians;
   const float pitch = view.pitch * DegreesToRadians;
@@ -602,27 +615,54 @@ unsigned ProjectScene(GSGLOBAL* gs, const RoomView& view, std::vector<RoomMesh>&
       {sinf(yaw) * cosf(pitch), sinf(pitch), -cosf(yaw) * cosf(pitch)},
       (gs->Width * 0.5f) / HorizontalHalfTangent};
   throughPortal = 0;
-  for (auto& mesh : meshes) {
+  backgroundTriangles = 0;
+  if (!scene.background.empty()) {
+    const CameraTransform backgroundCamera{
+        backgroundViewer.position,
+        camera.right * backgroundViewer.rotation,
+        camera.up * backgroundViewer.rotation,
+        camera.forward * backgroundViewer.rotation,
+        camera.focal};
+    for (auto& mesh : scene.background) {
+      for (auto& surface : mesh.surfaces) surface.vertices.clear();
+      backgroundTriangles += ProjectRoom(gs, backgroundCamera, mesh.surfaces, nullptr, 0, true);
+    }
+  }
+  for (auto& mesh : scene.meshes) {
     for (auto& surface : mesh.surfaces) surface.vertices.clear();
   }
   const auto project = [&](INDEX sector, const CameraPlane* planes, int count) {
-    auto mesh = std::find_if(meshes.begin(), meshes.end(),
+    auto mesh = std::find_if(scene.meshes.begin(), scene.meshes.end(),
                              [&](const RoomMesh& room) { return room.sector == sector; });
     return ProjectRoom(gs, camera, mesh->surfaces, planes, count);
   };
   const unsigned origin = project(view.sector, nullptr, 0);
-  for (const auto& door : portals) {
+  for (const auto& door : scene.portals) {
     if (door.from != view.sector) continue;
     CameraPlane aperture[MaxAperturePlanes];
     const int count = PortalAperture(door, camera, aperture);
     throughPortal += project(door.to, aperture, count);
-    for (const auto& next : portals) {
+    for (const auto& next : scene.portals) {
       if (next.from != door.to || next.to == view.sector) continue;
       const int nextCount = PortalAperture(next, camera, aperture + count);
       throughPortal += project(next.to, aperture, count + nextCount);
     }
   }
   return origin + throughPortal;
+}
+
+void DrawMeshes(GSGLOBAL* gs, std::vector<RoomMesh>& meshes)
+{
+  for (auto& mesh : meshes) {
+    for (auto& surface : mesh.surfaces) {
+      if (surface.vertices.empty()) continue;
+      auto& texture = surface.material->texture;
+      gsKit_TexManager_bind(gs, &texture);
+      if (!texture.Vram) throw "room texture could not be uploaded to the GS";
+      gsKit_prim_list_triangle_goraud_texture_stq_3d(gs, &texture,
+          surface.vertices.size(), surface.vertices.data());
+    }
+  }
 }
 
 void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
@@ -655,10 +695,15 @@ void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
   gsKit_TexManager_init(gs);
   gsKit_TexManager_setmode(gs, ETM_INLINE);
   RoomScene scene;
+  for (const INDEX sector : world.BackgroundSectors()) {
+    CBrushSector& background = *archive.ba_apbsc[sector];
+    scene.background.push_back({sector, LoadSurfaces(background, world.Transform_t(background), scene.materials)});
+  }
   const bool usePortals = mode == RoomMode::Pad || mode == RoomMode::Tour || mode == RoomMode::Route;
   LoadRegion(gs, archive, transform, view.sector, usePortals, scene);
   unsigned throughPortal = 0;
-  unsigned triangles = ProjectScene(gs, view, scene.meshes, scene.portals, throughPortal);
+  unsigned backgroundTriangles = 0;
+  unsigned triangles = ProjectScene(gs, view, scene, world.backgroundViewer, throughPortal, backgroundTriangles);
   if (!triangles) throw "the room camera has no visible textured triangles";
   const RoomView start = view;
   unsigned blocked = 0;
@@ -689,25 +734,22 @@ void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
         dmaKit_wait_fast();
         LoadRegion(gs, archive, transform, view.sector, usePortals, scene);
       }
-      triangles = ProjectScene(gs, view, scene.meshes, scene.portals, throughPortal);
+      triangles = ProjectScene(gs, view, scene, world.backgroundViewer, throughPortal, backgroundTriangles);
     }
-    gsKit_clear(gs, GS_SETREG_RGBAQ(16, 18, 23, 0x80, 0));
-    for (auto& mesh : scene.meshes) {
-      for (auto& surface : mesh.surfaces) {
-        if (surface.vertices.empty()) continue;
-        auto& texture = surface.material->texture;
-        gsKit_TexManager_bind(gs, &texture);
-        if (!texture.Vram) throw "room texture could not be uploaded to the GS";
-        gsKit_prim_list_triangle_goraud_texture_stq_3d(gs, &texture,
-            surface.vertices.size(), surface.vertices.data());
-      }
-    }
+    UBYTE red, green, blue;
+    ColorToRGB(world.backgroundColor, red, green, blue);
+    gsKit_clear(gs, GS_SETREG_RGBAQ(red, green, blue, 0x80, 0));
+    DrawMeshes(gs, scene.background);
+    DrawMeshes(gs, scene.meshes);
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
     gsKit_TexManager_nextFrame(gs);
     if (frame == 0) Trace("SSPS2 ROOM: presenting %s sector %ld, %u triangles, %lu textures",
                           static_cast<const char*>(world.name), view.sector, triangles,
                           static_cast<unsigned long>(scene.meshes.front().surfaces.size()));
+    if (frame == 0 && !scene.background.empty()) {
+      Trace("SSPS2 SKY: anchored background renders %u triangles", backgroundTriangles);
+    }
     if (mode == RoomMode::Tour && (frame == 0 || frame == 120 || frame == 285)) {
       Trace("SSPS2 PORTAL: frame %d sector %ld, %u triangles (%u through portals)",
             frame, view.sector, triangles, throughPortal);

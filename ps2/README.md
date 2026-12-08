@@ -161,5 +161,8 @@ sector 53. The usual `room-view.txt` override uses world coordinates.
 
 The viewer reads the saved brush transforms from the version 9 world-state
 records so the mesh, texture mapping, and collision BSP agree on positions.
+It draws the brush-based background from the saved background viewer and
+reserves a separate depth range so the foreground remains in front of it.
 Without `room-mode.txt`, it runs the same 180-frame fixed-camera test.
-Hatshepsut's brush preview does not run the campaign or instantiate entities.
+The preview shows static brush geometry. Background models, gameplay and
+lighting are outside its scope.
