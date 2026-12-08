@@ -286,7 +286,8 @@ a time to keep their temporary memory bounded. Gameplay submits clipped
 triangles in fixed-size GS batches and bounds each DMA queue before
 submission. Portal openings outside the view are rejected before
 projecting their sectors. Gameplay decodes brush textures when their
-geometry first reaches the view. The play log reports health, level kills,
+geometry first reaches the view and releases EE upload buffers for textures
+held in GS VRAM. The play log reports health, level kills,
 checkpoint reloads and EE heap at exit.
 
 ## Direct gameplay

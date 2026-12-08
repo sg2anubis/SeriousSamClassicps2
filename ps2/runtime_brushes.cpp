@@ -81,4 +81,3 @@ unsigned RuntimeBrushes::Project(CBrushSector& sector, const CameraTransform& ca
   ENDFOR
   return triangles;
 }
-

@@ -46,7 +46,7 @@ public:
   GSGLOBAL* Graphics() const { return graphics.get(); }
   std::size_t TextureCount() const {
     return std::count_if(scene.materials.begin(), scene.materials.end(),
-                         [](const auto& material) { return static_cast<bool>(material->pixels); });
+                         [](const auto& material) { return material->texture.Width != 0; });
   }
 
   void ResetWorld()
@@ -152,6 +152,7 @@ public:
     EnsureRoomQueueSpace(gs, 0);
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
+    if (usePortals) ReleaseUploadedRoomTextures(scene);
     gsKit_TexManager_nextFrame(gs);
     return hudTriangles;
   }

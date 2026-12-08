@@ -321,7 +321,7 @@ RoomTexture* FindOrDecodeTexture(const CTFileName& name,
                                  bool preserveAlpha)
 {
   auto* material = FindRoomTexture(name, materials, preserveAlpha);
-  if (!material->pixels) DecodeTexture(*material, preserveAlpha);
+  if (!material->pixels && !material->texture.Vram) DecodeTexture(*material, preserveAlpha);
   return material;
 }
 
@@ -388,8 +388,10 @@ void SetSurfaceAlphaTest(GSGLOBAL* gs, bool enabled)
   gsKit_set_test(gs, enabled ? GS_ATEST_ON : GS_ATEST_OFF);
 }
 
-bool BindRoomTexture(GSGLOBAL* gs, GSTEXTURE& texture)
+bool BindRoomTexture(GSGLOBAL* gs, RoomTexture& material)
 {
+  auto& texture = material.texture;
+  if (!material.pixels && !texture.Vram) DecodeTexture(material, texture.PSM == GS_PSM_CT32);
   EnsureRoomQueueSpace(gs, 0);
   const bool uploaded = gsKit_TexManager_bind(gs, &texture) != 0;
   if (!texture.Vram) throw "room texture could not be uploaded to the GS";
@@ -429,7 +431,7 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
     bool bound = false;
     const auto submit = [&]() {
       if (!bound) {
-        BindRoomTexture(gs, material.texture);
+        BindRoomTexture(gs, material);
         if (surface.alphaTest) SetSurfaceAlphaTest(gs, true);
         bound = true;
       }
@@ -446,7 +448,7 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
       const int count = ClipTriangle(vertices, nearClip, horizontalHalfTangent,
                                      verticalHalfTangent, aperture, apertureCount);
       if (count < 3) continue;
-      if (!material.pixels) DecodeTexture(material, material.texture.PSM == GS_PSM_CT32);
+      if (!material.texture.Width) DecodeTexture(material, material.texture.PSM == GS_PSM_CT32);
       GSPRIMSTQPOINT projected[MaxClippedVertices];
       for (int i = 0; i < count; ++i) {
         const auto& v = vertices[i];
@@ -484,7 +486,7 @@ unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces)
   for (auto& surface : surfaces) {
     if (surface.vertices.empty()) continue;
     auto& texture = surface.material->texture;
-    uploads += BindRoomTexture(gs, texture);
+    uploads += BindRoomTexture(gs, *surface.material);
     if (surface.alphaTest) SetSurfaceAlphaTest(gs, true);
     for (std::size_t offset = 0; offset < surface.vertices.size(); offset += VerticesPerBatch) {
       const auto count = std::min(surface.vertices.size() - offset, std::size_t(VerticesPerBatch));
@@ -502,6 +504,21 @@ unsigned TextureBytes(const RoomScene& scene)
     if (m->pixels) bytes += gsKit_texture_size(m->texture.Width, m->texture.Height, m->texture.PSM);
   }
   return bytes;
+}
+
+void ReleaseUploadedRoomTextures(RoomScene& scene)
+{
+  bool waited = false;
+  for (const auto& material : scene.materials) {
+    if (!material->pixels || !material->texture.Vram) continue;
+    // Texture packets reference EE pixels until the GIF DMA finishes.
+    if (!waited) {
+      dmaKit_wait_fast();
+      waited = true;
+    }
+    material->texture.Mem = nullptr;
+    material->pixels.reset();
+  }
 }
 
 void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushTransform& transform,

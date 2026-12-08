@@ -88,6 +88,7 @@ void EnsureRoomQueueSpace(GSGLOBAL* gs, std::size_t bytes);
 unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces);
 
 unsigned TextureBytes(const RoomScene& scene);
+void ReleaseUploadedRoomTextures(RoomScene& scene);
 void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushTransform& transform,
                     INDEX center, bool usePortals, RoomScene& scene, RoomTextureName textureName,
                     bool deferTextures = false);
