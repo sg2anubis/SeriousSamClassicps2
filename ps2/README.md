@@ -110,6 +110,26 @@ An optional `room-view.txt` beside the ELF accepts six space-separated values
 in the order `sector x y z yaw pitch`. The angles are in degrees. The default
 view is `3 -185 6 25 83 -5`.
 
+To move around, put `pad` in `room-mode.txt` beside the ELF. The left stick
+moves and strafes, the right stick turns and looks up or down, and Start exits.
+The D-pad moves forward and backward or turns. L1 and R1 strafe. The viewer
+keeps a fixed eye height and uses the sector's saved BSP to keep a small
+sphere around the camera inside the room.
+
+For a headless walk with the same movement and collision code, put `script`
+in `room-mode.txt` and use these runner markers:
+
+```sh
+PCSX2_HOSTFS=1 bash ps2/run-pcsx2-headless.sh "$BIOS" \
+    "$FIXTURE/serioussam-room.elf" ps2/build/runs \
+    'SSPS2 WALK: PASS' 'SSPS2 WALK: frame 350'
+```
+
+The scripted walk submits 420 frames, backs into a wall, then moves away while
+turning. It checks for movement, a blocked step, and visible geometry from a
+final position inside the sector. Without `room-mode.txt`, the viewer runs
+the original 180-frame fixed-camera test.
+
 Headless PCSX2 v2.8.2 on the Ubuntu VM rendered 166 triangles from this sector
 with four textures decoded from `1_00c.gro`. The frame capture confirms the
 authored wall and floor patterns. Physical PS2 verification is pending.

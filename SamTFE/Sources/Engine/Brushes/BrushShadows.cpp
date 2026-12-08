@@ -638,6 +638,10 @@ void CBrushShadowMap::ReadLayers_t( CTStream *pstrm)  // throw char *
   // if some layers are uncalculated
   if (bUncalculated) {
     extern CWorld *_pwoCurrentLoading;  // world that is currently loading
+#ifdef PS2_ROOM_VIEWER
+    // The archive-only viewer keeps the serialized layers but has no world lighting queue.
+    if (_pwoCurrentLoading == nullptr) return;
+#endif
     // add the shadow map for calculation
     _pwoCurrentLoading->wo_baBrushes.ba_lhUncalculatedShadowMaps
       .AddTail(bsm_lnInUncalculatedShadowMaps);

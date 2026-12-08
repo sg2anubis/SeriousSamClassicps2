@@ -121,7 +121,7 @@ if(TARGET ps2-entities)
   add_executable(serioussam-room EXCLUDE_FROM_ALL room_viewer.cpp)
   set_target_properties(serioussam-room PROPERTIES SUFFIX ".elf")
   target_link_libraries(serioussam-room PRIVATE
-    ps2-room-objects Engine ps2-engine-zlib -lgskit -ldmakit -ldebug)
+    ps2-room-objects Engine ps2-engine-zlib -lgskit -ldmakit -lpad -ldebug)
   target_include_directories(serioussam-room PRIVATE "${PS2_GENERATED_DIR}")
   target_compile_definitions(serioussam-room PRIVATE _MT=1 _REENTRANT=1)
   target_link_options(serioussam-room PRIVATE
