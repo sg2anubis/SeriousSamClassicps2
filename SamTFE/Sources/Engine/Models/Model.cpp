@@ -559,6 +559,7 @@ void CModelPatch::Read_t(CTStream *strFile)
   *strFile >> mp_strName;
   CTFileName fnPatchTexture;
   *strFile >> fnPatchTexture;
+#ifndef PS2_ROOM_VIEWER
   try
   {
     mp_toTexture.SetData_t( fnPatchTexture);
@@ -567,6 +568,7 @@ void CModelPatch::Read_t(CTStream *strFile)
   {
     (void) strError;
   }
+#endif
   *strFile >> mp_mexPosition;
   *strFile >> mp_fStretch;
 }
@@ -655,7 +657,9 @@ void CModelData::Clear(void)
   md_mpPatches.Clear();
 #else
   for( i=0; i<MAX_COLOR_NAMES; i++) md_ColorNames[i].Clear();
+#ifndef PS2_ROOM_VIEWER
   for( i=0; i<MAX_TEXTUREPATCHES; i++) md_mpPatches[i].mp_toTexture.SetData_t( CTString(""));
+#endif
 #endif
 
   md_VerticesCt = 0;
@@ -2233,6 +2237,7 @@ void CModelData::Read_t( CTStream *pFile) // throw char *
       {
         CTFileName fnPatchName;
         *pFile >> fnPatchName;
+#ifndef PS2_ROOM_VIEWER
         try
         {
 #ifdef PLATFORM_DREAMCAST
@@ -2245,6 +2250,7 @@ void CModelData::Read_t( CTStream *pFile) // throw char *
         {
           (void) strError;
         }
+#endif
       }
     }
   }

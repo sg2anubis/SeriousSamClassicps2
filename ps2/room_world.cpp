@@ -6,6 +6,8 @@
 #include <Engine/Templates/BSP.h>
 #include <Engine/Templates/DynamicArray.cpp>
 
+#include <algorithm>
+
 #include "room_world.h"
 
 namespace {
@@ -26,7 +28,7 @@ void ReadInfo_t(CTStream& stream, CTString& name)
 
 } // namespace
 
-void RoomWorld::Read_t(const CTFileName& path)
+void RoomWorld::Read_t(const CTFileName& path, const std::vector<ULONG>& modelIds)
 {
   CTFileStream stream;
   stream.Open_t(path);
@@ -40,10 +42,10 @@ void RoomWorld::Read_t(const CTFileName& path)
   stream.DictionaryReadBegin_t();
   brushes.Read_t(&stream);
   stream.DictionaryReadEnd_t();
-  ReadPlacements_t(stream);
+  ReadPlacements_t(stream, modelIds);
 }
 
-void RoomWorld::ReadPlacements_t(CTStream& stream)
+void RoomWorld::ReadPlacements_t(CTStream& stream, const std::vector<ULONG>& modelIds)
 {
   // The current WSTA format stores all entity placements, then sized ENT4 records.
   // Only the brush render header is needed to place this viewer's geometry.
@@ -110,7 +112,9 @@ void RoomWorld::ReadPlacements_t(CTStream& stream)
     stream >> type;
     const bool brushEntity = type == CEntity::RT_BRUSH || type == CEntity::RT_FIELDBRUSH;
     const bool backgroundEntity = backgroundViewerId != -1 && id == static_cast<ULONG>(backgroundViewerId);
-    if (brushEntity || backgroundEntity) {
+    const bool selectedModel = std::find(modelIds.begin(), modelIds.end(), id) != modelIds.end();
+    if (selectedModel && type != CEntity::RT_MODEL) throw "selected entity is not a rendered model";
+    if (brushEntity || backgroundEntity || selectedModel) {
       stream.SetPos_t(start + 4 * sizeof(ULONG));
       ULONG flags;
       FLOATmatrix3D rotation;
@@ -126,10 +130,15 @@ void RoomWorld::ReadPlacements_t(CTStream& stream)
         if (brush < 0 || brush >= brushes.ba_abrBrushes.Count()) throw "invalid world brush index";
         transforms[brush] = transform;
       }
+      if (selectedModel) {
+        models.push_back(ReadRoomModelPlacement_t(stream, id, transform.position, rotation));
+        if (stream.GetPos_t() > start + bytes) throw "truncated placed model data";
+      }
     }
     stream.SetPos_t(start + bytes);
   }
   stream.DictionaryReadEnd_t();
+  if (models.size() != modelIds.size()) throw "one or more selected model IDs are absent from this world";
 }
 
 const RoomBrushTransform& RoomWorld::Transform_t(const CBrushSector& sector)

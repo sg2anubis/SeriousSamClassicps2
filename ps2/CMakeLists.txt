@@ -86,10 +86,14 @@ if(TARGET ps2-entities)
     "${SOURCES}/Engine/Math/Projection_Perspective.cpp"
     "${SOURCES}/Engine/Math/Projection_Simple.cpp"
     "${SOURCES}/Engine/Math/TextureMapping.cpp"
+    "${SOURCES}/Engine/Models/Model.cpp"
+    "${SOURCES}/Engine/Models/Normals.cpp"
+    "${SOURCES}/Engine/Models/RenderModel_View.cpp"
     "${SOURCES}/Engine/Templates/BSP.cpp"
     "${SOURCES}/Engine/Templates/NameTable_CTFileName.cpp"
     "${SOURCES}/Engine/Templates/NameTable_CTranslationPair.cpp"
     "${SOURCES}/Engine/Templates/Stock_CAnimData.cpp"
+    "${SOURCES}/Engine/Templates/Stock_CModelData.cpp"
     "${SOURCES}/Engine/World/WorldIO.cpp"
     "${SOURCES}/Engine/World/WorldEditingProfile.cpp"
   )
@@ -118,7 +122,7 @@ if(TARGET ps2-entities)
   set_property(TARGET serioussam-world-probe APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
 
-  add_executable(serioussam-room EXCLUDE_FROM_ALL room_viewer.cpp room_world.cpp)
+  add_executable(serioussam-room EXCLUDE_FROM_ALL room_viewer.cpp room_world.cpp room_model.cpp)
   set_target_properties(serioussam-room PROPERTIES SUFFIX ".elf")
   target_link_libraries(serioussam-room PRIVATE
     ps2-room-objects Engine ps2-engine-zlib -lgskit -ldmakit -lpad -ldebug)

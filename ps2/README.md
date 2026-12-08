@@ -184,3 +184,10 @@ reserves a separate depth range so the foreground remains in front of it.
 Without `room-mode.txt`, it runs the same 180-frame fixed-camera test.
 The preview shows static brush geometry. Background models, gameplay and
 lighting are outside its scope.
+
+To preview selected saved model placements, put their entity IDs in
+`room-models.txt`. The viewer uses their archived model, base texture,
+position, rotation, and stretch. It draws the opaque surfaces of the first
+model frame. For the two gold ornaments in Hatshepsut, put `938 936` in that
+file and `53 0 38 -351.5 0 -4` in `room-view.txt`. Use `pad` to draw the
+adjacent sectors through the doorway as well.
