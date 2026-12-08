@@ -762,6 +762,9 @@ void MixSound( CSoundObject *pso)
     (pso->so_psdcDecoder==NULL || !pso->so_psdcDecoder->IsOpen()) ) {
     return;
   }
+#ifdef PLATFORM_PS2
+  if (!(psd->sd_ulFlags & SDF_ENCODED) && !psd->sd_pswBuffer) return;
+#endif
 
   // check for supported sound formats
   const SLONG slChannels = pso->so_pCsdLink->sd_wfeFormat.nChannels;
@@ -874,7 +877,10 @@ void MixSound( CSoundObject *pso)
   if( psd->sd_ulFlags&SDF_ENCODED) {
     _pfSoundProfile.StartTimer(CSoundProfile::PTI_DECODESOUND);
     // decode some samples from it
-    SLONG slWantedBytes  = FloatToInt(slMixerBufferSize*fStep*pso->so_pCsdLink->sd_wfeFormat.nChannels) *2;
+    const SLONG slFrameBytes = slChannels * slBytes;
+    const SLONG slFrameCapacity = _pSound->sl_slDecodeBufferSize / slFrameBytes;
+    const SLONG slWantedBytes = Clamp(FloatToInt(slMixerBufferSize * fStep), (SLONG)0, slFrameCapacity)
+                             * slFrameBytes;
     void *pvDecodeBuffer = _pSound->sl_pswDecodeBuffer;
     ASSERT(slWantedBytes<=_pSound->sl_slDecodeBufferSize);
     SLONG slDecodedBytes = pso->so_psdcDecoder->Decode( pvDecodeBuffer, slWantedBytes);
@@ -885,8 +891,14 @@ void MixSound( CSoundObject *pso)
       while(slDecodedBytes<slWantedBytes) {
         // decode it again and again
         pso->so_psdcDecoder->Reset();
-        slDecodedBytes += pso->so_psdcDecoder->Decode( ((UBYTE*)pvDecodeBuffer) +
-                                                       slDecodedBytes, slWantedBytes-slDecodedBytes);
+        const SLONG slRestartedBytes = pso->so_psdcDecoder->Decode(
+          (UBYTE*)pvDecodeBuffer + slDecodedBytes, slWantedBytes - slDecodedBytes);
+        if (slRestartedBytes <= 0) {
+          bDecodingFinished = TRUE;
+          bNotLoop = TRUE;
+          break;
+        }
+        slDecodedBytes += slRestartedBytes;
       }
     // if it doesn't have a loop
     } else {
@@ -899,7 +911,9 @@ void MixSound( CSoundObject *pso)
     // copy first sample to the last one (this is needed for linear interpolation)
     // (byte copy: slDecodedBytes can be 2 mod 4; misaligned 4-byte writes
     // fault on a real SH-4)
-    memcpy(((UBYTE*)pvDecodeBuffer) + slDecodedBytes, pvDecodeBuffer, sizeof(ULONG));
+    if (slDecodedBytes >= (SLONG)sizeof(ULONG)) {
+      memcpy((UBYTE*)pvDecodeBuffer + slDecodedBytes, pvDecodeBuffer, sizeof(ULONG));
+    }
     // fix some mixer variables to play temporary decode buffer instead of real sound
     pswSrcBuffer = (SWORD*)pvDecodeBuffer;
     slSoundBufferSize = slDecodedBytes>>2;  // convert to samples

@@ -21,6 +21,19 @@ target_link_libraries(ps2-runtime-engine PRIVATE Engine ps2-audio-platform)
 target_compile_definitions(ps2-runtime-engine PRIVATE _MT=1 _REENTRANT=1 SE1_ZLIB=1)
 target_compile_options(ps2-runtime-engine PRIVATE -ffunction-sections -fdata-sections)
 
+set(PS2_VORBIS_PREFIX "$ENV{PS2SDK}/ports" CACHE PATH "Prefix of the PS2 Ogg and Vorbis libraries")
+set(ps2_vorbis_include "${PS2_VORBIS_PREFIX}/include")
+set(ps2_vorbis_lib "${PS2_VORBIS_PREFIX}/lib")
+if(EXISTS "${ps2_vorbis_include}/vorbis/vorbisfile.h"
+    AND EXISTS "${ps2_vorbis_lib}/libvorbisfile.a"
+    AND EXISTS "${ps2_vorbis_lib}/libvorbis.a"
+    AND EXISTS "${ps2_vorbis_lib}/libogg.a")
+  set_property(SOURCE encoded_audio.cpp runtime_probe.cpp APPEND PROPERTY COMPILE_DEFINITIONS PS2_VORBIS=1)
+  set_property(SOURCE encoded_audio.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${ps2_vorbis_include}")
+  target_link_libraries(ps2-runtime-engine PRIVATE "${ps2_vorbis_lib}/libvorbisfile.a"
+    "${ps2_vorbis_lib}/libvorbis.a" "${ps2_vorbis_lib}/libogg.a" -lm)
+endif()
+
 file(GLOB runtime_shaders CONFIGURE_DEPENDS "${SOURCES}/Shaders/*.cpp")
 add_library(ps2-runtime-shaders STATIC EXCLUDE_FROM_ALL ${runtime_shaders})
 add_dependencies(ps2-runtime-shaders ps2-entities)

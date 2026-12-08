@@ -239,6 +239,12 @@ void CSoundObject::Play_internal( CSoundData *pCsdLink, SLONG slFlags)
 
   Stop_internal();
 
+#ifdef PLATFORM_PS2
+  if (_pSound->IsActive() && !(pCsdLink->sd_ulFlags & SDF_ENCODED) && !pCsdLink->LoadPS2PCM()) {
+    return;
+  }
+#endif
+
   // mark new data as referenced once more
   if(pCsdLink != NULL) pCsdLink->AddReference();
   // mark old data as referenced once less

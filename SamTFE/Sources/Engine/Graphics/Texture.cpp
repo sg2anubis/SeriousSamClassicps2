@@ -539,6 +539,30 @@ static ULONG DetermineInternalFormat( CTextureData *pTD)
 
 
 // routine that performs texture conversion to current texture format (version 4)
+ULONG DecodeTextureV3Pixel(UWORD pixel, BOOL alpha)
+{
+  UBYTE r, g, b, a;
+  if (alpha) {
+    r = (pixel & 0xf000) >> 8;
+    g = (pixel & 0x0f00) >> 4;
+    b = pixel & 0x00f0;
+    a = (pixel & 0x000f) << 4;
+    r |= r >> 4;
+    g |= g >> 4;
+    b |= b >> 4;
+    a |= a >> 4;
+  } else {
+    r = (pixel & 0xf800) >> 8;
+    g = (pixel & 0x07c0) >> 3;
+    b = (pixel & 0x003e) << 2;
+    a = 0xff;
+    r |= r >> 5;
+    g |= g >> 5;
+    b |= b >> 5;
+  }
+  return ByteSwap(RGBAToColor(r, g, b, a));
+}
+
 static void Convert( CTextureData *pTD)
 {
   // skip effect textures
@@ -557,39 +581,11 @@ static void Convert( CTextureData *pTD)
   // determine alpha channel presence
   BOOL bHasAlphaChannel = pTD->td_ulFlags & TEX_ALPHACHANNEL;
 
-  // unpack texture from 16-bit RGBA4444 or RGBA5551 format to RGBA8888 32-bit format
-  UBYTE r,g,b,a;
-  // for each frame
-  for( INDEX iFr=0; iFr<pTD->td_ctFrames; iFr++)
-  { // get addresses of current frames (new and old)
-    PIX pixFrameOffset = iFr * pixFrameSize;
-    // for each pixel
-    for( INDEX iPix=0; iPix<pixMipSize; iPix++)
-    { // read 16-bit pixel
-      UWORD uwPix = puwFramesOld[pixFrameOffset+iPix];
-      // unpack it
-      if( bHasAlphaChannel) {
-        // with alpha channel
-        r = (uwPix & 0xF000) >>8;
-        g = (uwPix & 0x0F00) >>4;
-        b = (uwPix & 0x00F0) >>0;
-        a = (uwPix & 0x000F) <<4;
-        // adjust strength
-        r |= r>>4; g |= g>>4; b |= b>>4; a |= a>>4;
-      } else {
-        // without alpha channel
-        r = (uwPix & 0xF800) >>8;
-        g = (uwPix & 0x07C0) >>3;
-        b = (uwPix & 0x003E) <<2;
-        a = 0xFF;
-        // adjust strength
-        r |= r>>5; g |= g>>5; b |= b>>5;
-      }
-
-      // pack it back to 32-bit
-      ULONG ulPix = RGBAToColor(r,g,b,a);
-      // store 32-bit pixel
-      pulFramesNew[pixFrameOffset+iPix] = ByteSwap(ulPix);
+  // Convert the largest mip of each frame into RGBA8888.
+  for (INDEX frame = 0; frame < pTD->td_ctFrames; ++frame) {
+    const PIX offset = frame * pixFrameSize;
+    for (INDEX pixel = 0; pixel < pixMipSize; ++pixel) {
+      pulFramesNew[offset + pixel] = DecodeTextureV3Pixel(puwFramesOld[offset + pixel], bHasAlphaChannel);
     }
   }
 

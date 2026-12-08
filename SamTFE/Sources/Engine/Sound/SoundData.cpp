@@ -102,6 +102,10 @@ CSoundData::~CSoundData()
 // main RAM used by sound samples, for the memory report (DCGLBridge.c)
 extern "C" { long dc_slSoundBytes = 0; }
 #endif
+#ifdef PLATFORM_PS2
+static constexpr SLONG PS2PCMCacheBudget = 1536 * 1024;
+static SLONG ps2PCMCacheBytes = 0;
+#endif
 #if defined(PLATFORM_DREAMCAST) && defined(DC_HW_SOUND)
 void DCVoices_ReleaseData(CSoundData *psd);   // Dreamcast/DCVoices.cpp
 extern "C" int dc_bOptStreamAica;
@@ -130,6 +134,10 @@ void CSoundData::ClearBufferPCM_DC(void)
   if( sd_pswBuffer!=NULL) {
 #ifdef PLATFORM_DREAMCAST
     dc_slSoundBytes -= (long)(sd_slBufferSampleSize * sd_wfeFormat.nChannels * 2 + 8);
+#endif
+#ifdef PLATFORM_PS2
+    ps2PCMCacheBytes -= sd_slPS2PCMBytes;
+    sd_slPS2PCMBytes = 0;
 #endif
     // release it
     FreeMemory( sd_pswBuffer);
@@ -199,6 +207,52 @@ static BOOL DCReadEncodedSound_t(CTStream *inFile, DCAicaSample &sample, int &iU
 }
 #endif
 
+#ifdef PLATFORM_PS2
+BOOL CSoundData::LoadPS2PCM(void)
+{
+  if (sd_pswBuffer) return TRUE;
+  if (!_pSound->IsActive()) return FALSE;
+
+  SWORD *buffer = nullptr;
+  try {
+    CTFileStream stream;
+    stream.Open_t(GetName());
+    PCMWaveInput wave;
+    WAVEFORMATEX format = wave.LoadInfo_t(&stream);
+    format.nSamplesPerSec = Min(format.nSamplesPerSec, _pSound->sl_SwfeFormat.nSamplesPerSec);
+    format.wBitsPerSample = 16;
+    const ULONG pcmBytes = wave.DetermineBufferSize(format);
+    if (pcmBytes < sizeof(ULONG) || pcmBytes > PS2PCMCacheBudget - 8) return FALSE;
+    const SLONG allocation = static_cast<SLONG>(pcmBytes + 8);
+    if (ps2PCMCacheBytes + allocation > PS2PCMCacheBudget) {
+      FOREACHINLIST(CSoundData, sd_Node, _pSound->sl_ClhAwareList, sound) {
+        if (sound->sd_ClhLinkList.IsEmpty()) sound->ClearBuffer();
+        if (ps2PCMCacheBytes + allocation <= PS2PCMCacheBudget) break;
+      }
+      if (ps2PCMCacheBytes + allocation > PS2PCMCacheBudget) return FALSE;
+    }
+
+    buffer = static_cast<SWORD*>(malloc(allocation));
+    if (!buffer) return FALSE;
+    wave.LoadData_t(&stream, buffer, format);
+    const SLONG samples = wave.GetDataLength(format);
+    memcpy(reinterpret_cast<UBYTE*>(buffer) + samples * format.nChannels * sizeof(SWORD),
+           buffer, sizeof(ULONG));
+
+    sd_wfeFormat = format;
+    sd_slBufferSampleSize = samples;
+    sd_pswBuffer = buffer;
+    sd_slPS2PCMBytes = allocation;
+    ps2PCMCacheBytes += allocation;
+    return TRUE;
+  } catch (const char* error) {
+    if (buffer) FreeMemory(buffer);
+    CPrintF("Cannot load PCM '%s': %s\n", static_cast<const char*>(GetName()), error);
+    return FALSE;
+  }
+}
+#endif
+
 // Read sound in memory
 void CSoundData::Read_t(CTStream *inFile)  // throw char *
 {
@@ -228,6 +282,7 @@ void CSoundData::Read_t(CTStream *inFile)  // throw char *
     // store sample length in seconds and average byte rate
     sd_dSecondsLength = CpwiLoad.GetSecondsLength();
 
+#ifndef PLATFORM_PS2
     // if sound library is in lower format convert sound to library format
     if ((_pSound->sl_SwfeFormat).nSamplesPerSec < sd_wfeFormat.nSamplesPerSec) {
       sd_wfeFormat.nSamplesPerSec = (_pSound->sl_SwfeFormat).nSamplesPerSec;
@@ -287,6 +342,7 @@ void CSoundData::Read_t(CTStream *inFile)  // throw char *
       }
 #endif
     }
+#endif
   }
 
   // add to sound aware list

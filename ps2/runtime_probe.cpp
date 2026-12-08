@@ -5,6 +5,7 @@
 #include <Engine/Base/Stream.h>
 #include <Engine/Base/Timer.h>
 #include <Engine/Network/Network.h>
+#include <Engine/Sound/SoundDecoder.h>
 #include <Engine/World/World.h>
 #include <GameMP/Game.h>
 
@@ -17,8 +18,10 @@
 #include <sio.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
+#include <vector>
 
 CGame* _pGame = nullptr;
 
@@ -93,6 +96,47 @@ void VerifyMixer()
   sio_puts("SSPS2 RUNTIME: engine mixer played the menu sample");
 }
 
+#ifdef PS2_VORBIS
+void VerifyMusic()
+{
+  const auto path = CTFILENAME("Music\\Hatshepsut\\Peace.ogg");
+  WAVEFORMATEX format{};
+  {
+    CSoundDecoder music(path);
+    if (!music.IsOpen()) throw "the Vorbis probe could not open the Hatshepsut track";
+    music.GetFormat(format);
+    std::vector<char> first(16384), restarted(first.size());
+    const INDEX bytes = static_cast<INDEX>(first.size());
+    if (music.Decode(first.data(), bytes) != bytes) throw "the Vorbis probe could not read PCM";
+    if (std::all_of(first.begin(), first.end(), [](char sample) { return sample == 0; })) {
+      throw "the Vorbis probe decoded silence";
+    }
+    music.Reset();
+    if (music.Decode(restarted.data(), bytes) != bytes || restarted != first) {
+      throw "the Vorbis probe did not restart at the beginning";
+    }
+  }
+  if (_pSound->SetFormat(CSoundLibrary::SF_22050_16) != CSoundLibrary::SF_22050_16) {
+    throw "engine could not open the SPU2 mixer for music";
+  }
+  {
+    CSoundObject music;
+    music.Play_t(path, SOF_NONGAME | SOF_MUSIC | SOF_LOOP);
+    for (int i = 0; i < 100; ++i) {
+      _pSound->UpdateSounds();
+      _pSound->MixSounds();
+      usleep(10000);
+    }
+    if (!music.IsPlaying()) throw "the engine mixer stopped the Vorbis stream";
+  }
+  _pSound->SetFormat(CSoundLibrary::SF_NONE);
+  char message[150];
+  snprintf(message, sizeof(message), "SSPS2 MUSIC: PASS, decoded and mixed %lu Hz stereo Vorbis",
+           static_cast<unsigned long>(format.nSamplesPerSec));
+  sio_puts(message);
+}
+#endif
+
 void FinishGame(CGame* game)
 {
   if (_pInput->IsInputEnabled()) _pInput->DisableInput();
@@ -155,6 +199,10 @@ void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mod
   game->gm_StartSplitScreenCfg = CGame::SSC_PLAY1;
   CSessionProperties properties;
   game->SetSinglePlayerSession(properties);
+  if (mode == SessionMode::Play
+      && _pSound->SetFormat(CSoundLibrary::SF_22050_16) != CSoundLibrary::SF_22050_16) {
+    throw "engine could not open the SPU2 mixer";
+  }
   sio_puts("SSPS2 SESSION: starting a local single-player game");
   if (!game->NewGame(world, world, properties)) throw "could not start the local game";
 
@@ -183,6 +231,7 @@ void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mod
     RenderLoadedWorld(_pNetwork->ga_World);
   }
   game.reset();
+  if (mode == SessionMode::Play) _pSound->SetFormat(CSoundLibrary::SF_NONE);
   sio_puts("SSPS2 SESSION: PASS");
 }
 
@@ -212,6 +261,9 @@ int main(int argc, char** argv)
       LoadWorld(world);
     }
     VerifyMixer();
+#ifdef PS2_VORBIS
+    VerifyMusic();
+#endif
     SE_EndEngine();
     CTStream::DisableStreamHandling();
     sio_puts("SSPS2 RUNTIME: PASS, engine startup and shutdown");

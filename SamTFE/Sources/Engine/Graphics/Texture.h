@@ -60,6 +60,7 @@ struct CTextureDiskInfo {
 };
 
 void ReadTextureDiskInfo_t(CTStream &stream, INDEX version, CTextureDiskInfo &info);
+ULONG DecodeTextureV3Pixel(UWORD pixel, BOOL alpha);
 void ReadTextureV4Pixels_t(CTStream &stream, ULONG *pixels, PIX count, BOOL alpha);
 
 /*

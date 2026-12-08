@@ -20,6 +20,10 @@ namespace {
 
 const CTFileName* EngineTextureName(const CBrushPolygonTexture& layer)
 {
+  const auto* data = static_cast<const CTextureData*>(layer.bpt_toTexture.GetData());
+  if (data && data->td_ptegEffect) {
+    return data->td_ptdBaseTexture ? &data->td_ptdBaseTexture->GetName() : nullptr;
+  }
   const CTFileName& name = layer.bpt_toTexture.GetName();
   return name == "" ? nullptr : &name;
 }
@@ -75,7 +79,7 @@ private:
     materials.clear();
   }
 
-  RoomGraphics graphics = InitRoomGraphics();
+  RoomGraphics graphics = InitRoomGraphics(512 * 1024, 64 * 1024);
   CBrushSector* current = nullptr;
   std::vector<std::unique_ptr<RoomTexture>> materials;
   std::vector<DrawSurface> surfaces;
@@ -139,9 +143,6 @@ void PlayLoadedSession(CGame& game)
 {
   _pInput->EnableInput(static_cast<HWND>(nullptr));
   if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
-  if (_pSound->SetFormat(CSoundLibrary::SF_22050_16) != CSoundLibrary::SF_22050_16) {
-    throw "engine could not open the SPU2 mixer";
-  }
   RuntimeSectorRenderer renderer;
   GSGLOBAL* const gs = renderer.Graphics();
   const auto focal = MakeRoomCamera(gs, FLOAT3D(0, 0, 0), 0, 0).focal;
@@ -150,6 +151,7 @@ void PlayLoadedSession(CGame& game)
   CPlacement3D lastView;
   auto* const input = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
   if (!input) throw "the game has no local player input source";
+  TraceRoom("SSPS2 PLAY: input ready");
 
   while (game.gm_bGameOn) {
     _pTimer->HandleTimerHandlers();
@@ -195,7 +197,6 @@ void PlayLoadedSession(CGame& game)
   }
   if (frames == 0) throw "no textured frames from the player camera";
   _pInput->DisableInput();
-  _pSound->SetFormat(CSoundLibrary::SF_NONE);
   TraceRoom("SSPS2 PLAY: rendered %u frames from the game camera, final pose %.2f %.2f %.2f yaw %.1f",
             frames, static_cast<double>(lastView.pl_PositionVector(1)),
             static_cast<double>(lastView.pl_PositionVector(2)),

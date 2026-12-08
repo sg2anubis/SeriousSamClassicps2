@@ -29,7 +29,7 @@ BOOL UNZIPFileExists(const CTFileName &fnm);
 INDEX UNZIPOpen_t(const CTFileName &fnm);
 // get uncompressed size of a file
 SLONG UNZIPGetSize(INDEX iHandle);
-#ifdef PLATFORM_DREAMCAST
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
 BOOL UNZIPIsStored(INDEX iHandle);
 // where a stored entry's data starts in its archive (to read whole sectors)
 SLONG UNZIPGetDataOffset(INDEX iHandle);

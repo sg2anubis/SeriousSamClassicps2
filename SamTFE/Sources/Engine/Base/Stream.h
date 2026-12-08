@@ -260,7 +260,7 @@ private:
   INDEX fstrm_iZipLocation; // location in zip-file entry
   UBYTE* fstrm_pubZipBuffer; // buffer for zip-file entry
   SLONG fstrm_slZipSize; // size of the zip-file entry
-#ifdef PLATFORM_DREAMCAST
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
   // big zip entries are read through a small window instead of being
   // unpacked whole into RAM (see Open_t)
   SLONG fstrm_slWindowStart; // file offset of the window, -1 = whole file buffered

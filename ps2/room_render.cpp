@@ -35,7 +35,7 @@ void DecodeTexture(RoomTexture& material)
   source.ExpectID_t("TVER");
   INDEX version;
   source >> version;
-  if (version != 4) throw "room texture requires version 4";
+  if (version != 3 && version != 4) throw "room texture requires version 3 or 4";
   source.ExpectID_t("TDAT");
   CTextureDiskInfo info{};
   ReadTextureDiskInfo_t(source, version, info);
@@ -50,8 +50,10 @@ void DecodeTexture(RoomTexture& material)
     throw "unsupported room texture size";
   }
   source.ExpectID_t("FRMS");
-  std::vector<ULONG> rgba(width * height);
-  ReadTextureV4Pixels_t(source, rgba.data(), width * height, info.flags & TEX_ALPHACHANNEL);
+  const bool alpha = (info.flags & TEX_ALPHACHANNEL) != 0;
+  if (version == 3 && info.frameSize < static_cast<SLONG>(width * height * sizeof(UWORD))) {
+    throw "truncated version 3 room texture frame";
+  }
 
   auto& texture = material.texture;
   material.mexWidth = info.width;
@@ -66,10 +68,26 @@ void DecodeTexture(RoomTexture& material)
   texture.Mem = material.pixels.get();
   const unsigned stepX = width / texture.Width;
   const unsigned stepY = height / texture.Height;
-  for (unsigned y = 0; y < texture.Height; ++y) {
-    for (unsigned x = 0; x < texture.Width; ++x) {
-      material.pixels.get()[y * texture.Width + x] =
-          (rgba[y * stepY * width + x * stepX] & 0x00ffffffu) | 0x80000000u;
+  constexpr unsigned scratchBytes = 64 * 1024;
+  const unsigned samplesPerRow = width * stepY;
+  const unsigned rowsPerRead = Min(static_cast<unsigned>(texture.Height),
+      Max(1u, scratchBytes / (samplesPerRow * static_cast<unsigned>(sizeof(ULONG)))));
+  std::vector<ULONG> rgba(version == 4 ? rowsPerRead * samplesPerRow : 0);
+  std::vector<UWORD> packed(version == 3 ? rowsPerRead * samplesPerRow : 0);
+  for (unsigned y = 0; y < texture.Height; y += rowsPerRead) {
+    const unsigned rows = Min(rowsPerRead, static_cast<unsigned>(texture.Height) - y);
+    const unsigned count = rows * samplesPerRow;
+    if (version == 4) {
+      ReadTextureV4Pixels_t(source, rgba.data(), count, alpha);
+    } else {
+      source.Read_t(packed.data(), count * sizeof(UWORD));
+    }
+    for (unsigned row = 0; row < rows; ++row) {
+      for (unsigned x = 0; x < texture.Width; ++x) {
+        const unsigned index = row * samplesPerRow + x * stepX;
+        const ULONG pixel = version == 4 ? rgba[index] : DecodeTextureV3Pixel(packed[index], alpha);
+        material.pixels.get()[(y + row) * texture.Width + x] = (pixel & 0x00ffffffu) | 0x80000000u;
+      }
     }
   }
   TraceRoom("SSPS2 ROOM: texture %s %ux%u", static_cast<const char*>(material.filename),
@@ -135,9 +153,9 @@ void TraceRoom(const char* format, ...)
   sio_puts(line);
 }
 
-RoomGraphics InitRoomGraphics()
+RoomGraphics InitRoomGraphics(int oneshotBytes, int persistentBytes)
 {
-  GSGLOBAL* const gs = gsKit_init_global();
+  GSGLOBAL* const gs = gsKit_init_global_custom(oneshotBytes, persistentBytes);
   if (!gs) throw "could not allocate GS state";
   RoomGraphics context(gs, gsKit_deinit_global);
   gs->PSM = GS_PSM_CT16;

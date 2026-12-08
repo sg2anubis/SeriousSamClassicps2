@@ -45,7 +45,8 @@ using RoomGraphics = std::unique_ptr<GSGLOBAL, decltype(&gsKit_deinit_global)>;
 using RoomTextureName = const CTFileName* (*)(const CBrushPolygonTexture&);
 
 void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
-RoomGraphics InitRoomGraphics();
+RoomGraphics InitRoomGraphics(int oneshotBytes = GS_RENDER_QUEUE_OS_POOLSIZE,
+                              int persistentBytes = GS_RENDER_QUEUE_PER_POOLSIZE);
 CameraTransform MakeRoomCamera(GSGLOBAL* gs, const FLOAT3D& eye, float heading, float pitch);
 RoomTexture* FindOrDecodeTexture(const CTFileName& name,
                                  std::vector<std::unique_ptr<RoomTexture>>& materials);

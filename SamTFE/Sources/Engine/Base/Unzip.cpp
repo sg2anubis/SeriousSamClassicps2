@@ -790,7 +790,7 @@ SLONG UNZIPGetSize(INDEX iHandle)
   return zh.zh_zeEntry.ze_slUncompressedSize;
 }
 
-#ifdef PLATFORM_DREAMCAST
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
 BOOL UNZIPIsStored(INDEX iHandle)
 {
   ASSERT(iHandle >= 0 && iHandle < _azhHandles.Count() && _azhHandles[iHandle].zh_bOpen);

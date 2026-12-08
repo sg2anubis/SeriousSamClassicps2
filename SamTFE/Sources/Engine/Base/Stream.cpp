@@ -935,7 +935,7 @@ CTFileStream::CTFileStream(void)
   fstrm_iZipHandle = -1;
   fstrm_iZipLocation = 0;
   fstrm_pubZipBuffer = NULL;
-#ifdef PLATFORM_DREAMCAST
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
   fstrm_slWindowStart = -1;
   fstrm_slWindowLen = 0;
   fstrm_slWindowCapacity = 0;
@@ -1010,6 +1010,7 @@ void CTFileStream::Open_t(const CTFileName &fnFileName, CTStream::OpenMode om/*=
     if( iFile==EFP_MODZIP || iFile==EFP_BASEZIP) {
       // open from zip
       fstrm_iZipHandle = UNZIPOpen_t(fnmFullFileName);
+      fstrm_iZipLocation = 0;
       fstrm_slZipSize = UNZIPGetSize(fstrm_iZipHandle);
       // load the file from the zip in the buffer
 #ifdef PLATFORM_DREAMCAST
@@ -1019,12 +1020,13 @@ void CTFileStream::Open_t(const CTFileName &fnFileName, CTStream::OpenMode om/*=
                      (long)(fstrm_slZipSize/1024));
       }
 #endif
-#ifdef PLATFORM_DREAMCAST
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
       // Unpacking a big file whole means its full size in RAM on top of
       // whatever is built from it (a 545 KB model needs 545 KB of buffer
       // just to be read). Stored data can seek directly, so use a smaller window.
       fstrm_slWindowStart = -1;
       fstrm_slWindowLen = 0;
+#ifdef PLATFORM_DREAMCAST
       fstrm_slWindowCapacity = UNZIPIsStored(fstrm_iZipHandle) ? DC_STORED_ZIP_WINDOW : DC_ZIP_WINDOW;
       const char *ext = strrchr((const char *)fnFileName, '.');
       if (dc_bOptNoModelPreload && ext && stricmp(ext, ".mdl") == 0) {
@@ -1055,11 +1057,16 @@ void CTFileStream::Open_t(const CTFileName &fnFileName, CTStream::OpenMode om/*=
         }
       }
 #endif
+#else
+      fstrm_slWindowCapacity = 16 * 1024;
+#endif
       if (fstrm_slZipSize > fstrm_slWindowCapacity) {
+#ifdef PLATFORM_DREAMCAST
         if (dc_bVerboseLog && fstrm_slWindowCapacity == DC_ZIP_WINDOW) {
           dbgio_printf("SSDC: ZIP read window %ld B for %s\n",
                        (long)fstrm_slWindowCapacity, (const char *)fnFileName);
         }
+#endif
         fstrm_pubZipBuffer = new UBYTE[fstrm_slWindowCapacity];
         fstrm_slWindowStart = 0;
         fstrm_slWindowLen = 0;   // empty, filled on the first read
@@ -1183,6 +1190,7 @@ void CTFileStream::Close(void)
     UNZIPClose(fstrm_iZipHandle);
     fstrm_iZipHandle = -1;
     delete[] fstrm_pubZipBuffer;
+    fstrm_pubZipBuffer = NULL;
     //VirtualFree(fstrm_pubZipBuffer, 0, MEM_RELEASE);
 
     _ulVirtuallyAllocatedSpace -= fstrm_slZipSize;
@@ -1216,12 +1224,13 @@ ULONG CTFileStream::GetStreamCRC32_t(void)
 void CTFileStream::Read_t(void *pvBuffer, SLONG slSize)
 {
   if(fstrm_iZipHandle != -1) {
-#ifdef PLATFORM_DREAMCAST
+    if (slSize < 0 || fstrm_iZipLocation < 0 || fstrm_iZipLocation > fstrm_slZipSize
+        || slSize > fstrm_slZipSize - fstrm_iZipLocation) {
+      ThrowF_t(TRANS("EOF reached, file %s"), (const char *) strm_strStreamDescription);
+    }
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
     if (fstrm_slWindowStart >= 0) {
       UBYTE *pubDst = (UBYTE *)pvBuffer;
-      if ((SLONG)fstrm_iZipLocation + slSize > fstrm_slZipSize) {
-        ThrowF_t(TRANS("EOF reached, file %s"), (const char *) strm_strStreamDescription);
-      }
       while (slSize > 0) {
         SLONG slOffset = (SLONG)fstrm_iZipLocation - fstrm_slWindowStart;
         if (slOffset >= 0 && slOffset < fstrm_slWindowLen) {

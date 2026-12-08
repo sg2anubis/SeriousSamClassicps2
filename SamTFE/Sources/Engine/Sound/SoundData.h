@@ -48,6 +48,10 @@ public:
   // Sound Buffer
   WAVEFORMATEX sd_wfeFormat;     // primary sound buffer format
   SWORD *sd_pswBuffer;           // pointer on buffer
+#ifdef PLATFORM_PS2
+  SLONG sd_slPS2PCMBytes = 0;
+  BOOL LoadPS2PCM(void);
+#endif
 #if defined(PLATFORM_DREAMCAST) && defined(DC_HW_SOUND)
   DCAicaSample sd_dcSample;      // the sound in sound RAM (sd_pswBuffer is freed)
 #endif

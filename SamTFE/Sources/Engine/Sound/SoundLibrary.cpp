@@ -184,7 +184,7 @@ static BOOL StartUp_SDLaudio(CSoundLibrary &sl, BOOL report = TRUE)
     return FALSE;
   }
   sl.sl_slMixerBufferSize = SLONG(ceil(snd_tmMixAhead * frequency)) * 4;
-  sl.sl_slDecodeBufferSize = sl.sl_slMixerBufferSize * ((44100 + frequency - 1) / frequency);
+  sl.sl_slDecodeBufferSize = sl.sl_slMixerBufferSize * ((48000 + frequency - 1) / frequency);
   sl.sl_pslMixerBuffer = (SLONG*)AllocMemory(sl.sl_slMixerBufferSize * 2);
   sl.sl_pswDecodeBuffer = (SWORD*)AllocMemory(sl.sl_slDecodeBufferSize + 4);
   ps2PCM.resize(sl.sl_slMixerBufferSize);
@@ -1517,6 +1517,9 @@ CSoundLibrary::SoundFormat CSoundLibrary::SetFormat( CSoundLibrary::SoundFormat 
   // pause playing all sounds
   {FOREACHINLIST( CSoundData, sd_Node, sl_ClhAwareList, itCsdStop) {
     itCsdStop->PausePlayingObjects();
+#ifdef PLATFORM_PS2
+    itCsdStop->ClearBuffer();
+#endif
   }}
 
   // change format and keep console variable states
@@ -1531,12 +1534,20 @@ CSoundLibrary::SoundFormat CSoundLibrary::SetFormat( CSoundLibrary::SoundFormat 
   lhToReload.MoveList(sl_ClhAwareList);
   {FORDELETELIST( CSoundData, sd_Node, lhToReload, itCsdContinue) {
     CSoundData &sd = *itCsdContinue;
+#ifdef PLATFORM_PS2
+    sd.sd_Node.Remove();
+    sl_ClhAwareList.AddTail(sd.sd_Node);
+    if (IsActive() && !(sd.sd_ulFlags & SDF_ENCODED) && !sd.sd_ClhLinkList.IsEmpty()) {
+      sd.LoadPS2PCM();
+    }
+#else
     if( !(sd.sd_ulFlags&SDF_ENCODED)) {
       sd.Reload();
     } else {
       sd.sd_Node.Remove();
       sl_ClhAwareList.AddTail(sd.sd_Node);
     }
+#endif
     sd.ResumePlayingObjects();
   }}
 

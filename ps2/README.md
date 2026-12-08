@@ -229,8 +229,9 @@ PCSX2_HOSTFS=1 PCSX2_TIMEOUT_SECONDS=90 bash ps2/run-pcsx2-headless.sh "$BIOS" \
 
 This probe starts the engine, checks the linked Player class and game
 factory, loads all saved world entities through `CWorld`, and plays a
-PCM menu sample through the engine mixer. The mixer supports PCM and
-skips MP3 and Vorbis playback.
+PCM menu sample through the engine mixer. In game, the PS2 loads WAV
+sample data on demand and releases unused samples when its 1.5 MiB
+PCM cache fills.
 
 For fixed-camera rendering from the loaded engine world, add
 `runtime-view.txt` beside the ELF. It takes the sector index, world
@@ -267,8 +268,26 @@ The default game controls use Cross to jump, Circle to duck, Square to
 use, Triangle for NETRICSA, R1 to fire, R2 to reload, and L1/L2 to cycle
 weapons. Existing player control files take precedence.
 
-In TechTest, set `runtime-session.txt` to `play` to draw the active
-sector from the moving game camera during the local session. The left
-stick moves, the right stick looks, and Start exits. The native GS path
-draws textured brush geometry. World models, portal views, and HUD
-drawing are separate renderer work.
+For TechTest or Hatshepsut, set `runtime-session.txt` to `play` to draw
+textured brush geometry from the moving game camera. The left stick
+moves, the right stick looks, Square skips skippable intro shots, and
+Start exits.
+
+## Vorbis music
+
+The runtime links the EE Vorbis libraries from `$PS2SDK/ports` when
+available. To build a private copy of those libraries on the Ubuntu VM,
+use the pinned Xiph releases:
+
+```sh
+bash ps2/build-vorbis.sh ps2/build/vorbis
+cmake -S ps2 -B ps2/build -DCMAKE_TOOLCHAIN_FILE="$PS2DEV/share/ps2dev.cmake" \
+    -DPS2_VORBIS_PREFIX="$PWD/ps2/build/vorbis/prefix"
+cmake --build ps2/build --target serioussam-runtime-probe --parallel
+```
+
+With `1_00_music.gro` in the fixture, the probe decodes, rewinds and
+plays Hatshepsut's original stereo Vorbis track through the engine's
+SPU2 mixer. Check the log for `SSPS2 MUSIC: PASS`. The original TFE
+music in this archive uses Vorbis. Large GRO entries use a 16 KiB
+read window so the mixer can stream tracks during gameplay.
