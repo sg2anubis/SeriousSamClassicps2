@@ -9,6 +9,7 @@
 #include "runtime_render.h"
 #include "runtime_models.h"
 #include "runtime_hud.h"
+#include "runtime_brushes.h"
 #include "room_render.h"
 #include "pad_input.h"
 
@@ -77,6 +78,7 @@ public:
     if (!sector) return;
     dmaKit_wait_fast();
     scene.models.clear();
+    brushes.Reset();
     CEntity* const owner = sector->bsc_pbmBrushMip->bm_pbrBrush->br_penEntity;
     if (!owner) throw "engine brush sector has no owner";
     RoomBrushTransform transform{owner->GetPlacement().pl_PositionVector, owner->GetRotationMatrix()};
@@ -85,11 +87,13 @@ public:
   }
 
   unsigned Project(const CameraTransform& camera, CEntity* viewer,
-                   unsigned& throughPortal, unsigned& background, unsigned& modelTriangles)
+                   unsigned& throughPortal, unsigned& background, unsigned& modelTriangles,
+                   unsigned& brushTriangles)
   {
     throughPortal = 0;
     background = 0;
     modelTriangles = 0;
+    brushTriangles = 0;
     if (!scene.background.empty()) {
       const auto& rotation = backgroundViewer->GetRotationMatrix();
       const CameraTransform sky{backgroundViewer->GetPlacement().pl_PositionVector,
@@ -104,7 +108,10 @@ public:
     const unsigned triangles = ProjectRoomRegion(graphics.get(), camera,
         current->bsc_iInWorld, scene, throughPortal,
         usePortals ? RoomOutput::Immediate : RoomOutput::Cached);
-    if (usePortals) modelTriangles = models.Project(graphics.get(), camera, *current, viewer, scene);
+    if (usePortals) {
+      brushTriangles = brushes.Project(*current, camera, EngineTextureName);
+      modelTriangles = models.Project(graphics.get(), camera, *current, viewer, scene);
+    }
     return triangles;
   }
 
@@ -148,6 +155,7 @@ private:
         gsKit_TexManager_free(graphics.get(), &material->texture);
       }
     }
+    brushes.Reset();
     scene.meshes.clear();
     scene.background.clear();
     scene.models.clear();
@@ -165,6 +173,7 @@ private:
   INDEX activeWeapon = -1;
   RuntimeModels models;
   RuntimeHud hud{graphics.get()};
+  RuntimeBrushes brushes{graphics.get()};
 };
 
 CBrushSector* FindCameraSector(CEntity& viewer, const FLOAT3D& position)
@@ -207,9 +216,10 @@ void RenderLoadedWorld(CWorld& world)
 
   RuntimeSectorRenderer renderer(false);
   renderer.SetSector(sectors[sectorIndex]);
-  unsigned throughPortal, background, modelTriangles;
+  unsigned throughPortal, background, modelTriangles, brushTriangles;
   const unsigned triangles = renderer.Project(MakeRoomCamera(renderer.Graphics(), eye, heading, pitch),
-                                              nullptr, throughPortal, background, modelTriangles);
+                                              nullptr, throughPortal, background,
+                                              modelTriangles, brushTriangles);
   if (triangles == 0) throw "the runtime camera has no visible textured triangles";
 
   for (int frame = 0; frame < 180; ++frame) {
@@ -235,6 +245,7 @@ void PlayLoadedSession(CGame& game)
   unsigned portalFrames = 0;
   unsigned backgroundFrames = 0;
   unsigned modelFrames = 0;
+  unsigned brushFrames = 0;
   unsigned viewModelFrames = 0;
   unsigned hudFrames = 0;
   long health = 0;
@@ -276,8 +287,12 @@ void PlayLoadedSession(CGame& game)
     const CameraTransform camera{view.pl_PositionVector, FLOAT3D(1, 0, 0) * rotation,
                                  FLOAT3D(0, 1, 0) * rotation, FLOAT3D(0, 0, -1) * rotation, focal};
     renderer.BeginFrame(world.wo_colBackground);
-    unsigned throughPortal, background, modelTriangles;
-    const unsigned triangles = renderer.Project(camera, viewer, throughPortal, background, modelTriangles);
+    unsigned throughPortal, background, modelTriangles, brushTriangles;
+    const unsigned triangles = renderer.Project(camera, viewer, throughPortal, background,
+                                                modelTriangles, brushTriangles);
+    if (brushTriangles > 0 && brushFrames++ == 0) {
+      TraceRoom("SSPS2 PLAY: first detail brush frame rendered %u triangles", brushTriangles);
+    }
     const unsigned viewTriangles = renderer.ProjectViewModel(*player);
     const RuntimeHudView hudView{*player, view, focal};
     const unsigned hudTriangles = renderer.EndFrame(player->m_penCamera == nullptr ? &hudView : nullptr);
@@ -310,8 +325,8 @@ void PlayLoadedSession(CGame& game)
   _pInput->DisableInput();
   TraceRoom("SSPS2 PLAY: final health %ld, level kills %ld, EE heap %ld B",
             health, kills, static_cast<long>(mallinfo().uordblks));
-  TraceRoom("SSPS2 PLAY: rendered %u game-camera frames, %u with portals, %u with background, %u with models, %u with first-person models, %u with HUD, final pose %.2f %.2f %.2f yaw %.1f",
-            frames, portalFrames, backgroundFrames, modelFrames, viewModelFrames, hudFrames,
+  TraceRoom("SSPS2 PLAY: rendered %u game-camera frames, %u with portals, %u with background, %u with models, %u with detail brushes, %u with first-person models, %u with HUD, final pose %.2f %.2f %.2f yaw %.1f",
+            frames, portalFrames, backgroundFrames, modelFrames, brushFrames, viewModelFrames, hudFrames,
             static_cast<double>(lastView.pl_PositionVector(1)),
             static_cast<double>(lastView.pl_PositionVector(2)),
             static_cast<double>(lastView.pl_PositionVector(3)),

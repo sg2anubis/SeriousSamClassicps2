@@ -271,7 +271,8 @@ weapons. Existing player control files take precedence.
 For TechTest or Hatshepsut, set `runtime-session.txt` to `play` to draw
 textured brush geometry, the visible sectors through portals, and the
 authored brush background from the moving game camera. The renderer also
-draws opaque surfaces of animated models in the camera's active sector.
+draws opaque surfaces of animated models and nearby detail brush entities
+in the camera's active sector.
 The original first-person weapon and its animated attachments render in
 a separate depth range. The left stick moves, the right stick looks, R1
 fires, Square skips skippable intro shots, and Start exits.
