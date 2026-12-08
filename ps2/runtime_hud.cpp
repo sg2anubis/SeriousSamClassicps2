@@ -1,15 +1,17 @@
 #include <GameMP/StdAfx.h>
 #define DECL_DLL
-#include <Entities/Player.h>
+#include <Entities/PlayerWeapons.h>
 #undef DECL_DLL
 
 #include <Engine/Graphics/Gfx_wrapper.h>
 #include <Engine/Graphics/Raster.h>
+#include <Engine/Math/Projection.h>
 
 #include "runtime_hud.h"
 
 #include <gsInline.h>
 #include <gsTexManager.h>
+#include <cmath>
 
 extern void DrawHUD(const CPlayer* player, CDrawPort* drawPort, BOOL snooping);
 
@@ -101,12 +103,25 @@ RuntimeHud::~RuntimeHud()
   }
 }
 
-unsigned RuntimeHud::Draw(CPlayer& player)
+unsigned RuntimeHud::Draw(const RuntimeHudView& view)
 {
+  CPlayer& player = view.player;
   if (!player.m_penWeapons) return 0;
   CRaster raster(graphics->Width, graphics->Height, 0);
   HudDrawContext context{graphics, materials};
   HudDrawScope scope(context);
-  DrawHUD(&player, &raster.ra_MainDrawPort, FALSE);
+  auto& drawPort = raster.ra_MainDrawPort;
+  if (player.GetFlags() & ENF_ALIVE) {
+    CPerspectiveProjection3D projection;
+    const float width = graphics->Width;
+    const float height = graphics->Height;
+    projection.FOVL() = std::atan(width * 0.5f / view.focal) * (360.0f / 3.14159265f);
+    projection.ScreenBBoxL() = FLOATaabbox2D(FLOAT2D(0, 0), FLOAT2D(width, height));
+    projection.FrontClipDistanceL() = 0.12f;
+    projection.AspectRatioL() = 1.0f;
+    auto placement = view.placement;
+    static_cast<CPlayerWeapons&>(*player.m_penWeapons).RenderCrosshair(projection, &drawPort, placement);
+  }
+  DrawHUD(&player, &drawPort, FALSE);
   return context.triangles;
 }

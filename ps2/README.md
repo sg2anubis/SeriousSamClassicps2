@@ -277,7 +277,8 @@ a separate depth range. The left stick moves, the right stick looks, R1
 fires, Square skips skippable intro shots, and Start exits.
 
 The PS2 backend submits the regular in-game HUD through the engine's 2D
-triangles and preserves alpha for its graphics and fonts. Opaque world and
+triangles and preserves alpha for its graphics and fonts. The original
+crosshair follows the active player's settings and game targeting. Opaque world and
 model textures use 16-bit GS storage. Texture files decode a scanline at
 a time to keep their temporary memory bounded. Gameplay submits clipped
 triangles in fixed-size GS batches and bounds each DMA queue before

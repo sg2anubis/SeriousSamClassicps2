@@ -127,11 +127,11 @@ public:
     EndFrame();
   }
 
-  unsigned EndFrame(CPlayer* hudPlayer = nullptr)
+  unsigned EndFrame(const RuntimeHudView* hudView = nullptr)
   {
     GSGLOBAL* const gs = graphics.get();
     EnsureRoomQueueSpace(gs, 0);
-    const unsigned hudTriangles = hudPlayer ? hud.Draw(*hudPlayer) : 0;
+    const unsigned hudTriangles = hudView ? hud.Draw(*hudView) : 0;
     EnsureRoomQueueSpace(gs, 0);
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
@@ -279,7 +279,8 @@ void PlayLoadedSession(CGame& game)
     unsigned throughPortal, background, modelTriangles;
     const unsigned triangles = renderer.Project(camera, viewer, throughPortal, background, modelTriangles);
     const unsigned viewTriangles = renderer.ProjectViewModel(*player);
-    const unsigned hudTriangles = renderer.EndFrame(player->m_penCamera == nullptr ? player : nullptr);
+    const RuntimeHudView hudView{*player, view, focal};
+    const unsigned hudTriangles = renderer.EndFrame(player->m_penCamera == nullptr ? &hudView : nullptr);
     health = static_cast<long>(player->GetHealth());
     kills = static_cast<long>(player->m_psLevelStats.ps_iKills);
     if (hudTriangles > 0 && hudFrames++ == 0) {

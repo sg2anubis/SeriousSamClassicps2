@@ -3,13 +3,20 @@
 #include "room_render.h"
 
 class CPlayer;
+class CPlacement3D;
+
+struct RuntimeHudView {
+  CPlayer& player;
+  const CPlacement3D& placement;
+  float focal;
+};
 
 class RuntimeHud {
 public:
   explicit RuntimeHud(GSGLOBAL* graphics) : graphics(graphics) {}
   ~RuntimeHud();
 
-  unsigned Draw(CPlayer& player);
+  unsigned Draw(const RuntimeHudView& view);
 
 private:
   GSGLOBAL* graphics;
