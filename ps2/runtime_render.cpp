@@ -17,6 +17,7 @@
 #include <gsTexManager.h>
 #include <malloc.h>
 #include <unistd.h>
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -43,7 +44,10 @@ public:
   }
 
   GSGLOBAL* Graphics() const { return graphics.get(); }
-  std::size_t TextureCount() const { return scene.materials.size(); }
+  std::size_t TextureCount() const {
+    return std::count_if(scene.materials.begin(), scene.materials.end(),
+                         [](const auto& material) { return static_cast<bool>(material->pixels); });
+  }
 
   void ResetWorld()
   {
@@ -73,7 +77,7 @@ public:
           || !sector.bsc_bspBSPTree.bt_pbnRoot
           || sector.bsc_bspBSPTree.TestSphere(eye, 0.01) < 0) continue;
       const RoomBrushTransform transform{owner->GetPlacement().pl_PositionVector, owner->GetRotationMatrix()};
-      scene.background.push_back({i, LoadSurfaces(sector, transform, scene.materials, EngineTextureName)});
+      scene.background.push_back({i, LoadSurfaces(sector, transform, scene.materials, EngineTextureName, true)});
     }
   }
 
@@ -89,7 +93,7 @@ public:
     if (!owner) throw "engine brush sector has no owner";
     RoomBrushTransform transform{owner->GetPlacement().pl_PositionVector, owner->GetRotationMatrix()};
     LoadRoomRegion(graphics.get(), owner->GetWorld()->wo_baBrushes, transform,
-                   sector->bsc_iInWorld, usePortals, scene, EngineTextureName);
+                   sector->bsc_iInWorld, usePortals, scene, EngineTextureName, usePortals);
   }
 
   unsigned Project(const CameraTransform& camera, CEntity* viewer,

@@ -298,9 +298,10 @@ CameraTransform MakeRoomCamera(GSGLOBAL* gs, const FLOAT3D& eye, float heading, 
           (gs->Width * 0.5f) / HorizontalHalfTangent};
 }
 
-RoomTexture* FindOrDecodeTexture(const CTFileName& name,
-                                 std::vector<std::unique_ptr<RoomTexture>>& materials,
-                                 bool preserveAlpha)
+namespace {
+
+RoomTexture* FindRoomTexture(const CTFileName& name,
+                             std::vector<std::unique_ptr<RoomTexture>>& materials, bool preserveAlpha)
 {
   const auto format = preserveAlpha ? GS_PSM_CT32 : GS_PSM_CT16;
   const auto existing = std::find_if(materials.begin(), materials.end(),
@@ -308,14 +309,25 @@ RoomTexture* FindOrDecodeTexture(const CTFileName& name,
   if (existing != materials.end()) return existing->get();
   auto material = std::make_unique<RoomTexture>();
   material->filename = name;
-  DecodeTexture(*material, preserveAlpha);
+  material->texture.PSM = format;
   materials.push_back(std::move(material));
   return materials.back().get();
 }
 
+} // namespace
+
+RoomTexture* FindOrDecodeTexture(const CTFileName& name,
+                                 std::vector<std::unique_ptr<RoomTexture>>& materials,
+                                 bool preserveAlpha)
+{
+  auto* material = FindRoomTexture(name, materials, preserveAlpha);
+  if (!material->pixels) DecodeTexture(*material, preserveAlpha);
+  return material;
+}
+
 std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
                                       std::vector<std::unique_ptr<RoomTexture>>& materials,
-                                      RoomTextureName textureName)
+                                     RoomTextureName textureName, bool deferTextures)
 {
   std::vector<DrawSurface> surfaces;
   FOREACHINSTATICARRAY(room.bsc_abpoPolygons, CBrushPolygon, polygon) {
@@ -326,7 +338,8 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransfo
     if (!name) continue;
     CMappingVectors basis;
     basis.FromPlane_DOUBLE(polygon->bpo_pbplPlane->GetPreciseRelative());
-    RoomTexture* const material = FindOrDecodeTexture(*name, materials);
+    RoomTexture* const material = deferTextures ? FindRoomTexture(*name, materials, false)
+                                                : FindOrDecodeTexture(*name, materials);
     auto surface = std::find_if(surfaces.begin(), surfaces.end(),
                                 [&](const DrawSurface& s) { return s.material == material; });
     if (surface == surfaces.end()) {
@@ -433,6 +446,7 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
       const int count = ClipTriangle(vertices, nearClip, horizontalHalfTangent,
                                      verticalHalfTangent, aperture, apertureCount);
       if (count < 3) continue;
+      if (!material.pixels) DecodeTexture(material, material.texture.PSM == GS_PSM_CT32);
       GSPRIMSTQPOINT projected[MaxClippedVertices];
       for (int i = 0; i < count; ++i) {
         const auto& v = vertices[i];
@@ -485,13 +499,14 @@ unsigned TextureBytes(const RoomScene& scene)
 {
   unsigned bytes = 0;
   for (const auto& m : scene.materials) {
-    bytes += gsKit_texture_size(m->texture.Width, m->texture.Height, m->texture.PSM);
+    if (m->pixels) bytes += gsKit_texture_size(m->texture.Width, m->texture.Height, m->texture.PSM);
   }
   return bytes;
 }
 
 void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushTransform& transform,
-                INDEX center, bool usePortals, RoomScene& scene, RoomTextureName textureName)
+                    INDEX center, bool usePortals, RoomScene& scene, RoomTextureName textureName,
+                    bool deferTextures)
 {
   scene.portals.clear();
   std::vector<INDEX> sectors{center};
@@ -524,7 +539,8 @@ void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushT
     const auto mesh = std::find_if(scene.meshes.begin(), scene.meshes.end(),
                                    [&](const RoomMesh& item) { return item.sector == sector; });
     if (mesh == scene.meshes.end()) {
-      scene.meshes.push_back({sector, LoadSurfaces(*archive.ba_apbsc[sector], transform, scene.materials, textureName)});
+      scene.meshes.push_back({sector, LoadSurfaces(*archive.ba_apbsc[sector], transform, scene.materials,
+                                                  textureName, deferTextures)});
     }
   }
   if (usePortals) {

@@ -79,7 +79,7 @@ RoomTexture* FindOrDecodeTexture(const CTFileName& name,
                                  bool preserveAlpha = false);
 std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
                                      std::vector<std::unique_ptr<RoomTexture>>& materials,
-                                     RoomTextureName textureName);
+                                     RoomTextureName textureName, bool deferTextures = false);
 unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
                      const CameraPlane* aperture = nullptr, int apertureCount = 0,
                      RoomDepth layer = RoomDepth::World, float nearClip = 0.12f,
@@ -89,7 +89,8 @@ unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces);
 
 unsigned TextureBytes(const RoomScene& scene);
 void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushTransform& transform,
-                    INDEX center, bool usePortals, RoomScene& scene, RoomTextureName textureName);
+                    INDEX center, bool usePortals, RoomScene& scene, RoomTextureName textureName,
+                    bool deferTextures = false);
 unsigned ProjectRoomRegion(GSGLOBAL* gs, const CameraTransform& camera, INDEX center,
                            RoomScene& scene, unsigned& throughPortal,
                            RoomOutput output = RoomOutput::Cached);
