@@ -52,6 +52,7 @@ add_custom_command(OUTPUT "${static_symbols}"
   VERBATIM)
 
 add_custom_target(ps2-static-symbols DEPENDS "${static_symbols}")
+add_dependencies(ps2-static-symbols ps2-entities)
 
 foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
   add_executable(${target} EXCLUDE_FROM_ALL
