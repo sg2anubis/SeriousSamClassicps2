@@ -40,6 +40,7 @@ void PS2SetDefaultGameControls(CControls& controls)
   SetButton(controls, PS2Circle, "Duck", "ctl_bMoveDown");
   SetButton(controls, PS2Square, "Use", "ctl_bUse");
   SetButton(controls, PS2Triangle, "NETRICSA", "ctl_bComputer");
+  SetButton(controls, PS2L3, "Save checkpoint", "gam_bQuickSave");
   SetButton(controls, PS2Select, "Load checkpoint", "gam_bQuickLoad");
   SetButton(controls, PS2R1, "Fire", "ctl_bFire");
   SetButton(controls, PS2R2, "Reload", "ctl_bReload");

@@ -277,8 +277,8 @@ draws opaque and alpha-tested model surfaces and nearby detail brushes
 in the camera's active sector.
 The original first-person weapon and its animated attachments render in
 a separate depth range. The left stick moves, the right stick looks, R1
-fires, Square skips skippable intro shots, Select reloads the most
-recent checkpoint, and Start exits.
+fires, Square skips skippable intro shots, pressing the left stick (L3)
+saves a checkpoint, Select reloads the most recent checkpoint, and Start exits.
 
 The PS2 backend submits the regular in-game HUD through the engine's 2D
 triangles and preserves alpha for its graphics and fonts. The original
@@ -317,6 +317,17 @@ PCSX2_PLAY_SMOKE=techtest bash ps2/run-pcsx2-headless.sh "$BIOS" \
 
 For a Hatshepsut fixture, use `PCSX2_PLAY_SMOKE=hatshepsut` to skip
 the intro, play and reload the startup checkpoint before exiting.
+
+Use the combat stress run to repeat the opening fight and reload the
+checkpoint between passes. It runs 12 passes by default. Set
+`PCSX2_PLAY_CYCLES` to a positive integer to change the pass count.
+Each completed pass is recorded in `input.log`.
+
+```sh
+PCSX2_PLAY_SMOKE=hatshepsut-stress bash ps2/run-pcsx2-headless.sh "$BIOS" \
+    "$FIXTURE/serioussam-ps2.elf" ps2/build/runs \
+    'SSPS2 RUNTIME: PASS' 'SSPS2 PLAY: first-person model rendered'
+```
 
 ## Vorbis music
 
