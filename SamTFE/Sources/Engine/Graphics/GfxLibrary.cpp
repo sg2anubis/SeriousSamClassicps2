@@ -137,7 +137,7 @@ extern "C" void DCProfile_Report(void)
   _pfGfxProfile.Reset();
 }
 #endif
-#elif defined(PLATFORM_UNIX)
+#elif defined(PLATFORM_UNIX) && !defined(PLATFORM_PS2)
 #include <SDL.h>
 #endif
 
@@ -703,6 +703,8 @@ static void GAPInfo(void)
         #elif defined(PLATFORM_DREAMCAST)
         const int gliWaits = 1;  // GLdc always waits for vblank
         CPrintF( "%d frame(s)\n", gliWaits);
+        #elif defined(PLATFORM_PS2)
+        CPrintF("not available\n");
         #else
         const int gliWaits = SDL_GL_GetSwapInterval();
         if( gliWaits>=0) {
@@ -1727,7 +1729,7 @@ void CGfxLibrary::CreateWindowCanvas(void *hWnd, CViewPort **ppvpNew, CDrawPort 
   GetClientRect( (HWND)hWnd, &rectWindow);
   const PIX pixWidth  = rectWindow.right  - rectWindow.left;
   const PIX pixHeight = rectWindow.bottom - rectWindow.top;
-#elif defined(PLATFORM_DREAMCAST)
+#elif defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
   const PIX pixWidth  = 640;  // TV output
   const PIX pixHeight = 480;
 #else
@@ -1984,7 +1986,7 @@ void CGfxLibrary::SwapBuffers(CViewPort *pvp)
         gl_iSwapInterval = gap_iSwapInterval;
 #ifdef PLATFORM_WIN32
         pwglSwapIntervalEXT( gl_iSwapInterval);
-#elif !defined(PLATFORM_DREAMCAST)
+#elif !defined(PLATFORM_DREAMCAST) && !defined(PLATFORM_PS2)
         SDL_GL_SetSwapInterval( gl_iSwapInterval);
 #endif
       }
@@ -1997,7 +1999,7 @@ void CGfxLibrary::SwapBuffers(CViewPort *pvp)
     pwglSwapBuffers(tdc.hdc);
 #elif defined(PLATFORM_DREAMCAST)
     DCGL_SwapBuffers();
-#else
+#elif !defined(PLATFORM_PS2)
     SDL_GL_SwapWindow((SDL_Window *) pvp->vp_hWnd);
 #endif
 

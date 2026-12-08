@@ -24,7 +24,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 
 // !!! FIXME : rcg11052001 move this somewhere.
-#if defined(PLATFORM_UNIX) && !defined(PLATFORM_DREAMCAST)
+#if defined(PLATFORM_UNIX) && !defined(PLATFORM_DREAMCAST) && !defined(PLATFORM_PS2)
 #include "SDL.h"
 #endif
 
@@ -251,6 +251,10 @@ void CGfxLibrary::InitAPIs(void)
   // no need for gfx when dedicated server is on
   if( _bDedicatedServer) return;
 
+#ifdef PLATFORM_PS2
+  // The native GS viewer uses its own draw path. The engine bootstrap exposes no OpenGL adapter.
+  gl_gaAPI[GAT_OGL].ga_ctAdapters = 0;
+#else
   // fill OpenGL adapter info
   CDisplayAdapter *pda;
   //INDEX iResolution;
@@ -313,6 +317,7 @@ void CGfxLibrary::InitAPIs(void)
     }
 #endif  // !PLATFORM_DREAMCAST
   }
+#endif // PLATFORM_PS2
 }
 #endif
 

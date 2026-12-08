@@ -1,0 +1,52 @@
+set(runtime_sources ${ENGINE_SRCS} ${ENGINE_SAFEMATH_SRCS})
+list(REMOVE_ITEM runtime_sources
+  Engine/Base/CRC.cpp
+  Engine/Base/Input.cpp
+  Engine/Base/Lists.cpp
+  Engine/Sound/SoundDecoder.cpp)
+list(TRANSFORM runtime_sources PREPEND "${SOURCES}/")
+set(runtime_generated ${ENGINE_GENERATED_SRCS})
+list(TRANSFORM runtime_generated PREPEND "${SOURCES}/dreamcast/")
+
+add_library(ps2-runtime-engine STATIC EXCLUDE_FROM_ALL
+  ${runtime_sources} ${runtime_generated}
+  "${SOURCES}/Engine/Base/Dreamcast/DCDynamicLoader.cpp"
+  "${SOURCES}/Engine/Base/Dreamcast/DCGameAgent.cpp"
+  runtime_platform.cpp encoded_audio.cpp)
+add_dependencies(ps2-runtime-engine ps2-entities)
+target_include_directories(ps2-runtime-engine PRIVATE
+  "${PS2_GENERATED_DIR}" "${SOURCES}/Engine/Base" "${SOURCES}/Engine/Ska"
+  "${SOURCES}/Engine/zlib" "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(ps2-runtime-engine PRIVATE Engine ps2-audio-platform)
+target_compile_definitions(ps2-runtime-engine PRIVATE _MT=1 _REENTRANT=1 SE1_ZLIB=1)
+target_compile_options(ps2-runtime-engine PRIVATE -ffunction-sections -fdata-sections)
+
+file(GLOB runtime_shaders CONFIGURE_DEPENDS "${SOURCES}/Shaders/*.cpp")
+add_library(ps2-runtime-shaders STATIC EXCLUDE_FROM_ALL ${runtime_shaders})
+add_dependencies(ps2-runtime-shaders ps2-entities)
+target_include_directories(ps2-runtime-shaders PRIVATE "${PS2_GENERATED_DIR}")
+target_link_libraries(ps2-runtime-shaders PRIVATE Engine)
+target_compile_definitions(ps2-runtime-shaders PRIVATE _MT=1 _REENTRANT=1)
+target_compile_options(ps2-runtime-shaders PRIVATE -ffunction-sections -fdata-sections)
+
+set(static_symbols "${CMAKE_CURRENT_BINARY_DIR}/static_symbols.cpp")
+set(static_generator "${SOURCES}/dreamcast/GenStaticSymbols.cmake")
+add_custom_command(OUTPUT "${static_symbols}"
+  COMMAND "${CMAKE_COMMAND}" -E copy_directory "${SOURCES}/Shaders" "${PS2_GENERATED_DIR}/Shaders"
+  COMMAND "${CMAKE_COMMAND}" "-DSRC=${PS2_GENERATED_DIR}" "-DOUT=${static_symbols}"
+          "-DENTITIES=${ENTITY_STEMS}" -P "${static_generator}"
+  DEPENDS ${entity_outputs} ${runtime_shaders} "${static_generator}"
+  VERBATIM)
+
+add_executable(serioussam-runtime-probe EXCLUDE_FROM_ALL runtime_probe.cpp "${static_symbols}")
+set_target_properties(serioussam-runtime-probe PROPERTIES SUFFIX ".elf")
+target_include_directories(serioussam-runtime-probe PRIVATE "${PS2_GENERATED_DIR}")
+target_compile_definitions(serioussam-runtime-probe PRIVATE _MT=1 _REENTRANT=1)
+target_link_libraries(serioussam-runtime-probe PRIVATE
+  "-Wl,--start-group" ps2-runtime-engine ps2-game-code ps2-entity-code ps2-pad-platform
+  ps2-runtime-shaders Engine ps2-engine-zlib ps2-audio-platform "-Wl,--end-group"
+  -lps2ip -ldebug)
+target_link_options(serioussam-runtime-probe PRIVATE
+  "LINKER:--gc-sections,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld,-Map,${CMAKE_CURRENT_BINARY_DIR}/serioussam-runtime-probe.map")
+set_property(TARGET serioussam-runtime-probe APPEND PROPERTY
+  LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")

@@ -208,8 +208,27 @@ PCSX2_HOSTFS=1 bash ps2/run-pcsx2-headless.sh "$BIOS" \
 ```
 
 The probe streamed 3,402 bytes at 22,050 Hz. A separate run captured the
-emulator's non-silent output at 48 kHz through SDL's disk driver. The
-audio library is available to future runtime code. The game mixer
-does not use it yet.
+emulator's non-silent output at 48 kHz through SDL's disk driver.
 
 [PS2SDK audsrv sample](https://github.com/ps2dev/ps2sdk/blob/master/ee/rpc/audsrv/samples/playwav/playwav.c)
+
+## Engine runtime probe
+
+Build the `serioussam-runtime-probe` CMake target. Copy its ELF, your
+original `1_00c.gro`, `1_00_music.gro`, `1_00c_scripts.gro`, and
+`$PS2SDK/iop/irx/audsrv.irx` into the same fixture directory. Put the
+original `TechTest.wld` in its `Levels/` subdirectory. To test Hatshepsut,
+copy `Levels/01_Hatshepsut.wld` there and write `01_Hatshepsut.wld` in
+`runtime-world.txt` beside the ELF.
+
+```sh
+PCSX2_HOSTFS=1 PCSX2_TIMEOUT_SECONDS=90 bash ps2/run-pcsx2-headless.sh "$BIOS" \
+    "$FIXTURE/serioussam-runtime-probe.elf" ps2/build/runs \
+    'SSPS2 RUNTIME: PASS' 'SSPS2 RUNTIME: CWorld loaded'
+```
+
+This probe starts the engine, checks the linked Player class and game
+factory, loads all saved world entities through `CWorld`, and plays a
+PCM menu sample through the engine mixer. The probe leaves the graphics
+driver disabled. Use `serioussam-room` to render the world. The mixer
+supports PCM and skips playback of MP3 and Vorbis files.

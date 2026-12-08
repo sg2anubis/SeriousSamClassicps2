@@ -144,9 +144,9 @@ public:
   {
     if (!enabled) return;
     input = std::make_unique<CInput>();
-    if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
     input->Initialize();
     input->EnableInput(static_cast<HWND>(nullptr));
+    if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
   }
 
   RoomInput Read()

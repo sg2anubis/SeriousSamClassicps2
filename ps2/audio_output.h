@@ -8,10 +8,14 @@ public:
   PS2AudioOutput(const PS2AudioOutput&) = delete;
   PS2AudioOutput& operator=(const PS2AudioOutput&) = delete;
 
+  bool SetFormat(int frequency, int channels);
+  unsigned Writable() const;
+  bool Write(const void* samples, unsigned bytes);
+  void Stop();
   void Play(const void* samples, unsigned bytes);
   void Flush();
 
 private:
-  unsigned frameBytes;
-  unsigned chunkBytes;
+  unsigned frameBytes = 0;
+  unsigned chunkBytes = 0;
 };

@@ -153,4 +153,6 @@ if(TARGET ps2-entities)
     "LINKER:--gc-sections,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld,-Map,${CMAKE_CURRENT_BINARY_DIR}/serioussam-room.map")
   set_property(TARGET serioussam-room APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
+
+  include(RuntimeBuild.cmake)
 endif()

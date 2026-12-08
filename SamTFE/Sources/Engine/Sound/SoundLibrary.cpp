@@ -46,6 +46,14 @@ typedef int SDL_AudioDeviceID;
 #define SDL_UnlockAudioDevice(dev) ((void)0)
 #define SDL_GetNumAudioDevices(x)  1
 #define SDL_GetAudioDeviceName(i, x) "Dreamcast AICA"
+#elif defined(PLATFORM_PS2)
+#include "audio_output.h"
+#include <memory>
+#include <vector>
+#define SDL_LockAudioDevice(dev) ((void)0)
+#define SDL_UnlockAudioDevice(dev) ((void)0)
+#define SDL_GetNumAudioDevices(x) 1
+#define SDL_GetAudioDeviceName(i, x) "PlayStation 2 SPU2"
 #elif defined(PLATFORM_UNIX)
 #include "SDL.h"
 #endif
@@ -153,6 +161,56 @@ static BOOL _bOpened = FALSE;
 // rcg12162001 Simple Directmedia Layer sound implementation.
 #ifdef PLATFORM_UNIX
 
+#ifdef PLATFORM_PS2
+static std::unique_ptr<PS2AudioOutput> ps2Audio;
+static std::vector<UBYTE> ps2PCM;
+
+static BOOL StartUp_SDLaudio(CSoundLibrary &sl, BOOL report = TRUE)
+{
+  sl.sl_bUsingDirectSound = FALSE;
+  sl.sl_bUsingEAX = FALSE;
+  snd_iDevice = 0;
+  if (sl.sl_SwfeFormat.wBitsPerSample != 16 || sl.sl_SwfeFormat.nChannels != 2) return FALSE;
+  const int frequency = sl.sl_SwfeFormat.nSamplesPerSec;
+  if (!ps2Audio) {
+    try {
+      const CTString module = _fnmApplicationPath + "audsrv.irx";
+      ps2Audio = std::make_unique<PS2AudioOutput>(module, frequency, 2);
+    } catch (const char* error) {
+      CPrintF("SPU2 audio: %s\n", error);
+      return FALSE;
+    }
+  } else if (!ps2Audio->SetFormat(frequency, 2)) {
+    return FALSE;
+  }
+  sl.sl_slMixerBufferSize = SLONG(ceil(snd_tmMixAhead * frequency)) * 4;
+  sl.sl_slDecodeBufferSize = sl.sl_slMixerBufferSize * ((44100 + frequency - 1) / frequency);
+  sl.sl_pslMixerBuffer = (SLONG*)AllocMemory(sl.sl_slMixerBufferSize * 2);
+  sl.sl_pswDecodeBuffer = (SWORD*)AllocMemory(sl.sl_slDecodeBufferSize + 4);
+  ps2PCM.resize(sl.sl_slMixerBufferSize);
+  if (report) CPrintF("SPU2 audio: %d Hz, signed 16-bit stereo\n", frequency);
+  return TRUE;
+}
+
+static void ShutDown_SDLaudio(CSoundLibrary&)
+{
+  if (ps2Audio) ps2Audio->Stop();
+  ps2PCM.clear();
+}
+
+static SLONG PrepareSoundBuffer_SDLaudio(CSoundLibrary &sl)
+{
+  return Min(static_cast<SLONG>(ps2Audio->Writable()), sl.sl_slMixerBufferSize);
+}
+
+static void CopyMixerBuffer_SDLaudio(CSoundLibrary&, SLONG bytes)
+{
+  CopyMixerBuffer_stereo(0, ps2PCM.data(), bytes);
+  if (!ps2Audio->Write(ps2PCM.data(), bytes)) {
+    CPrintF("SPU2 audio: partial mixer write\n");
+  }
+}
+#else
 static Uint8 sdl_silence = 0;
 static volatile SLONG sdl_backbuffer_allocation = 0;
 static Uint8 *sdl_backbuffer = NULL;
@@ -511,6 +569,7 @@ static void CopyMixerBuffer_SDLaudio( CSoundLibrary &sl, SLONG datasize)
 
   ASSERT(sdl_backbuffer_remain <= sdl_backbuffer_allocation);
 } // CopyMixerBuffer_SDLaudio
+#endif // PLATFORM_PS2
 
 
 #endif  // defined PLATFORM_UNIX  (SDL audio implementation)
@@ -575,6 +634,10 @@ CSoundLibrary::~CSoundLibrary(void)
 
   // clear any installed sound decoders
   CSoundDecoder::EndPlugins();
+#ifdef PLATFORM_PS2
+  ps2Audio.reset();
+  std::vector<UBYTE>().swap(ps2PCM);
+#endif
 }
 
 
@@ -1419,8 +1482,12 @@ void CSoundLibrary::Mute(void)
 #else
   SDL_LockAudioDevice(sdl_audio_device);
   _bMuted = TRUE;
+#ifdef PLATFORM_PS2
+  if (ps2Audio) ps2Audio->Stop();
+#else
   sdl_backbuffer_remain = 0;  // ditch pending audio data...
   sdl_backbuffer_pos = 0;
+#endif
   SDL_UnlockAudioDevice(sdl_audio_device);
 #endif
 }

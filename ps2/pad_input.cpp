@@ -6,6 +6,14 @@
 
 #include "pad_input.h"
 
+INDEX inp_iMButton4Dn = 0x20040;
+INDEX inp_iMButton4Up = 0x20000;
+INDEX inp_iMButton5Dn = 0x10020;
+INDEX inp_iMButton5Up = 0x10000;
+INDEX inp_bMsgDebugger = FALSE;
+INDEX inp_bForceJoystickPolling = TRUE;
+INDEX inp_bAutoDisableJoysticks = FALSE;
+
 namespace {
 
 struct PadPort {
@@ -15,6 +23,8 @@ struct PadPort {
 };
 
 PadPort ports[2];
+bool attempted = false;
+bool modulesLoaded = false;
 bool initialized = false;
 
 constexpr unsigned Masks[] = {
@@ -29,6 +39,22 @@ float Axis(unsigned raw)
   return static_cast<float>(value - (value < 0 ? -20 : 20)) / 108.0f;
 }
 
+void OpenPads()
+{
+  if (attempted) return;
+  attempted = true;
+  if (!modulesLoaded) {
+    if (SifLoadModule("rom0:SIO2MAN", 0, nullptr) < 0
+        || SifLoadModule("rom0:PADMAN", 0, nullptr) < 0) return;
+    modulesLoaded = true;
+  }
+  if (padInit(0) <= 0) return;
+  initialized = true;
+  for (int port = 0; port < 2; ++port) {
+    ports[port].open = padPortOpen(port, 0, ports[port].buffer) == 1;
+  }
+}
+
 } // namespace
 
 bool PS2PadPortOpen(int port)
@@ -39,6 +65,7 @@ bool PS2PadPortOpen(int port)
 PS2PadState PS2ReadPad(int port)
 {
   PS2PadState result;
+  OpenPads();
   if (!PS2PadPortOpen(port)) return result;
   auto& pad = ports[port];
   const int state = padGetState(port, 0);
@@ -67,13 +94,7 @@ PS2PadState PS2ReadPad(int port)
 
 BOOL CInput::PlatformInit()
 {
-  if (SifLoadModule("rom0:SIO2MAN", 0, nullptr) < 0
-      || SifLoadModule("rom0:PADMAN", 0, nullptr) < 0 || padInit(0) <= 0) return FALSE;
-  initialized = true;
-  for (int port = 0; port < 2; ++port) {
-    ports[port].open = padPortOpen(port, 0, ports[port].buffer) == 1;
-  }
-  return ports[0].open;
+  return TRUE;
 }
 
 CInput::~CInput()
@@ -86,18 +107,19 @@ CInput::~CInput()
   }
   padEnd();
   initialized = false;
+  attempted = false;
 }
 
 BOOL CInput::PlatformSetKeyNames() { return TRUE; }
 
 LONG CInput::PlatformGetJoystickCount()
 {
-  return ports[1].open ? 2 : (ports[0].open ? 1 : 0);
+  return 2;
 }
 
 BOOL CInput::CheckJoystick(INDEX joy)
 {
-  if (!PS2PadPortOpen(joy)) return FALSE;
+  if (joy < 0 || joy >= PlatformGetJoystickCount()) return FALSE;
   inp_abJoystickHasPOV[joy] = FALSE;
   const INDEX first = FIRST_JOYAXIS + joy * MAX_AXES_PER_JOYSTICK;
   for (INDEX i = 0; i < PS2PadAxisCount; ++i) {
@@ -111,6 +133,7 @@ BOOL CInput::CheckJoystick(INDEX joy)
 
 void CInput::EnableInput(HWND)
 {
+  OpenPads();
   ClearInput();
   inp_bInputEnabled = TRUE;
 }
@@ -126,8 +149,10 @@ void CInput::ClearRelativeMouseMotion() {}
 void CInput::GetInput(BOOL bPreScan)
 {
   if (!inp_bInputEnabled) return;
-  for (INDEX joy = 0; joy < PlatformGetJoystickCount(); ++joy) {
-    if (inp_abJoystickOn[joy]) ScanJoystick(joy, bPreScan);
+  if (inp_bPollJoysticks || inp_bForceJoystickPolling) {
+    for (INDEX joy = 0; joy < PlatformGetJoystickCount(); ++joy) {
+      if (inp_abJoystickOn[joy]) ScanJoystick(joy, bPreScan);
+    }
   }
   inp_bLastPrescan = bPreScan;
 }
