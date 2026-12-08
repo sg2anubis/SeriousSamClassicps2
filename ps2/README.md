@@ -148,6 +148,19 @@ sector 18 into sector 6, beyond the initial set. Look for `SSPS2 ROUTE: PASS`
 and capture at `SSPS2 ROUTE: frame 600`. The `SSPS2 REGION` lines report
 which sector anchors the loaded set and how many texture bytes it holds.
 
+Use `soak` to repeat the route in three load/unload cycles, holding the last
+view for the remaining frames of each cycle. The test checks 60 seconds of
+rendering and compares retained EE heap allocations after the second and
+third unloads. It logs sampled EE heap use, decoded texture bytes, GS
+uploads, and render duration. For PCSX2, allow time for the archive loads
+in addition to the 3,600 frames:
+
+```sh
+PCSX2_HOSTFS=1 PCSX2_TIMEOUT_SECONDS=160 bash ps2/run-pcsx2-headless.sh "$BIOS" \
+    "$FIXTURE/serioussam-room.elf" ps2/build/runs \
+    'SSPS2 SOAK: PASS' 'SSPS2 ROUTE: frame 600'
+```
+
 Headless PCSX2 v2.8.2 on the Ubuntu VM rendered 166 triangles from this sector
 with four textures decoded from `1_00c.gro`. The frame capture confirms the
 authored wall and floor patterns. Physical PS2 verification is pending.

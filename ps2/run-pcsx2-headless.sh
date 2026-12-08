@@ -9,6 +9,11 @@ fi
 bios=$(realpath -e -- "$1")
 elf=$(realpath -e -- "$2")
 pcsx2=$(command -v "${PCSX2_BIN:-pcsx2}")
+limit=${PCSX2_TIMEOUT_SECONDS:-45}
+if [[ ! $limit =~ ^[1-9][0-9]*$ ]]; then
+    echo "PCSX2_TIMEOUT_SECONDS must be a positive integer" >&2
+    exit 2
+fi
 mkdir -p -- "$3"
 run=$(mktemp -d "$(realpath -- "$3")/pcsx2-XXXXXX")
 echo "PCSX2 results: $run"
@@ -41,15 +46,16 @@ fi
 
 xvfb-run -a -s '-screen 0 640x480x24' \
     env XDG_CONFIG_HOME="$run/config" LIBGL_ALWAYS_SOFTWARE=1 \
-    bash -s -- "$pcsx2" "$elf" "$run" "$4" "${5:-$4}" <<'RUN'
+    bash -s -- "$pcsx2" "$elf" "$run" "$4" "${5:-$4}" "$limit" <<'RUN'
 set -euo pipefail
 exe=$1
 elf=$2
 run=$3
 success=$4
 capture=$5
+limit=$6
 
-timeout --kill-after=3s 45s "$exe" -nogui -elf "$elf" -logfile "$run/emu.log" > "$run/host.log" 2>&1 &
+timeout --kill-after=3s "${limit}s" "$exe" -nogui -elf "$elf" -logfile "$run/emu.log" > "$run/host.log" 2>&1 &
 pid=$!
 cleanup() {
     kill "$pid" 2>/dev/null || true

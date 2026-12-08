@@ -111,7 +111,15 @@ constexpr int MaxAperturePlanes = 2 * PortalPlaneCapacity;
 constexpr int MaxClippedVertices = 3 + 5 + MaxAperturePlanes;
 constexpr int ForegroundDepth = 128;
 constexpr unsigned MaxTextureSide = 128;
-enum class RoomMode { Still, Pad, Script, Tour, Route };
+constexpr int SoakFrames = 1200;
+enum class RoomMode { Still, Pad, Script, Tour, Route, Soak };
+
+struct SoakStats {
+  long peakHeap = 0;
+  unsigned uploads = 0;
+  unsigned peakTextureBytes = 0;
+  long renderMilliseconds = 0;
+};
 
 RoomMode GetMode()
 {
@@ -125,7 +133,8 @@ RoomMode GetMode()
   if (fields == 1 && strcmp(mode, "script") == 0) return RoomMode::Script;
   if (fields == 1 && strcmp(mode, "tour") == 0) return RoomMode::Tour;
   if (fields == 1 && strcmp(mode, "route") == 0) return RoomMode::Route;
-  throw "expected pad, script, tour or route in room-mode.txt";
+  if (fields == 1 && strcmp(mode, "soak") == 0) return RoomMode::Soak;
+  throw "expected pad, script, tour, route or soak in room-mode.txt";
 }
 
 struct RoomInput {
@@ -265,7 +274,7 @@ RoomView GetView(RoomMode mode, const CTString& level)
 {
   RoomView view{3, -185.0f, 6.0f, 25.0f, 83.0f, -5.0f};
   if (level == "01_Hatshepsut.wld") view = {53, 0, 33.7f, -327.25f, 0, -4};
-  if (mode == RoomMode::Tour || mode == RoomMode::Route) {
+  if (mode == RoomMode::Tour || mode == RoomMode::Route || mode == RoomMode::Soak) {
     view = {3, -176.0f, 3.0f, 17.0f, 0.0f, -4.0f};
   } else if (level != "TechTest.wld" && level != "01_Hatshepsut.wld") {
     throw "this world requires room-view.txt";
@@ -545,6 +554,21 @@ struct RoomScene {
   std::vector<RoomMesh> background;
 };
 
+unsigned TextureBytes(const RoomScene& scene)
+{
+  unsigned bytes = 0;
+  for (const auto& m : scene.materials) {
+    bytes += gsKit_texture_size(m->texture.Width, m->texture.Height, m->texture.PSM);
+  }
+  return bytes;
+}
+
+void SampleSoak(SoakStats& stats, const RoomScene& scene)
+{
+  stats.peakHeap = Max(stats.peakHeap, static_cast<long>(mallinfo().uordblks));
+  stats.peakTextureBytes = Max(stats.peakTextureBytes, TextureBytes(scene));
+}
+
 bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* material)
 {
   for (const auto& mesh : meshes) {
@@ -592,13 +616,9 @@ void LoadRegion(GSGLOBAL* gs, CBrushArchive& archive, const RoomBrushTransform& 
     }
   }
   if (usePortals) {
-    unsigned bytes = 0;
-    for (const auto& m : scene.materials) {
-      bytes += gsKit_texture_size(m->texture.Width, m->texture.Height, m->texture.PSM);
-    }
     Trace("SSPS2 REGION: sector %ld, %lu sectors, %lu textures, %u texture bytes",
           static_cast<long>(center), static_cast<unsigned long>(scene.meshes.size()),
-          static_cast<unsigned long>(scene.materials.size()), bytes);
+          static_cast<unsigned long>(scene.materials.size()), TextureBytes(scene));
   }
 }
 
@@ -651,21 +671,23 @@ unsigned ProjectScene(GSGLOBAL* gs, const RoomView& view, RoomScene& scene,
   return origin + throughPortal;
 }
 
-void DrawMeshes(GSGLOBAL* gs, std::vector<RoomMesh>& meshes)
+unsigned DrawMeshes(GSGLOBAL* gs, std::vector<RoomMesh>& meshes)
 {
+  unsigned uploads = 0;
   for (auto& mesh : meshes) {
     for (auto& surface : mesh.surfaces) {
       if (surface.vertices.empty()) continue;
       auto& texture = surface.material->texture;
-      gsKit_TexManager_bind(gs, &texture);
+      uploads += gsKit_TexManager_bind(gs, &texture) != 0;
       if (!texture.Vram) throw "room texture could not be uploaded to the GS";
       gsKit_prim_list_triangle_goraud_texture_stq_3d(gs, &texture,
           surface.vertices.size(), surface.vertices.data());
     }
   }
+  return uploads;
 }
 
-void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
+void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode, SoakStats* stats)
 {
   CBrushArchive& archive = world.brushes;
   if (view.sector < 0 || view.sector >= archive.ba_apbsc.Count()) throw "invalid world sector";
@@ -699,8 +721,10 @@ void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
     CBrushSector& background = *archive.ba_apbsc[sector];
     scene.background.push_back({sector, LoadSurfaces(background, world.Transform_t(background), scene.materials)});
   }
-  const bool usePortals = mode == RoomMode::Pad || mode == RoomMode::Tour || mode == RoomMode::Route;
+  const bool longRoute = mode == RoomMode::Route || mode == RoomMode::Soak;
+  const bool usePortals = mode == RoomMode::Pad || mode == RoomMode::Tour || longRoute;
   LoadRegion(gs, archive, transform, view.sector, usePortals, scene);
+  if (stats) SampleSoak(*stats, scene);
   unsigned throughPortal = 0;
   unsigned backgroundTriangles = 0;
   unsigned triangles = ProjectScene(gs, view, scene, world.backgroundViewer, throughPortal, backgroundTriangles);
@@ -712,6 +736,8 @@ void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
   if (mode == RoomMode::Script) frames = 420;
   if (mode == RoomMode::Tour) frames = 330;
   if (mode == RoomMode::Route) frames = 650;
+  if (mode == RoomMode::Soak) frames = SoakFrames;
+  const CTimerValue started = _pTimer->GetHighPrecisionTimer();
   for (int frame = 0; mode == RoomMode::Pad || frame < frames; ++frame) {
     RoomInput input;
     if (mode == RoomMode::Pad) input = pad.Read();
@@ -720,10 +746,10 @@ void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
       input.forward = 0.8f;
       input.turn = 1;
     }
-    if ((mode == RoomMode::Tour || mode == RoomMode::Route) && frame >= 45 && frame < 220) input.forward = 1;
+    if ((mode == RoomMode::Tour || longRoute) && frame >= 45 && frame < 220) input.forward = 1;
     if (mode == RoomMode::Tour && frame >= 240 && frame < 255) input.turn = 1;
-    if (mode == RoomMode::Route && frame >= 240 && frame < 296) input.turn = 1;
-    if (mode == RoomMode::Route && frame >= 315 && frame < 570) input.forward = 1;
+    if (longRoute && frame >= 240 && frame < 296) input.turn = 1;
+    if (longRoute && frame >= 315 && frame < 570) input.forward = 1;
     if (input.exit) break;
     if (input.forward || input.strafe || input.turn || input.look) {
       const long before = view.sector;
@@ -733,14 +759,19 @@ void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
               before, view.sector, view.x, view.y, view.z);
         dmaKit_wait_fast();
         LoadRegion(gs, archive, transform, view.sector, usePortals, scene);
+        if (stats) SampleSoak(*stats, scene);
       }
       triangles = ProjectScene(gs, view, scene, world.backgroundViewer, throughPortal, backgroundTriangles);
     }
     UBYTE red, green, blue;
     ColorToRGB(world.backgroundColor, red, green, blue);
     gsKit_clear(gs, GS_SETREG_RGBAQ(red, green, blue, 0x80, 0));
-    DrawMeshes(gs, scene.background);
-    DrawMeshes(gs, scene.meshes);
+    const unsigned backgroundUploads = DrawMeshes(gs, scene.background);
+    const unsigned foregroundUploads = DrawMeshes(gs, scene.meshes);
+    if (stats) {
+      stats->uploads += backgroundUploads + foregroundUploads;
+      if (frame % 60 == 0) SampleSoak(*stats, scene);
+    }
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
     gsKit_TexManager_nextFrame(gs);
@@ -754,7 +785,7 @@ void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
       Trace("SSPS2 PORTAL: frame %d sector %ld, %u triangles (%u through portals)",
             frame, view.sector, triangles, throughPortal);
     }
-    if (mode == RoomMode::Route && frame == 600) {
+    if (longRoute && frame == 600) {
       Trace("SSPS2 ROUTE: frame %d sector %ld, %u triangles (%u through portals)",
             frame, view.sector, triangles, throughPortal);
     }
@@ -764,6 +795,11 @@ void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
     }
   }
   gsKit_finish();
+  if (stats) {
+    CTimerValue elapsed = _pTimer->GetHighPrecisionTimer() - started;
+    stats->renderMilliseconds = static_cast<long>(elapsed.GetMilliseconds());
+  }
+  for (const auto& material : scene.materials) gsKit_TexManager_free(gs, &material->texture);
   if (mode == RoomMode::Still) Trace("SSPS2 ROOM: rendered 180 frames");
   if (mode == RoomMode::Pad) {
     Trace("SSPS2 PAD: exit at %.2f %.2f %.2f, yaw %.1f", view.x, view.y, view.z, view.yaw);
@@ -782,7 +818,7 @@ void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
     }
     Trace("SSPS2 PORTAL: PASS, %d frames", frames);
   }
-  if (mode == RoomMode::Route) {
+  if (longRoute) {
     if (view.sector != 6 || start.sector != 3 || !triangles
         || !InsideRoom(*archive.ba_apbsc[view.sector], view.x, view.y, view.z)) {
       throw "route must leave the starting neighborhood and finish inside sector 6";
@@ -819,13 +855,35 @@ int main(int argc, char** argv)
     if (level != "TechTest.wld" && mode != RoomMode::Still && mode != RoomMode::Pad) {
       throw "scripted walks require TechTest.wld";
     }
-    RoomWorld world;
-    world.Read_t(CTFILENAME("Levels\\") + CTFileName(level));
-    Trace("SSPS2 ROOM: %s", static_cast<const char*>(world.name));
-    Trace("SSPS2 ROOM: archive loaded, %ld brushes and %lu texture references",
-          static_cast<long>(world.brushes.ba_abrBrushes.Count()),
-          static_cast<unsigned long>(textureReferences.size()));
-    DrawRoom(world, GetView(mode, level), mode);
+    const int cycles = mode == RoomMode::Soak ? 3 : 1;
+    long previousRetained = 0;
+    long totalRenderMilliseconds = 0;
+    for (int cycle = 1; cycle <= cycles; ++cycle) {
+      SoakStats stats;
+      {
+        RoomWorld world;
+        world.Read_t(CTFILENAME("Levels\\") + CTFileName(level));
+        Trace("SSPS2 ROOM: %s", static_cast<const char*>(world.name));
+        Trace("SSPS2 ROOM: archive loaded, %ld brushes and %lu texture references",
+              static_cast<long>(world.brushes.ba_abrBrushes.Count()),
+              static_cast<unsigned long>(textureReferences.size()));
+        DrawRoom(world, GetView(mode, level), mode, mode == RoomMode::Soak ? &stats : nullptr);
+      }
+      textureReferences.clear();
+      if (mode == RoomMode::Soak) {
+        totalRenderMilliseconds += stats.renderMilliseconds;
+        const long retained = mallinfo().uordblks;
+        Trace("SSPS2 SOAK: cycle %d, %ld ms, EE peak sample %ld B, retained %ld B, texture peak %u B, %u uploads",
+              cycle, stats.renderMilliseconds, stats.peakHeap, retained, stats.peakTextureBytes, stats.uploads);
+        if (cycle == cycles && retained > previousRetained) throw "EE heap grew after the warm reload";
+        previousRetained = retained;
+      }
+    }
+    if (mode == RoomMode::Soak) {
+      if (totalRenderMilliseconds < 60000) throw "soak did not reach 60 seconds of rendering";
+      Trace("SSPS2 SOAK: PASS, %d load/unload cycles, %d frames, %ld rendering ms",
+            cycles, cycles * SoakFrames, totalRenderMilliseconds);
+    }
   } catch (const char* error) {
     Trace("SSPS2 ROOM: FAIL, %s", error);
     result = 1;
