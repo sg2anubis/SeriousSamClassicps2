@@ -32,6 +32,9 @@ EnableEEConsole = true
 [SPU2/Output]
 Backend = Null
 INI
+if [[ ${PCSX2_HOSTFS:-0} == 1 ]]; then
+    printf '\n[EmuCore]\nHostFs = true\n' >> "$profile/inis/PCSX2.ini"
+fi
 
 xvfb-run -a -s '-screen 0 1024x768x24' \
     env XDG_CONFIG_HOME="$run/config" LIBGL_ALWAYS_SOFTWARE=1 \

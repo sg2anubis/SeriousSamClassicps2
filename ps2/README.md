@@ -58,3 +58,25 @@ bash ps2/run-pcsx2-headless.sh "$BIOS" ps2/build/serioussam-gs-probe.elf \
 On Ubuntu, the GS probe completed 180 frames in PCSX2 v2.8.2 under Xvfb.
 The capture shows matching depth results for both draw orders and continuous
 perspective-correct texture coordinates across the receding quad.
+
+## World input
+
+Build `serioussam-world-probe` and place a copy of your own TFE
+`Levels/TechTest.wld` under `Levels/` beside the ELF. The probe locates the
+file relative to the launch path, validates its world signature, tests seeking,
+and prints the byte count and engine CRC32 for the complete file. For a
+headless run, set `PCSX2_HOSTFS=1` to enable the emulator's host filesystem for
+the private test profile, then expect the `SSPS2 WORLD: PASS` marker. On
+hardware, use the same layout on USB with a launcher that exposes `mass:/`.
+The probe does not load geometry or display the world.
+
+The Ubuntu fixture read matched the host checksum `5f9ff548` across
+`2627091` bytes.
+
+On a Unix build host, `cmake --build ps2/build --target ps2-room-objects`
+builds the native entity compiler, generates the TFE entity C++ and headers
+under the build directory, and cross-compiles the first world, stream, brush
+and texture objects. Other hosts can supply an existing native Ecc through
+`-DPS2_ECC_EXECUTABLE=/path/to/ecc`. The object target checks compilation;
+linking engine startup and consuming world surfaces in the GS backend are
+still required for the textured-room milestone.
