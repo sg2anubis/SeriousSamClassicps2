@@ -18,6 +18,7 @@ namespace {
 
 constexpr std::size_t MaxModelTextures = 8;
 constexpr INDEX MaxModelTriangles = 1800;
+constexpr std::size_t ModelVerticesPerBatch = 192;
 
 bool VisibleSurface(const MappingSurface& surface, ULONG colorMask)
 {
@@ -27,16 +28,36 @@ bool VisibleSurface(const MappingSurface& surface, ULONG colorMask)
       && (colorMask & surface.ms_ulOnColor) && !(colorMask & surface.ms_ulOffColor);
 }
 
-DrawSurface* ModelSurface(RoomScene& scene, const CTFileName& name, bool alphaTest)
+std::vector<DrawSurface>* ModelSurfaces(RoomScene& scene, const CTFileName& name, bool alphaTest)
 {
-  auto& surfaces = scene.models.front().surfaces;
-  auto it = std::find_if(surfaces.begin(), surfaces.end(),
-      [&](const DrawSurface& s) { return s.material->filename == name && s.alphaTest == alphaTest; });
-  if (it != surfaces.end()) return &*it;
-  if (surfaces.size() == MaxModelTextures) return nullptr;
-  surfaces.push_back({FindOrDecodeTexture(name, scene.materials, alphaTest), {}, {}, alphaTest});
+  auto it = std::find_if(scene.models.begin(), scene.models.end(), [&](const RoomMesh& mesh) {
+    const auto& surface = mesh.surfaces.front();
+    return surface.material->filename == name && surface.alphaTest == alphaTest;
+  });
+  if (it != scene.models.end()) return &it->surfaces;
+  if (scene.models.size() == MaxModelTextures) return nullptr;
+  auto* material = FindOrDecodeTexture(name, scene.materials, alphaTest);
+  scene.models.push_back({-1, {{material, {}, {}, alphaTest}}});
+  scene.models.back().surfaces.front().mesh.reserve(ModelVerticesPerBatch);
   if (alphaTest) TraceRoom("SSPS2 MODEL: alpha mask %s", static_cast<const char*>(name));
-  return &surfaces.back();
+  return &scene.models.back().surfaces;
+}
+
+void ClearModelVertices(RoomScene& scene)
+{
+  for (auto& mesh : scene.models) {
+    for (auto& surface : mesh.surfaces) surface.mesh.clear();
+  }
+}
+
+unsigned ProjectModelSurfaces(GSGLOBAL* gs, const CameraTransform& camera, RoomScene& scene,
+                              RoomDepth depth, float clip)
+{
+  unsigned triangles = 0;
+  for (auto& mesh : scene.models) {
+    triangles += ProjectRoom(gs, camera, mesh.surfaces, nullptr, 0, depth, clip, RoomOutput::Immediate);
+  }
+  return triangles;
 }
 
 } // namespace
@@ -44,11 +65,7 @@ DrawSurface* ModelSurface(RoomScene& scene, const CTFileName& name, bool alphaTe
 unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBrushSector& sector,
                                 CEntity* viewer, RoomScene& scene)
 {
-  if (scene.models.empty()) scene.models.push_back({-1, {}});
-  for (auto& surface : scene.models.front().surfaces) {
-    surface.mesh.clear();
-    surface.vertices.clear();
-  }
+  ClearModelVertices(scene);
   INDEX trianglesLeft = MaxModelTriangles;
   const float horizontal = gs->Width * 0.5f / camera.focal;
   const float vertical = gs->Height * 0.5f / camera.focal;
@@ -77,8 +94,7 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
     if (mipIndex < 0 || mipIndex >= data->md_MipCt) continue;
     AppendModel(*model, placement, mipIndex, scene, trianglesLeft);
   ENDFOR
-  return ProjectRoom(gs, camera, scene.models.front().surfaces, nullptr, 0,
-                     RoomDepth::World, 0.12f, RoomOutput::Immediate);
+  return ProjectModelSurfaces(gs, camera, scene, RoomDepth::World, 0.12f);
 }
 
 void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placement, INDEX mipIndex,
@@ -118,16 +134,27 @@ void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placeme
     const INDEX count = surface.ms_ctSrfEl;
     if (count < 0 || count > mip.mmpi_aiElements.Count() - start || count % 3 != 0) break;
     if (count > 0 && count / 3 <= trianglesLeft && VisibleSurface(surface, model.mo_ColorMask)) {
-      auto* const batch = ModelSurface(scene, texture->GetName(), surface.ms_sttTranslucencyType == STT_TRANSPARENT);
-      if (!batch) {
+      const bool alphaTest = surface.ms_sttTranslucencyType == STT_TRANSPARENT;
+      auto* const batches = ModelSurfaces(scene, texture->GetName(), alphaTest);
+      if (!batches) {
         start += count;
         continue;
       }
+      auto* const material = batches->front().material;
+      std::size_t batch = std::find_if(batches->begin(), batches->end(), [](const DrawSurface& item) {
+        return item.mesh.size() < ModelVerticesPerBatch;
+      }) - batches->begin();
       for (INDEX element = start; element < start + count; ++element) {
+        if (batch == batches->size()) {
+          batches->push_back({material, {}, {}, alphaTest});
+          batches->back().mesh.reserve(ModelVerticesPerBatch);
+        }
+        auto& vertices = (*batches)[batch].mesh;
         const INDEX srf = mip.mmpi_aiElements[element];
         const INDEX vertex = mip.mmpi_auwSrfToMip[srf];
         const auto& uv = mip.mmpi_avmexTexCoord[srf];
-        batch->mesh.push_back({points[vertex], uv(1), uv(2)});
+        vertices.push_back({points[vertex], uv(1), uv(2)});
+        if (vertices.size() == ModelVerticesPerBatch) ++batch;
       }
       trianglesLeft -= count / 3;
     }
@@ -159,12 +186,7 @@ unsigned RuntimeModels::ProjectViewModel(GSGLOBAL* gs, CPlayer& player, RoomScen
     scene.materials.clear();
     activeWeapon = weapons.m_iCurrentWeapon;
   }
-  if (scene.models.empty()) scene.models.push_back({-1, {}});
-  auto& surfaces = scene.models.front().surfaces;
-  for (auto& surface : surfaces) {
-    surface.mesh.clear();
-    surface.vertices.clear();
-  }
+  ClearModelVertices(scene);
   CPlacement3D placement;
   FLOAT fov, clip;
   if (!weapons.GetFirstPersonModelPlacement(FALSE, placement, fov, clip)) return 0;
@@ -181,6 +203,5 @@ unsigned RuntimeModels::ProjectViewModel(GSGLOBAL* gs, CPlayer& player, RoomScen
   const float tangent = std::tan(Clamp(fov, 1.0f, 160.0f) * 3.14159265f / 360.0f);
   const CameraTransform camera{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, -1},
                                gs->Width * 0.5f / tangent};
-  return ProjectRoom(gs, camera, surfaces, nullptr, 0, RoomDepth::ViewModel,
-                     Max(0.02f, clip), RoomOutput::Immediate);
+  return ProjectModelSurfaces(gs, camera, scene, RoomDepth::ViewModel, Max(0.02f, clip));
 }
