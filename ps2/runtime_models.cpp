@@ -19,22 +19,23 @@ namespace {
 constexpr std::size_t MaxModelTextures = 8;
 constexpr INDEX MaxModelTriangles = 1800;
 
-bool OpaqueSurface(const MappingSurface& surface, ULONG colorMask)
+bool VisibleSurface(const MappingSurface& surface, ULONG colorMask)
 {
-  return surface.ms_sttTranslucencyType == STT_OPAQUE
+  return (surface.ms_sttTranslucencyType == STT_OPAQUE || surface.ms_sttTranslucencyType == STT_TRANSPARENT)
       && (surface.ms_ulRenderingFlags & SRF_DIFFUSE)
       && !(surface.ms_ulRenderingFlags & SRF_INVISIBLE)
       && (colorMask & surface.ms_ulOnColor) && !(colorMask & surface.ms_ulOffColor);
 }
 
-DrawSurface* ModelSurface(RoomScene& scene, const CTFileName& name)
+DrawSurface* ModelSurface(RoomScene& scene, const CTFileName& name, bool alphaTest)
 {
   auto& surfaces = scene.models.front().surfaces;
   auto it = std::find_if(surfaces.begin(), surfaces.end(),
-                         [&](const DrawSurface& s) { return s.material->filename == name; });
+      [&](const DrawSurface& s) { return s.material->filename == name && s.alphaTest == alphaTest; });
   if (it != surfaces.end()) return &*it;
   if (surfaces.size() == MaxModelTextures) return nullptr;
-  surfaces.push_back({FindOrDecodeTexture(name, scene.materials), {}, {}});
+  surfaces.push_back({FindOrDecodeTexture(name, scene.materials, alphaTest), {}, {}, alphaTest});
+  if (alphaTest) TraceRoom("SSPS2 MODEL: alpha mask %s", static_cast<const char*>(name));
   return &surfaces.back();
 }
 
@@ -96,9 +97,6 @@ void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placeme
   FLOAT fraction;
   model.GetFrame(first, next, fraction);
   if (first < 0 || first >= data->md_FramesCt || next < 0 || next >= data->md_FramesCt) return;
-  auto* const batch = ModelSurface(scene, texture->GetName());
-  if (!batch) return;
-
   FLOATmatrix3D rotation;
   MakeRotationMatrixFast(rotation, placement.pl_OrientationAngle);
   points.resize(mip.mmpi_auwMipToMdl.Count());
@@ -119,7 +117,12 @@ void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placeme
     const auto& surface = mip.mmpi_MappingSurfaces[i];
     const INDEX count = surface.ms_ctSrfEl;
     if (count < 0 || count > mip.mmpi_aiElements.Count() - start || count % 3 != 0) break;
-    if (OpaqueSurface(surface, model.mo_ColorMask) && count / 3 <= trianglesLeft) {
+    if (count > 0 && count / 3 <= trianglesLeft && VisibleSurface(surface, model.mo_ColorMask)) {
+      auto* const batch = ModelSurface(scene, texture->GetName(), surface.ms_sttTranslucencyType == STT_TRANSPARENT);
+      if (!batch) {
+        start += count;
+        continue;
+      }
       for (INDEX element = start; element < start + count; ++element) {
         const INDEX srf = mip.mmpi_aiElements[element];
         const INDEX vertex = mip.mmpi_auwSrfToMip[srf];

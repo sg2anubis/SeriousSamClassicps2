@@ -302,8 +302,9 @@ RoomTexture* FindOrDecodeTexture(const CTFileName& name,
                                  std::vector<std::unique_ptr<RoomTexture>>& materials,
                                  bool preserveAlpha)
 {
+  const auto format = preserveAlpha ? GS_PSM_CT32 : GS_PSM_CT16;
   const auto existing = std::find_if(materials.begin(), materials.end(),
-                                     [&](const std::unique_ptr<RoomTexture>& m) { return m->filename == name; });
+      [&](const std::unique_ptr<RoomTexture>& m) { return m->filename == name && m->texture.PSM == format; });
   if (existing != materials.end()) return existing->get();
   auto material = std::make_unique<RoomTexture>();
   material->filename = name;
@@ -359,6 +360,21 @@ namespace {
 
 constexpr int VerticesPerBatch = 192;
 
+void SetSurfaceAlphaTest(GSGLOBAL* gs, bool enabled)
+{
+  EnsureRoomQueueSpace(gs, 0);
+  // gsKit selects RGBA texture sampling with PrimAlphaEnable. Use source
+  // replacement blending so pixels that pass the alpha test stay opaque.
+  gs->PrimAlphaEnable = enabled ? GS_SETTING_ON : GS_SETTING_OFF;
+  if (enabled) {
+    gsKit_set_primalpha(gs, GS_SETREG_ALPHA(0, 2, 2, 2, 0x80), GS_SETTING_OFF);
+    gs->Test->ATST = 5;  // greater than or equal
+    gs->Test->AREF = 0x40;
+    gs->Test->AFAIL = 0;  // keep both color and depth
+  }
+  gsKit_set_test(gs, enabled ? GS_ATEST_ON : GS_ATEST_OFF);
+}
+
 bool BindRoomTexture(GSGLOBAL* gs, GSTEXTURE& texture)
 {
   EnsureRoomQueueSpace(gs, 0);
@@ -401,6 +417,7 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
     const auto submit = [&]() {
       if (!bound) {
         BindRoomTexture(gs, material.texture);
+        if (surface.alphaTest) SetSurfaceAlphaTest(gs, true);
         bound = true;
       }
       SubmitRoomVertices(gs, material.texture, used, batch);
@@ -442,6 +459,7 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
       }
     }
     if (used != 0) submit();
+    if (bound && surface.alphaTest) SetSurfaceAlphaTest(gs, false);
   }
   return triangles;
 }
@@ -453,10 +471,12 @@ unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces)
     if (surface.vertices.empty()) continue;
     auto& texture = surface.material->texture;
     uploads += BindRoomTexture(gs, texture);
+    if (surface.alphaTest) SetSurfaceAlphaTest(gs, true);
     for (std::size_t offset = 0; offset < surface.vertices.size(); offset += VerticesPerBatch) {
       const auto count = std::min(surface.vertices.size() - offset, std::size_t(VerticesPerBatch));
       SubmitRoomVertices(gs, texture, count, surface.vertices.data() + offset);
     }
+    if (surface.alphaTest) SetSurfaceAlphaTest(gs, false);
   }
   return uploads;
 }

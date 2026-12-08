@@ -36,6 +36,7 @@ struct DrawSurface {
   RoomTexture* material;
   std::vector<RoomVertex> mesh;
   std::vector<GSPRIMSTQPOINT> vertices;
+  bool alphaTest = false;
 };
 
 struct PortalEdge {
