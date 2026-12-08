@@ -111,6 +111,10 @@ void CControls::SwitchAxesToDefaults(void)
 
 void CControls::SwitchToDefaults(void)
 {
+#ifdef PLATFORM_PS2
+  extern void PS2SetDefaultGameControls(CControls &controls);
+  PS2SetDefaultGameControls(*this);
+#else
   // copy controls from initial player
   try
   {
@@ -122,6 +126,7 @@ void CControls::SwitchToDefaults(void)
   {
     (void) strError;
   }
+#endif
 }
 
 /*

@@ -257,5 +257,12 @@ PCSX2_HOSTFS=1 PCSX2_TIMEOUT_SECONDS=110 bash ps2/run-pcsx2-headless.sh "$BIOS" 
 ```
 
 This check requires one living player and three seconds of game time,
-then shuts down the local session. Controller movement during the session
-and the game camera are outside this test.
+then shuts down the local session. To verify gameplay input as well,
+set `runtime-session.txt` to `controller-check`. When the log shows
+`SSPS2 CONTROLS: ready`, move with the left stick and turn with the right
+stick. The check passes when both inputs move the actual player.
+Press Square to skip the Hatshepsut intro if the camera is active.
+
+The default game controls use Cross to jump, Circle to duck, Square to
+use, Triangle for NETRICSA, R1 to fire, R2 to reload, and L1/L2 to cycle
+weapons. Existing player control files take precedence.

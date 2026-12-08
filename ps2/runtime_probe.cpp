@@ -1,6 +1,7 @@
 #include <Engine/Engine.h>
 #include <Engine/Base/DynamicLoader.h>
 #include <Engine/Base/FileName.h>
+#include <Engine/Base/Input.h>
 #include <Engine/Base/Stream.h>
 #include <Engine/Base/Timer.h>
 #include <Engine/Network/Network.h>
@@ -8,6 +9,7 @@
 #include <GameMP/Game.h>
 
 #include "runtime_render.h"
+#include "pad_input.h"
 
 #include <debug.h>
 #include <malloc.h>
@@ -15,6 +17,7 @@
 #include <sio.h>
 #include <unistd.h>
 
+#include <cmath>
 #include <memory>
 
 CGame* _pGame = nullptr;
@@ -23,18 +26,19 @@ namespace {
 
 using CreateGame = CGame* (*)();
 
-bool UseLocalSession()
+enum class SessionMode { None, SinglePlayer, ControllerCheck };
+
+SessionMode ReadSessionMode()
 {
   const CTString path = _fnmApplicationPath + "runtime-session.txt";
   FILE* file = fopen(path, "r");
-  if (!file) return false;
+  if (!file) return SessionMode::None;
   char mode[24];
   const int fields = fscanf(file, "%23s", mode);
   fclose(file);
-  if (fields != 1 || strcmp(mode, "single-player") != 0) {
-    throw "runtime-session.txt requires single-player";
-  }
-  return true;
+  if (fields == 1 && strcmp(mode, "single-player") == 0) return SessionMode::SinglePlayer;
+  if (fields == 1 && strcmp(mode, "controller-check") == 0) return SessionMode::ControllerCheck;
+  throw "runtime-session.txt requires single-player or controller-check";
 }
 
 CTFileName ReadWorldName()
@@ -90,12 +94,48 @@ void VerifyMixer()
 
 void FinishGame(CGame* game)
 {
+  if (_pInput->IsInputEnabled()) _pInput->DisableInput();
   game->End();
   delete game;
   _pGame = nullptr;
 }
 
-void RunLocalSession(CreateGame create, const CTFileName& world)
+void VerifyController(CGame& game)
+{
+  _pInput->EnableInput(static_cast<HWND>(nullptr));
+  if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
+  auto* const source = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
+  if (!source) throw "the game has no local player input source";
+  CPlacement3D first;
+  bool ready = false;
+  float distance = 0, turn = 0;
+  for (int frame = 0; frame < 900; ++frame) {
+    _pTimer->HandleTimerHandlers();
+    game.GameMainLoop();
+    const auto* player = _pNetwork->GetLocalPlayerEntity(source);
+    if (player && game.GetLivePlayersCount() == 1) {
+      const auto& now = player->GetPlacement();
+      if (!ready) {
+        first = now;
+        ready = true;
+        sio_puts("SSPS2 CONTROLS: ready");
+      }
+      const auto delta = now.pl_PositionVector - first.pl_PositionVector;
+      distance = std::hypot(delta(1), delta(3));
+      turn = std::fabs(std::remainder(now.pl_OrientationAngle(1) - first.pl_OrientationAngle(1), 360.0f));
+      if (distance >= 0.5f && turn >= 5.0f) break;
+    }
+    usleep(15000);
+  }
+  if (!ready || distance < 0.5f || turn < 5.0f) throw "the pad must move and turn the local player";
+  char message[120];
+  snprintf(message, sizeof(message), "SSPS2 CONTROLS: PASS, player moved %.2f m and turned %.1f degrees",
+           static_cast<double>(distance), static_cast<double>(turn));
+  sio_puts(message);
+  _pInput->DisableInput();
+}
+
+void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mode)
 {
   std::unique_ptr<CGame> pending(create());
   if (!pending) throw "the game factory returned no game";
@@ -135,6 +175,7 @@ void RunLocalSession(CreateGame create, const CTFileName& world)
   if (elapsed < 3.0f || players != 1 || live != 1) {
     throw "the local game did not advance three seconds with a live player";
   }
+  if (mode == SessionMode::ControllerCheck) VerifyController(*game);
   RenderLoadedWorld(_pNetwork->ga_World);
   game.reset();
   sio_puts("SSPS2 SESSION: PASS");
@@ -159,8 +200,9 @@ int main(int argc, char** argv)
     }
     sio_puts("SSPS2 RUNTIME: registered Player and GAME_Create");
     const CTFileName world = ReadWorldName();
-    if (UseLocalSession()) {
-      RunLocalSession(create, world);
+    const SessionMode mode = ReadSessionMode();
+    if (mode != SessionMode::None) {
+      RunLocalSession(create, world, mode);
     } else {
       LoadWorld(world);
     }

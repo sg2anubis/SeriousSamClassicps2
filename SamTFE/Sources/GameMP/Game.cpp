@@ -2021,13 +2021,17 @@ void LoadControls(CControls &ctrl, INDEX i)
 #endif
     ctrl.Load_t(fnm);
   } catch (const char *strError) {
-    (void) strError; 
+    (void) strError;
+#ifdef PLATFORM_PS2
+    ctrl.SwitchToDefaults();
+#else
     try {
       ctrl.Load_t(CTFILENAME("Controls\\00-Default.ctl"));
     } catch (const char *strError) {
       (void) strError; 
       ctrl.SwitchToDefaults();
     }
+#endif
   }
 }
 

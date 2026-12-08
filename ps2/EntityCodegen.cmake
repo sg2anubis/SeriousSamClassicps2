@@ -68,6 +68,7 @@ target_include_directories(ps2-entity-code PRIVATE
 target_link_libraries(ps2-entity-code PRIVATE Engine)
 
 add_library(ps2-game-code STATIC EXCLUDE_FROM_ALL
+  game_controls.cpp
   "${SOURCES}/GameMP/Camera.cpp"
   "${SOURCES}/GameMP/CompMessage.cpp"
   "${SOURCES}/GameMP/CompModels.cpp"
