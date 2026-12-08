@@ -354,24 +354,23 @@ void CTimer_TimerFunc_internal(void)
     if (t < _pTimer->TickQuantum)  // not time to do an update, yet.
         return;
 
-#if defined(PLATFORM_DREAMCAST)
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
     // This runs once per frame. The loop below used to move the clock on by
     // every tick that passed but run the handlers (the network loop, which
     // makes the game ticks) only once, so the game got at most one 1/20 s
     // tick per frame: below 20 fps the game ran in slow motion, and below
     // 10 fps it stopped dead (the server's keep-up check failed every time).
-    // On Dreamcast, run the handlers once for each tick that passed, up to
-    // DC_MAX_TICKS_PER_FRAME; time beyond that is dropped (the game slows
-    // down rather than falling further and further behind).
+    // Run the handlers once per elapsed tick, with a bounded catch-up
+    // budget so a long asset load cannot create an unbounded backlog.
     {
-      const INDEX DC_MAX_TICKS_PER_FRAME = 5;
+      const INDEX MaxTicksPerFrame = 5;
       INDEX ctTicks = 0;
       while (t >= _pTimer->TickQuantum) {
         _pTimer->tm_InitialTimerUpkeep += highResQuantum;
         t -= _pTimer->TickQuantum;
         ctTicks++;
       }
-      if (ctTicks > DC_MAX_TICKS_PER_FRAME) ctTicks = DC_MAX_TICKS_PER_FRAME;
+      if (ctTicks > MaxTicksPerFrame) ctTicks = MaxTicksPerFrame;
       for (INDEX iTick = 0; iTick < ctTicks; iTick++) {
         _pTimer->tm_RealTimeTimer += _pTimer->TickQuantum;
         CTimerValue tvTimeNow = _pTimer->GetHighPrecisionTimer();

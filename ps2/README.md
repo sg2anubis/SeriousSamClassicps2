@@ -270,7 +270,9 @@ weapons. Existing player control files take precedence.
 
 For TechTest or Hatshepsut, set `runtime-session.txt` to `play` to draw
 textured brush geometry, the visible sectors through portals, and the
-authored brush background from the moving game camera. The left stick moves,
+authored brush background from the moving game camera. The renderer also
+draws opaque surfaces of animated models in the camera's active sector.
+The left stick moves,
 the right stick looks, Square skips skippable intro shots, and Start exits.
 
 ## Vorbis music

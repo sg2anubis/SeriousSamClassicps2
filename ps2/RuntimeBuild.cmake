@@ -52,7 +52,7 @@ add_custom_command(OUTPUT "${static_symbols}"
   VERBATIM)
 
 add_executable(serioussam-runtime-probe EXCLUDE_FROM_ALL
-  runtime_probe.cpp runtime_render.cpp room_render.cpp "${static_symbols}")
+  runtime_probe.cpp runtime_render.cpp runtime_models.cpp room_render.cpp "${static_symbols}")
 set_target_properties(serioussam-runtime-probe PROPERTIES SUFFIX ".elf")
 target_include_directories(serioussam-runtime-probe PRIVATE "${PS2_GENERATED_DIR}")
 target_compile_definitions(serioussam-runtime-probe PRIVATE _MT=1 _REENTRANT=1)

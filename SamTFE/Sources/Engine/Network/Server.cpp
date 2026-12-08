@@ -733,15 +733,15 @@ void CServer::ServerLoop(void)
   // if the local session is keeping up with time and not paused
   BOOL bPaused = srv_bPause || _pNetwork->ga_bLocalPause || _pNetwork->IsWaitingForPlayers() || 
     srv_bGameFinished || ser_bWaitFirstPlayer;
-#if defined(PLATFORM_DREAMCAST)
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
   // the timer now runs up to 5 ticks in one go after a slow frame (Timer.cpp);
   // allow the server to make all of them instead of only up to 2
-  const FLOAT fDCMaxLagTicks = 6.01f;
+  const FLOAT fMaxLagTicks = 6.01f;
 #else
-  const FLOAT fDCMaxLagTicks = 2.01f;
+  const FLOAT fMaxLagTicks = 2.01f;
 #endif
   if (_pNetwork->ga_sesSessionState.ses_bKeepingUpWithTime
-    &&(_pTimer->GetRealTimeTick()-_pNetwork->ga_sesSessionState.ses_tmLastUpdated<=_pTimer->TickQuantum*fDCMaxLagTicks)
+    &&(_pTimer->GetRealTimeTick()-_pNetwork->ga_sesSessionState.ses_tmLastUpdated<=_pTimer->TickQuantum*fMaxLagTicks)
     && !bPaused ) {
 
     // advance time

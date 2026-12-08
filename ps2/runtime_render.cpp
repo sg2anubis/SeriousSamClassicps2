@@ -7,6 +7,7 @@
 #include <Engine/World/World.h>
 
 #include "runtime_render.h"
+#include "runtime_models.h"
 #include "room_render.h"
 #include "pad_input.h"
 
@@ -30,6 +31,8 @@ const CTFileName* EngineTextureName(const CBrushPolygonTexture& layer)
 
 class RuntimeSectorRenderer {
 public:
+  explicit RuntimeSectorRenderer(bool portals) : usePortals(portals) {}
+
   ~RuntimeSectorRenderer()
   {
     gsKit_finish();
@@ -37,24 +40,65 @@ public:
   }
 
   GSGLOBAL* Graphics() const { return graphics.get(); }
-  std::size_t TextureCount() const { return materials.size(); }
+  std::size_t TextureCount() const { return scene.materials.size(); }
+
+  void SetWorld(CWorld& world)
+  {
+    if (world.wo_fnmFileName == worldName && backgroundViewer == world.GetBackgroundViewer()) return;
+    ClearSector();
+    current = nullptr;
+    worldName = world.wo_fnmFileName;
+    backgroundViewer = world.GetBackgroundViewer();
+    if (!usePortals || !backgroundViewer) return;
+    const auto eye = FLOATtoDOUBLE(backgroundViewer->GetPlacement().pl_PositionVector);
+    const auto& sectors = world.wo_baBrushes.ba_apbsc;
+    for (INDEX i = 0; i < sectors.Count(); ++i) {
+      auto& sector = *sectors[i];
+      auto* brush = sector.bsc_pbmBrushMip->bm_pbrBrush;
+      const auto* owner = brush->br_penEntity;
+      if (!owner || !(owner->en_ulFlags & ENF_BACKGROUND)
+          || (owner->en_ulFlags & (ENF_DELETED | ENF_HIDDEN))
+          || sector.bsc_pbmBrushMip != brush->GetFirstMip()
+          || !sector.bsc_bspBSPTree.bt_pbnRoot
+          || sector.bsc_bspBSPTree.TestSphere(eye, 0.01) < 0) continue;
+      const RoomBrushTransform transform{owner->GetPlacement().pl_PositionVector, owner->GetRotationMatrix()};
+      scene.background.push_back({i, LoadSurfaces(sector, transform, scene.materials, EngineTextureName)});
+    }
+  }
 
   void SetSector(CBrushSector* sector)
   {
     if (sector == current) return;
-    ClearSector();
     current = sector;
     if (!sector) return;
-    const CEntity* owner = sector->bsc_pbmBrushMip->bm_pbrBrush->br_penEntity;
+    dmaKit_wait_fast();
+    scene.models.clear();
+    CEntity* const owner = sector->bsc_pbmBrushMip->bm_pbrBrush->br_penEntity;
     if (!owner) throw "engine brush sector has no owner";
     RoomBrushTransform transform{owner->GetPlacement().pl_PositionVector, owner->GetRotationMatrix()};
-    surfaces = LoadSurfaces(*sector, transform, materials, EngineTextureName);
+    LoadRoomRegion(graphics.get(), owner->GetWorld()->wo_baBrushes, transform,
+                   sector->bsc_iInWorld, usePortals, scene, EngineTextureName);
   }
 
-  unsigned Project(const CameraTransform& camera)
+  unsigned Project(const CameraTransform& camera, CEntity* viewer,
+                   unsigned& throughPortal, unsigned& background, unsigned& modelTriangles)
   {
-    for (auto& surface : surfaces) surface.vertices.clear();
-    return ProjectRoom(graphics.get(), camera, surfaces);
+    throughPortal = 0;
+    background = 0;
+    modelTriangles = 0;
+    if (!scene.background.empty()) {
+      const auto& rotation = backgroundViewer->GetRotationMatrix();
+      const CameraTransform sky{backgroundViewer->GetPlacement().pl_PositionVector,
+                                camera.right * rotation, camera.up * rotation,
+                                camera.forward * rotation, camera.focal};
+      for (auto& mesh : scene.background) {
+        for (auto& surface : mesh.surfaces) surface.vertices.clear();
+        background += ProjectRoom(graphics.get(), sky, mesh.surfaces, nullptr, 0, true);
+      }
+    }
+    if (!current) return 0;
+    if (usePortals) modelTriangles = models.Project(graphics.get(), camera, *current, viewer, scene);
+    return ProjectRoomRegion(graphics.get(), camera, current->bsc_iInWorld, scene, throughPortal);
   }
 
   void Present(COLOR color)
@@ -63,7 +107,11 @@ public:
     ColorToRGB(color, red, green, blue);
     GSGLOBAL* const gs = graphics.get();
     gsKit_clear(gs, GS_SETREG_RGBAQ(red, green, blue, 0x80, 0));
-    DrawRoomSurfaces(gs, surfaces);
+    DrawMeshes(gs, scene.background);
+    if (current) {
+      DrawMeshes(gs, scene.meshes);
+      DrawMeshes(gs, scene.models);
+    }
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
     gsKit_TexManager_nextFrame(gs);
@@ -72,17 +120,26 @@ public:
 private:
   void ClearSector()
   {
-    if (materials.empty()) return;
-    dmaKit_wait_fast();
-    for (const auto& material : materials) gsKit_TexManager_free(graphics.get(), &material->texture);
-    surfaces.clear();
-    materials.clear();
+    if (!scene.materials.empty()) {
+      dmaKit_wait_fast();
+      for (const auto& material : scene.materials) {
+        gsKit_TexManager_free(graphics.get(), &material->texture);
+      }
+    }
+    scene.meshes.clear();
+    scene.background.clear();
+    scene.models.clear();
+    scene.materials.clear();
+    scene.portals.clear();
   }
 
   RoomGraphics graphics = InitRoomGraphics(512 * 1024, 64 * 1024);
+  bool usePortals;
+  CTFileName worldName;
+  CEntity* backgroundViewer = nullptr;
   CBrushSector* current = nullptr;
-  std::vector<std::unique_ptr<RoomTexture>> materials;
-  std::vector<DrawSurface> surfaces;
+  RoomScene scene;
+  RuntimeModels models;
 };
 
 CBrushSector* FindCameraSector(CEntity& viewer, const FLOAT3D& position)
@@ -123,9 +180,11 @@ void RenderLoadedWorld(CWorld& world)
     throw "runtime-view.txt requires sector x y z yaw pitch";
   }
 
-  RuntimeSectorRenderer renderer;
+  RuntimeSectorRenderer renderer(false);
   renderer.SetSector(sectors[sectorIndex]);
-  const unsigned triangles = renderer.Project(MakeRoomCamera(renderer.Graphics(), eye, heading, pitch));
+  unsigned throughPortal, background, modelTriangles;
+  const unsigned triangles = renderer.Project(MakeRoomCamera(renderer.Graphics(), eye, heading, pitch),
+                                              nullptr, throughPortal, background, modelTriangles);
   if (triangles == 0) throw "the runtime camera has no visible textured triangles";
 
   for (int frame = 0; frame < 180; ++frame) {
@@ -143,10 +202,13 @@ void PlayLoadedSession(CGame& game)
 {
   _pInput->EnableInput(static_cast<HWND>(nullptr));
   if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
-  RuntimeSectorRenderer renderer;
+  RuntimeSectorRenderer renderer(true);
   GSGLOBAL* const gs = renderer.Graphics();
   const auto focal = MakeRoomCamera(gs, FLOAT3D(0, 0, 0), 0, 0).focal;
   unsigned frames = 0;
+  unsigned portalFrames = 0;
+  unsigned backgroundFrames = 0;
+  unsigned modelFrames = 0;
   INDEX previousSector = -1;
   CPlacement3D lastView;
   auto* const input = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
@@ -175,18 +237,26 @@ void PlayLoadedSession(CGame& game)
     _pSound->UpdateSounds();
     _pSound->MixSounds();
 
+    CWorld& world = *viewer->GetWorld();
+    renderer.SetWorld(world);
     auto* const sector = FindCameraSector(*viewer, view.pl_PositionVector);
     renderer.SetSector(sector);
     FLOATmatrix3D rotation;
     MakeRotationMatrixFast(rotation, view.pl_OrientationAngle);
     const CameraTransform camera{view.pl_PositionVector, FLOAT3D(1, 0, 0) * rotation,
                                  FLOAT3D(0, 1, 0) * rotation, FLOAT3D(0, 0, -1) * rotation, focal};
-    const unsigned triangles = renderer.Project(camera);
-    renderer.Present(viewer->GetWorld()->wo_colBackground);
+    unsigned throughPortal, background, modelTriangles;
+    const unsigned triangles = renderer.Project(camera, viewer, throughPortal, background, modelTriangles);
+    renderer.Present(world.wo_colBackground);
+    if (throughPortal > 0) ++portalFrames;
+    if (background > 0) ++backgroundFrames;
+    if (modelTriangles > 0 && modelFrames++ == 0) {
+      TraceRoom("SSPS2 PLAY: first model frame submitted %u triangles", modelTriangles);
+    }
     if (triangles > 0) {
       if (frames == 0 || sector->bsc_iInWorld != previousSector) {
-        TraceRoom("SSPS2 PLAY: presenting sector %ld, %u triangles, %lu textures at %.2f %.2f %.2f",
-                  sector->bsc_iInWorld, triangles, static_cast<unsigned long>(renderer.TextureCount()),
+        TraceRoom("SSPS2 PLAY: presenting sector %ld, %u triangles (%u through portals), %lu textures at %.2f %.2f %.2f",
+                  sector->bsc_iInWorld, triangles, throughPortal, static_cast<unsigned long>(renderer.TextureCount()),
                   static_cast<double>(camera.eye(1)), static_cast<double>(camera.eye(2)),
                   static_cast<double>(camera.eye(3)));
         previousSector = sector->bsc_iInWorld;
@@ -197,8 +267,8 @@ void PlayLoadedSession(CGame& game)
   }
   if (frames == 0) throw "no textured frames from the player camera";
   _pInput->DisableInput();
-  TraceRoom("SSPS2 PLAY: rendered %u frames from the game camera, final pose %.2f %.2f %.2f yaw %.1f",
-            frames, static_cast<double>(lastView.pl_PositionVector(1)),
+  TraceRoom("SSPS2 PLAY: rendered %u game-camera frames, %u with portals, %u with background, %u with models, final pose %.2f %.2f %.2f yaw %.1f",
+            frames, portalFrames, backgroundFrames, modelFrames, static_cast<double>(lastView.pl_PositionVector(1)),
             static_cast<double>(lastView.pl_PositionVector(2)),
             static_cast<double>(lastView.pl_PositionVector(3)),
             static_cast<double>(lastView.pl_OrientationAngle(1)));

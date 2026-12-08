@@ -38,6 +38,29 @@ struct DrawSurface {
   std::vector<GSPRIMSTQPOINT> vertices;
 };
 
+struct PortalEdge {
+  FLOAT3D start, end, inward;
+};
+
+struct RoomPortal {
+  INDEX from, to;
+  FLOAT3D center, inward;
+  std::vector<PortalEdge> edges;
+};
+
+struct RoomMesh {
+  INDEX sector;
+  std::vector<DrawSurface> surfaces;
+};
+
+struct RoomScene {
+  std::vector<RoomPortal> portals;
+  std::vector<std::unique_ptr<RoomTexture>> materials;
+  std::vector<RoomMesh> meshes;
+  std::vector<RoomMesh> background;
+  std::vector<RoomMesh> models;
+};
+
 constexpr int MaxPortalEdges = 8;
 constexpr int MaxAperturePlanes = 2 * (1 + MaxPortalEdges);
 
@@ -57,3 +80,10 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
                      const CameraPlane* aperture = nullptr, int apertureCount = 0,
                      bool background = false);
 unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces);
+
+unsigned TextureBytes(const RoomScene& scene);
+void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushTransform& transform,
+                    INDEX center, bool usePortals, RoomScene& scene, RoomTextureName textureName);
+unsigned ProjectRoomRegion(GSGLOBAL* gs, const CameraTransform& camera, INDEX center,
+                           RoomScene& scene, unsigned& throughPortal);
+unsigned DrawMeshes(GSGLOBAL* gs, std::vector<RoomMesh>& meshes);

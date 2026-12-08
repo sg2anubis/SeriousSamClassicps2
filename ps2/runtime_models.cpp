@@ -1,0 +1,118 @@
+#include <Engine/Engine.h>
+#include <Engine/Brushes/Brush.h>
+#include <Engine/Math/Geometry.h>
+#include <Engine/Models/ModelData.h>
+#include <Engine/Models/Model_internal.h>
+
+#include "runtime_models.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+constexpr std::size_t MaxModelTextures = 8;
+constexpr INDEX MaxModelTriangles = 1800;
+
+bool OpaqueSurface(const MappingSurface& surface, ULONG colorMask)
+{
+  return surface.ms_sttTranslucencyType == STT_OPAQUE
+      && (surface.ms_ulRenderingFlags & SRF_DIFFUSE)
+      && !(surface.ms_ulRenderingFlags & SRF_INVISIBLE)
+      && (colorMask & surface.ms_ulOnColor) && !(colorMask & surface.ms_ulOffColor);
+}
+
+DrawSurface* ModelSurface(RoomScene& scene, const CTFileName& name)
+{
+  auto& surfaces = scene.models.front().surfaces;
+  auto it = std::find_if(surfaces.begin(), surfaces.end(),
+                         [&](const DrawSurface& s) { return s.material->filename == name; });
+  if (it != surfaces.end()) return &*it;
+  if (surfaces.size() == MaxModelTextures) return nullptr;
+  surfaces.push_back({FindOrDecodeTexture(name, scene.materials), {}, {}});
+  return &surfaces.back();
+}
+
+} // namespace
+
+unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBrushSector& sector,
+                                CEntity* viewer, RoomScene& scene)
+{
+  if (scene.models.empty()) scene.models.push_back({-1, {}});
+  for (auto& surface : scene.models.front().surfaces) {
+    surface.mesh.clear();
+    surface.vertices.clear();
+  }
+  INDEX trianglesLeft = MaxModelTriangles;
+  const float horizontal = gs->Width * 0.5f / camera.focal;
+  const float vertical = gs->Height * 0.5f / camera.focal;
+
+  FOREACHDSTOFSRC(sector.bsc_rsEntities, CEntity, en_rdSectors, entity)
+    if (trianglesLeft == 0) break;
+    if (entity == viewer || entity->GetRenderType() != CEntity::RT_MODEL
+        || (entity->en_ulFlags & (ENF_BACKGROUND | ENF_DELETED | ENF_HIDDEN))) continue;
+    const CPlacement3D placement = entity->GetLerpedPlacement();
+    const auto center = camera.ToCamera(placement.pl_PositionVector - camera.eye);
+    const float radius = Max(entity->en_fSpatialClassificationRadius, 0.2f);
+    const float farDepth = center(3) + radius;
+    if (farDepth <= 0.1f || center(3) > 70.0f
+        || std::fabs(center(1)) > farDepth * horizontal + radius
+        || std::fabs(center(2)) > farDepth * vertical + radius) continue;
+
+    CModelObject* const model = entity->GetModelForRendering();
+    const CModelData* const data = model ? model->GetData() : nullptr;
+    if (!data || data->md_MipCt < 1 || data->md_FramesCt < 1
+        || (data->md_Flags & (MF_FACE_FORWARD | MF_HALF_FACE_FORWARD))) continue;
+    CTextureData* texture = static_cast<CTextureData*>(model->mo_toTexture.GetData());
+    if (texture && texture->td_ptegEffect) texture = texture->td_ptdBaseTexture;
+    if (!texture || texture->GetName() == "") continue;
+
+    float factor = Log2(1024.0f * Max(center(3), 0.12f) / camera.focal);
+    entity->AdjustMipFactor(factor);
+    if (!model->IsModelVisible(factor)) continue;
+    const INDEX mipIndex = model->GetMipModel(factor);
+    if (mipIndex < 0 || mipIndex >= data->md_MipCt) continue;
+    const auto& mip = data->md_MipInfos[mipIndex];
+    if (mip.mmpi_ctTriangles <= 0 || mip.mmpi_ctTriangles > trianglesLeft) continue;
+
+    INDEX first, next;
+    FLOAT fraction;
+    model->GetFrame(first, next, fraction);
+    if (first < 0 || first >= data->md_FramesCt || next < 0 || next >= data->md_FramesCt) continue;
+    auto* const batch = ModelSurface(scene, texture->GetName());
+    if (!batch) continue;
+
+    FLOATmatrix3D rotation;
+    MakeRotationMatrixFast(rotation, placement.pl_OrientationAngle);
+    points.resize(mip.mmpi_auwMipToMdl.Count());
+    for (INDEX i = 0; i < mip.mmpi_auwMipToMdl.Count(); ++i) {
+      const INDEX vertex = mip.mmpi_auwMipToMdl[i];
+      FLOAT3D point;
+      model->UnpackVertex(first, vertex, point);
+      if (first != next && fraction > 0) {
+        FLOAT3D other;
+        model->UnpackVertex(next, vertex, other);
+        point += (other - point) * fraction;
+      }
+      points[i] = point * rotation + placement.pl_PositionVector;
+    }
+
+    INDEX start = 0;
+    for (INDEX i = 0; i < mip.mmpi_MappingSurfaces.Count(); ++i) {
+      const auto& surface = mip.mmpi_MappingSurfaces[i];
+      const INDEX count = surface.ms_ctSrfEl;
+      if (count < 0 || count > mip.mmpi_aiElements.Count() - start || count % 3 != 0) break;
+      if (OpaqueSurface(surface, model->mo_ColorMask) && count / 3 <= trianglesLeft) {
+        for (INDEX element = start; element < start + count; ++element) {
+          const INDEX srf = mip.mmpi_aiElements[element];
+          const INDEX vertex = mip.mmpi_auwSrfToMip[srf];
+          const auto& uv = mip.mmpi_avmexTexCoord[srf];
+          batch->mesh.push_back({points[vertex], uv(1), uv(2)});
+        }
+        trianglesLeft -= count / 3;
+      }
+      start += count;
+    }
+  ENDFOR
+  return ProjectRoom(gs, camera, scene.models.front().surfaces);
+}
