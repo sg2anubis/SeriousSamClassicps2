@@ -131,15 +131,22 @@ final position inside the sector. Without `room-mode.txt`, the viewer runs
 the original 180-frame fixed-camera test.
 
 Controller mode also reads the authored portal links and permits crossing
-openings shared by the loaded sectors. It loads up to two links away from the
-starting sector in the same brush mip and shares uploaded textures between
-sectors. Neighboring geometry is clipped to the visible openings. This viewer
-supports convex openings with up to eight edges and has a fixed eye height.
+openings shared by the loaded sectors. It keeps up to two links around the
+current sector in the same brush mip, rebuilds this set after crossing, and
+reuses meshes and decoded textures still in range. gsKit uploads visible
+materials and manages their GS VRAM. Neighboring geometry is clipped to the
+visible openings. This viewer supports convex openings with up to eight edges
+and has a fixed eye height.
 
 Put `tour` in `room-mode.txt` to run the 330-frame route through TechTest's
 sectors 3, 4, and 18. Use the default tour camera (omit `room-view.txt`) and
 look for `SSPS2 PORTAL: PASS`. Use `SSPS2 PORTAL: frame 0` or
 `SSPS2 PORTAL: frame 285` as the runner's capture marker.
+
+Put `route` in `room-mode.txt` to run a 650-frame route that continues from
+sector 18 into sector 6, beyond the initial set. Look for `SSPS2 ROUTE: PASS`
+and capture at `SSPS2 ROUTE: frame 600`. The `SSPS2 REGION` lines report
+which sector anchors the loaded set and how many texture bytes it holds.
 
 Headless PCSX2 v2.8.2 on the Ubuntu VM rendered 166 triangles from this sector
 with four textures decoded from `1_00c.gro`. The frame capture confirms the

@@ -16,8 +16,10 @@
 #include <dmaKit.h>
 #include <gsKit.h>
 #include <gsInline.h>
+#include <gsTexManager.h>
 #include <libpad.h>
 #include <loadfile.h>
+#include <malloc.h>
 #include <unistd.h>
 #include <algorithm>
 #include <cmath>
@@ -110,12 +112,13 @@ struct CameraTransform {
 struct RoomTexture {
   CTFileName filename;
   GSTEXTURE texture{};
+  std::unique_ptr<u32, decltype(&free)> pixels{nullptr, free};
   float mexWidth = 1.0f;
   float mexHeight = 1.0f;
 };
 
 struct DrawSurface {
-  size_t material;
+  RoomTexture* material;
   std::vector<RoomVertex> mesh;
   std::vector<GSPRIMSTQPOINT> vertices;
 };
@@ -129,9 +132,7 @@ constexpr int PortalPlaneCapacity = 1 + MaxPortalEdges;
 constexpr int MaxAperturePlanes = 2 * PortalPlaneCapacity;
 constexpr int MaxClippedVertices = 3 + 5 + MaxAperturePlanes;
 constexpr unsigned MaxTextureSide = 128;
-alignas(128) u32 uploadPixels[MaxTextureSide * MaxTextureSide];
-
-enum class RoomMode { Still, Pad, Script, Tour };
+enum class RoomMode { Still, Pad, Script, Tour, Route };
 
 RoomMode GetMode()
 {
@@ -144,7 +145,8 @@ RoomMode GetMode()
   if (fields == 1 && strcmp(mode, "pad") == 0) return RoomMode::Pad;
   if (fields == 1 && strcmp(mode, "script") == 0) return RoomMode::Script;
   if (fields == 1 && strcmp(mode, "tour") == 0) return RoomMode::Tour;
-  throw "expected pad, script or tour in room-mode.txt";
+  if (fields == 1 && strcmp(mode, "route") == 0) return RoomMode::Route;
+  throw "expected pad, script, tour or route in room-mode.txt";
 }
 
 struct RoomInput {
@@ -268,7 +270,9 @@ bool MoveView(CBrushArchive& archive, const std::vector<RoomPortal>& portals,
 RoomView GetView(RoomMode mode)
 {
   RoomView view{3, -185.0f, 6.0f, 25.0f, 83.0f, -5.0f};
-  if (mode == RoomMode::Tour) view = {3, -176.0f, 3.0f, 17.0f, 0.0f, -4.0f};
+  if (mode == RoomMode::Tour || mode == RoomMode::Route) {
+    view = {3, -176.0f, 3.0f, 17.0f, 0.0f, -4.0f};
+  }
   const CTString path = _fnmApplicationPath + "room-view.txt";
   if (FILE* file = fopen(path, "r")) {
     int fields = fscanf(file, "%ld %f %f %f %f %f",
@@ -290,7 +294,7 @@ const CTFileName* FindTexture(const CBrushPolygonTexture& layer)
   return nullptr;
 }
 
-void UploadTexture(GSGLOBAL* gs, RoomTexture& material)
+void DecodeTexture(RoomTexture& material)
 {
   CTFileStream source;
   source.Open_t(material.filename);
@@ -322,20 +326,18 @@ void UploadTexture(GSGLOBAL* gs, RoomTexture& material)
   texture.Height = Min(height, MaxTextureSide);
   texture.PSM = GS_PSM_CT32;
   texture.Filter = GS_FILTER_LINEAR;
+  const auto bytes = gsKit_texture_size(texture.Width, texture.Height, texture.PSM);
+  material.pixels.reset(static_cast<u32*>(memalign(128, bytes)));
+  if (!material.pixels) throw "could not allocate decoded room texture";
+  texture.Mem = material.pixels.get();
   const unsigned stepX = width / texture.Width;
   const unsigned stepY = height / texture.Height;
   for (unsigned y = 0; y < texture.Height; ++y) {
     for (unsigned x = 0; x < texture.Width; ++x) {
-      uploadPixels[y * texture.Width + x] = (rgba[y * stepY * width + x * stepX] & 0x00ffffffu)
-                                            | 0x80000000u;
+      material.pixels.get()[y * texture.Width + x] =
+          (rgba[y * stepY * width + x * stepX] & 0x00ffffffu) | 0x80000000u;
     }
   }
-  texture.Mem = uploadPixels;
-  const u32 bytes = gsKit_texture_size(texture.Width, texture.Height, texture.PSM);
-  texture.Vram = gsKit_vram_alloc(gs, bytes, GSKIT_ALLOC_USERBUFFER);
-  if (texture.Vram == GSKIT_ALLOC_ERROR) throw "room textures exceed the GS memory budget";
-  gsKit_texture_upload(gs, &texture);
-  texture.Mem = nullptr;
   Trace("SSPS2 ROOM: texture %s %ux%u", static_cast<const char*>(material.filename),
         static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height));
 }
@@ -449,8 +451,8 @@ int PortalAperture(const RoomPortal& portal, const CameraTransform& camera, Came
   return count;
 }
 
-std::vector<DrawSurface> LoadSurfaces(GSGLOBAL* gs, CBrushSector& room,
-                                      std::vector<RoomTexture>& materials)
+std::vector<DrawSurface> LoadSurfaces(CBrushSector& room,
+                                      std::vector<std::unique_ptr<RoomTexture>>& materials)
 {
   std::vector<DrawSurface> surfaces;
   FOREACHINSTATICARRAY(room.bsc_abpoPolygons, CBrushPolygon, polygon) {
@@ -461,14 +463,16 @@ std::vector<DrawSurface> LoadSurfaces(GSGLOBAL* gs, CBrushSector& room,
     if (!name) continue;
     CMappingVectors basis;
     basis.FromPlane_DOUBLE(polygon->bpo_pbplPlane->GetPreciseRelative());
-    const auto existing = std::find_if(materials.begin(), materials.end(),
-                                       [&](const RoomTexture& m) { return m.filename == *name; });
-    const size_t material = existing - materials.begin();
+    auto existing = std::find_if(materials.begin(), materials.end(),
+                                 [&](const std::unique_ptr<RoomTexture>& m) { return m->filename == *name; });
     if (existing == materials.end()) {
-      materials.emplace_back();
-      materials.back().filename = *name;
-      UploadTexture(gs, materials.back());
+      auto material = std::make_unique<RoomTexture>();
+      material->filename = *name;
+      DecodeTexture(*material);
+      materials.push_back(std::move(material));
+      existing = materials.end() - 1;
     }
+    RoomTexture* const material = existing->get();
     auto surface = std::find_if(surfaces.begin(), surfaces.end(),
                                 [&](const DrawSurface& s) { return s.material == material; });
     if (surface == surfaces.end()) {
@@ -489,13 +493,12 @@ std::vector<DrawSurface> LoadSurfaces(GSGLOBAL* gs, CBrushSector& room,
 }
 
 unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
-                     const std::vector<RoomTexture>& materials,
                      const CameraPlane* aperture = nullptr, int apertureCount = 0)
 {
   const float verticalHalfTangent = (gs->Height * 0.5f) / camera.focal;
   unsigned triangles = 0;
   for (auto& surface : surfaces) {
-    const RoomTexture& material = materials[surface.material];
+    const RoomTexture& material = *surface.material;
     for (size_t element = 0; element < surface.mesh.size(); element += 3) {
       CameraVertex vertices[MaxClippedVertices];
       for (int i = 0; i < 3; ++i) {
@@ -532,8 +535,63 @@ struct RoomMesh {
   std::vector<DrawSurface> surfaces;
 };
 
+struct RoomScene {
+  std::vector<RoomPortal> portals;
+  std::vector<std::unique_ptr<RoomTexture>> materials;
+  std::vector<RoomMesh> meshes;
+};
+
+void LoadRegion(GSGLOBAL* gs, CBrushArchive& archive, INDEX center, bool usePortals, RoomScene& scene)
+{
+  scene.portals.clear();
+  std::vector<INDEX> sectors{center};
+  if (usePortals) {
+    size_t direct = 1;
+    for (size_t i = 0; i < direct; ++i) {
+      const size_t first = scene.portals.size();
+      AddPortals(*archive.ba_apbsc[sectors[i]], {}, scene.portals);
+      for (size_t p = first; p < scene.portals.size(); ++p) {
+        const INDEX sector = scene.portals[p].to;
+        if (std::find(sectors.begin(), sectors.end(), sector) == sectors.end()) sectors.push_back(sector);
+      }
+      if (i == 0) direct = sectors.size();
+    }
+    for (size_t i = direct; i < sectors.size(); ++i) {
+      AddPortals(*archive.ba_apbsc[sectors[i]], sectors, scene.portals);
+    }
+  }
+  scene.meshes.erase(std::remove_if(scene.meshes.begin(), scene.meshes.end(), [&](const RoomMesh& mesh) {
+    return std::find(sectors.begin(), sectors.end(), mesh.sector) == sectors.end();
+  }), scene.meshes.end());
+  scene.materials.erase(
+      std::remove_if(scene.materials.begin(), scene.materials.end(), [&](const std::unique_ptr<RoomTexture>& m) {
+        for (const auto& mesh : scene.meshes) {
+          for (const auto& surface : mesh.surfaces) {
+            if (surface.material == m.get()) return false;
+          }
+        }
+        gsKit_TexManager_free(gs, &m->texture);
+        return true;
+      }), scene.materials.end());
+  for (const INDEX sector : sectors) {
+    const auto mesh = std::find_if(scene.meshes.begin(), scene.meshes.end(),
+                                   [&](const RoomMesh& item) { return item.sector == sector; });
+    if (mesh == scene.meshes.end()) {
+      scene.meshes.push_back({sector, LoadSurfaces(*archive.ba_apbsc[sector], scene.materials)});
+    }
+  }
+  if (usePortals) {
+    unsigned bytes = 0;
+    for (const auto& m : scene.materials) {
+      bytes += gsKit_texture_size(m->texture.Width, m->texture.Height, m->texture.PSM);
+    }
+    Trace("SSPS2 REGION: sector %ld, %lu sectors, %lu textures, %u texture bytes",
+          static_cast<long>(center), static_cast<unsigned long>(scene.meshes.size()),
+          static_cast<unsigned long>(scene.materials.size()), bytes);
+  }
+}
+
 unsigned ProjectScene(GSGLOBAL* gs, const RoomView& view, std::vector<RoomMesh>& meshes,
-                      const std::vector<RoomTexture>& materials,
                       const std::vector<RoomPortal>& portals, unsigned& throughPortal)
 {
   const float yaw = view.yaw * DegreesToRadians;
@@ -551,7 +609,7 @@ unsigned ProjectScene(GSGLOBAL* gs, const RoomView& view, std::vector<RoomMesh>&
   const auto project = [&](INDEX sector, const CameraPlane* planes, int count) {
     auto mesh = std::find_if(meshes.begin(), meshes.end(),
                              [&](const RoomMesh& room) { return room.sector == sector; });
-    return ProjectRoom(gs, camera, mesh->surfaces, materials, planes, count);
+    return ProjectRoom(gs, camera, mesh->surfaces, planes, count);
   };
   const unsigned origin = project(view.sector, nullptr, 0);
   for (const auto& door : portals) {
@@ -593,36 +651,21 @@ void DrawRoom(CBrushArchive& archive, RoomView view, RoomMode mode)
   gsKit_set_test(gs, GS_ATEST_OFF);
   gsKit_set_test(gs, GS_ZTEST_ON);
   gsKit_set_clamp(gs, GS_CMODE_REPEAT);
-  std::vector<RoomPortal> portals;
-  std::vector<INDEX> sectors{static_cast<INDEX>(view.sector)};
-  if (mode == RoomMode::Pad || mode == RoomMode::Tour) {
-    size_t direct = 1;
-    for (size_t i = 0; i < direct; ++i) {
-      const size_t first = portals.size();
-      AddPortals(*archive.ba_apbsc[sectors[i]], {}, portals);
-      for (size_t p = first; p < portals.size(); ++p) {
-        if (std::find(sectors.begin(), sectors.end(), portals[p].to) == sectors.end()) {
-          sectors.push_back(portals[p].to);
-        }
-      }
-      if (i == 0) direct = sectors.size();
-    }
-    for (size_t i = direct; i < sectors.size(); ++i) {
-      AddPortals(*archive.ba_apbsc[sectors[i]], sectors, portals);
-    }
-  }
-  std::vector<RoomTexture> materials;
-  std::vector<RoomMesh> meshes;
-  for (const INDEX sector : sectors) {
-    meshes.push_back({sector, LoadSurfaces(gs, *archive.ba_apbsc[sector], materials)});
-  }
+  gsKit_TexManager_init(gs);
+  gsKit_TexManager_setmode(gs, ETM_INLINE);
+  RoomScene scene;
+  const bool usePortals = mode == RoomMode::Pad || mode == RoomMode::Tour || mode == RoomMode::Route;
+  LoadRegion(gs, archive, view.sector, usePortals, scene);
   unsigned throughPortal = 0;
-  unsigned triangles = ProjectScene(gs, view, meshes, materials, portals, throughPortal);
+  unsigned triangles = ProjectScene(gs, view, scene.meshes, scene.portals, throughPortal);
   if (!triangles) throw "the TechTest camera has no visible textured triangles";
   const RoomView start = view;
   unsigned blocked = 0;
   const unsigned initialPortalTriangles = throughPortal;
-  const int frames = mode == RoomMode::Script ? 420 : (mode == RoomMode::Tour ? 330 : 180);
+  int frames = 180;
+  if (mode == RoomMode::Script) frames = 420;
+  if (mode == RoomMode::Tour) frames = 330;
+  if (mode == RoomMode::Route) frames = 650;
   for (int frame = 0; mode == RoomMode::Pad || frame < frames; ++frame) {
     RoomInput input;
     if (mode == RoomMode::Pad) input = pad.Read();
@@ -631,32 +674,44 @@ void DrawRoom(CBrushArchive& archive, RoomView view, RoomMode mode)
       input.forward = 0.8f;
       input.turn = 1;
     }
-    if (mode == RoomMode::Tour && frame >= 45 && frame < 220) input.forward = 1;
+    if ((mode == RoomMode::Tour || mode == RoomMode::Route) && frame >= 45 && frame < 220) input.forward = 1;
     if (mode == RoomMode::Tour && frame >= 240 && frame < 255) input.turn = 1;
+    if (mode == RoomMode::Route && frame >= 240 && frame < 296) input.turn = 1;
+    if (mode == RoomMode::Route && frame >= 315 && frame < 570) input.forward = 1;
     if (input.exit) break;
     if (input.forward || input.strafe || input.turn || input.look) {
       const long before = view.sector;
-      if (!MoveView(archive, portals, view, input)) ++blocked;
-      triangles = ProjectScene(gs, view, meshes, materials, portals, throughPortal);
+      if (!MoveView(archive, scene.portals, view, input)) ++blocked;
       if (view.sector != before) {
         Trace("SSPS2 PORTAL: crossed %ld -> %ld at %.2f %.2f %.2f",
               before, view.sector, view.x, view.y, view.z);
+        dmaKit_wait_fast();
+        LoadRegion(gs, archive, view.sector, usePortals, scene);
       }
+      triangles = ProjectScene(gs, view, scene.meshes, scene.portals, throughPortal);
     }
     gsKit_clear(gs, GS_SETREG_RGBAQ(16, 18, 23, 0x80, 0));
-    for (auto& mesh : meshes) {
+    for (auto& mesh : scene.meshes) {
       for (auto& surface : mesh.surfaces) {
         if (surface.vertices.empty()) continue;
-        gsKit_prim_list_triangle_goraud_texture_stq_3d(gs, &materials[surface.material].texture,
+        auto& texture = surface.material->texture;
+        gsKit_TexManager_bind(gs, &texture);
+        if (!texture.Vram) throw "room texture could not be uploaded to the GS";
+        gsKit_prim_list_triangle_goraud_texture_stq_3d(gs, &texture,
             surface.vertices.size(), surface.vertices.data());
       }
     }
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
+    gsKit_TexManager_nextFrame(gs);
     if (frame == 0) Trace("SSPS2 ROOM: presenting TechTest sector %ld, %u triangles, %lu textures",
-                          view.sector, triangles, static_cast<unsigned long>(meshes.front().surfaces.size()));
+                          view.sector, triangles, static_cast<unsigned long>(scene.meshes.front().surfaces.size()));
     if (mode == RoomMode::Tour && (frame == 0 || frame == 120 || frame == 285)) {
       Trace("SSPS2 PORTAL: frame %d sector %ld, %u triangles (%u through portals)",
+            frame, view.sector, triangles, throughPortal);
+    }
+    if (mode == RoomMode::Route && frame == 600) {
+      Trace("SSPS2 ROUTE: frame %d sector %ld, %u triangles (%u through portals)",
             frame, view.sector, triangles, throughPortal);
     }
     if (mode == RoomMode::Script && (frame == 120 || frame == 299 || frame == 350)) {
@@ -682,6 +737,13 @@ void DrawRoom(CBrushArchive& archive, RoomView view, RoomMode mode)
       throw "tour must see the next sector and finish inside sector 18";
     }
     Trace("SSPS2 PORTAL: PASS, %d frames", frames);
+  }
+  if (mode == RoomMode::Route) {
+    if (view.sector != 6 || start.sector != 3 || !triangles
+        || !InsideRoom(*archive.ba_apbsc[view.sector], view.x, view.y, view.z)) {
+      throw "route must leave the starting neighborhood and finish inside sector 6";
+    }
+    Trace("SSPS2 ROUTE: PASS, %d frames", frames);
   }
 }
 
