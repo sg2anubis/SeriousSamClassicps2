@@ -24,11 +24,11 @@ struct CameraVertex {
   float x, y, z, s, t;
 };
 
-constexpr float Near = 0.12f;
 constexpr float DegreesToRadians = 3.14159265f / 180.0f;
 constexpr float HorizontalHalfTangent = 0.84f;
 constexpr int MaxClippedVertices = 3 + 5 + MaxAperturePlanes;
 constexpr int ForegroundDepth = 128;
+constexpr int ViewModelDepth = 64512;
 constexpr unsigned MaxTextureSide = 128;
 
 void DecodeTexture(RoomTexture& material)
@@ -97,12 +97,13 @@ void DecodeTexture(RoomTexture& material)
         static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height));
 }
 
-float ClipDistance(const CameraVertex& v, int plane, float verticalHalfTangent)
+float ClipDistance(const CameraVertex& v, int plane, float nearClip,
+                   float horizontalHalfTangent, float verticalHalfTangent)
 {
   switch (plane) {
-    case 0: return v.z - Near;
-    case 1: return v.z * HorizontalHalfTangent + v.x;
-    case 2: return v.z * HorizontalHalfTangent - v.x;
+    case 0: return v.z - nearClip;
+    case 1: return v.z * horizontalHalfTangent + v.x;
+    case 2: return v.z * horizontalHalfTangent - v.x;
     case 3: return v.z * verticalHalfTangent + v.y;
     default: return v.z * verticalHalfTangent - v.y;
   }
@@ -114,13 +115,13 @@ CameraVertex Interpolate(const CameraVertex& a, const CameraVertex& b, float t)
           a.s + (b.s - a.s) * t, a.t + (b.t - a.t) * t};
 }
 
-int ClipTriangle(CameraVertex* vertices, float verticalHalfTangent,
+int ClipTriangle(CameraVertex* vertices, float nearClip, float horizontalHalfTangent, float verticalHalfTangent,
                  const CameraPlane* aperture, int apertureCount)
 {
   int count = 3;
   for (int plane = 0; plane < 5 + apertureCount && count; ++plane) {
     const auto distanceToPlane = [&](const CameraVertex& v) {
-      if (plane < 5) return ClipDistance(v, plane, verticalHalfTangent);
+      if (plane < 5) return ClipDistance(v, plane, nearClip, horizontalHalfTangent, verticalHalfTangent);
       const auto& clip = aperture[plane - 5];
       return (FLOAT3D(v.x, v.y, v.z) % clip.normal) - clip.offset;
     };
@@ -312,11 +313,20 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransfo
 
 unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
                      const CameraPlane* aperture, int apertureCount,
-                     bool background)
+                     RoomDepth layer, float nearClip)
 {
+  const float horizontalHalfTangent = (gs->Width * 0.5f) / camera.focal;
   const float verticalHalfTangent = (gs->Height * 0.5f) / camera.focal;
-  const int depthBase = background ? 1 : ForegroundDepth;
-  const int depthRange = background ? ForegroundDepth - 2 : 65535 - ForegroundDepth;
+  int depthBase = ForegroundDepth;
+  int depthMax = ViewModelDepth - 1;
+  if (layer == RoomDepth::Background) {
+    depthBase = 1;
+    depthMax = ForegroundDepth - 1;
+  } else if (layer == RoomDepth::ViewModel) {
+    depthBase = ViewModelDepth;
+    depthMax = 65535;
+  }
+  const int depthRange = depthMax - depthBase;
   unsigned triangles = 0;
   for (auto& surface : surfaces) {
     const RoomTexture& material = *surface.material;
@@ -327,7 +337,8 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
         const FLOAT3D v = camera.ToCamera(vertex.point - camera.eye);
         vertices[i] = {v(1), v(2), v(3), vertex.s, vertex.t};
       }
-      const int count = ClipTriangle(vertices, verticalHalfTangent, aperture, apertureCount);
+      const int count = ClipTriangle(vertices, nearClip, horizontalHalfTangent,
+                                     verticalHalfTangent, aperture, apertureCount);
       if (count < 3) continue;
       GSPRIMSTQPOINT projected[MaxClippedVertices];
       for (int i = 0; i < count; ++i) {
@@ -335,7 +346,7 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
         const float q = 1.0f / v.z;
         const float x = gs->Width * 0.5f + camera.focal * v.x * q;
         const float y = gs->Height * 0.5f - camera.focal * v.y * q;
-        const int depth = depthBase + static_cast<int>(Clamp(Near * q, 0.0f, 1.0f) * depthRange);
+        const int depth = depthBase + static_cast<int>(Clamp(nearClip * q, 0.0f, 1.0f) * depthRange);
         projected[i].xyz2 = vertex_to_XYZ2(gs, x, y, depth);
         projected[i].rgbaq = color_to_RGBAQ(0x80, 0x80, 0x80, 0x80, q);
         projected[i].stq = vertex_to_STQ(v.s * q / material.mexWidth, v.t * q / material.mexHeight);

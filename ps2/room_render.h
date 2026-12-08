@@ -66,6 +66,7 @@ constexpr int MaxAperturePlanes = 2 * (1 + MaxPortalEdges);
 
 using RoomGraphics = std::unique_ptr<GSGLOBAL, decltype(&gsKit_deinit_global)>;
 using RoomTextureName = const CTFileName* (*)(const CBrushPolygonTexture&);
+enum class RoomDepth { Background, World, ViewModel };
 
 void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
 RoomGraphics InitRoomGraphics(int oneshotBytes = GS_RENDER_QUEUE_OS_POOLSIZE,
@@ -78,7 +79,7 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransfo
                                      RoomTextureName textureName);
 unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
                      const CameraPlane* aperture = nullptr, int apertureCount = 0,
-                     bool background = false);
+                     RoomDepth layer = RoomDepth::World, float nearClip = 0.12f);
 unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces);
 
 unsigned TextureBytes(const RoomScene& scene);

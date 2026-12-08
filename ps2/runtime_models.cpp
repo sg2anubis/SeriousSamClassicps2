@@ -1,4 +1,7 @@
-#include <Engine/Engine.h>
+#include <GameMP/StdAfx.h>
+#define DECL_DLL
+#include <Entities/PlayerWeapons.h>
+#undef DECL_DLL
 #include <Engine/Brushes/Brush.h>
 #include <Engine/Math/Geometry.h>
 #include <Engine/Models/ModelData.h>
@@ -6,6 +9,8 @@
 
 #include "runtime_models.h"
 
+#include <dmaKit.h>
+#include <gsTexManager.h>
 #include <algorithm>
 #include <cmath>
 
@@ -63,56 +68,114 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
     const CModelData* const data = model ? model->GetData() : nullptr;
     if (!data || data->md_MipCt < 1 || data->md_FramesCt < 1
         || (data->md_Flags & (MF_FACE_FORWARD | MF_HALF_FACE_FORWARD))) continue;
-    CTextureData* texture = static_cast<CTextureData*>(model->mo_toTexture.GetData());
-    if (texture && texture->td_ptegEffect) texture = texture->td_ptdBaseTexture;
-    if (!texture || texture->GetName() == "") continue;
 
     float factor = Log2(1024.0f * Max(center(3), 0.12f) / camera.focal);
     entity->AdjustMipFactor(factor);
     if (!model->IsModelVisible(factor)) continue;
     const INDEX mipIndex = model->GetMipModel(factor);
     if (mipIndex < 0 || mipIndex >= data->md_MipCt) continue;
-    const auto& mip = data->md_MipInfos[mipIndex];
-    if (mip.mmpi_ctTriangles <= 0 || mip.mmpi_ctTriangles > trianglesLeft) continue;
-
-    INDEX first, next;
-    FLOAT fraction;
-    model->GetFrame(first, next, fraction);
-    if (first < 0 || first >= data->md_FramesCt || next < 0 || next >= data->md_FramesCt) continue;
-    auto* const batch = ModelSurface(scene, texture->GetName());
-    if (!batch) continue;
-
-    FLOATmatrix3D rotation;
-    MakeRotationMatrixFast(rotation, placement.pl_OrientationAngle);
-    points.resize(mip.mmpi_auwMipToMdl.Count());
-    for (INDEX i = 0; i < mip.mmpi_auwMipToMdl.Count(); ++i) {
-      const INDEX vertex = mip.mmpi_auwMipToMdl[i];
-      FLOAT3D point;
-      model->UnpackVertex(first, vertex, point);
-      if (first != next && fraction > 0) {
-        FLOAT3D other;
-        model->UnpackVertex(next, vertex, other);
-        point += (other - point) * fraction;
-      }
-      points[i] = point * rotation + placement.pl_PositionVector;
-    }
-
-    INDEX start = 0;
-    for (INDEX i = 0; i < mip.mmpi_MappingSurfaces.Count(); ++i) {
-      const auto& surface = mip.mmpi_MappingSurfaces[i];
-      const INDEX count = surface.ms_ctSrfEl;
-      if (count < 0 || count > mip.mmpi_aiElements.Count() - start || count % 3 != 0) break;
-      if (OpaqueSurface(surface, model->mo_ColorMask) && count / 3 <= trianglesLeft) {
-        for (INDEX element = start; element < start + count; ++element) {
-          const INDEX srf = mip.mmpi_aiElements[element];
-          const INDEX vertex = mip.mmpi_auwSrfToMip[srf];
-          const auto& uv = mip.mmpi_avmexTexCoord[srf];
-          batch->mesh.push_back({points[vertex], uv(1), uv(2)});
-        }
-        trianglesLeft -= count / 3;
-      }
-      start += count;
-    }
+    AppendModel(*model, placement, mipIndex, scene, trianglesLeft);
   ENDFOR
   return ProjectRoom(gs, camera, scene.models.front().surfaces);
+}
+
+void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placement, INDEX mipIndex,
+                                RoomScene& scene, INDEX& trianglesLeft)
+{
+  const CModelData* const data = model.GetData();
+  if (!data || mipIndex < 0 || mipIndex >= data->md_MipCt || data->md_FramesCt < 1) return;
+  CTextureData* texture = static_cast<CTextureData*>(model.mo_toTexture.GetData());
+  if (texture && texture->td_ptegEffect) texture = texture->td_ptdBaseTexture;
+  if (!texture || texture->GetName() == "") return;
+
+  const auto& mip = data->md_MipInfos[mipIndex];
+  if (mip.mmpi_ctTriangles <= 0 || mip.mmpi_ctTriangles > trianglesLeft) return;
+
+  INDEX first, next;
+  FLOAT fraction;
+  model.GetFrame(first, next, fraction);
+  if (first < 0 || first >= data->md_FramesCt || next < 0 || next >= data->md_FramesCt) return;
+  auto* const batch = ModelSurface(scene, texture->GetName());
+  if (!batch) return;
+
+  FLOATmatrix3D rotation;
+  MakeRotationMatrixFast(rotation, placement.pl_OrientationAngle);
+  points.resize(mip.mmpi_auwMipToMdl.Count());
+  for (INDEX i = 0; i < mip.mmpi_auwMipToMdl.Count(); ++i) {
+    const INDEX vertex = mip.mmpi_auwMipToMdl[i];
+    FLOAT3D point;
+    model.UnpackVertex(first, vertex, point);
+    if (first != next && fraction > 0) {
+      FLOAT3D other;
+      model.UnpackVertex(next, vertex, other);
+      point += (other - point) * fraction;
+    }
+    points[i] = point * rotation + placement.pl_PositionVector;
+  }
+
+  INDEX start = 0;
+  for (INDEX i = 0; i < mip.mmpi_MappingSurfaces.Count(); ++i) {
+    const auto& surface = mip.mmpi_MappingSurfaces[i];
+    const INDEX count = surface.ms_ctSrfEl;
+    if (count < 0 || count > mip.mmpi_aiElements.Count() - start || count % 3 != 0) break;
+    if (OpaqueSurface(surface, model.mo_ColorMask) && count / 3 <= trianglesLeft) {
+      for (INDEX element = start; element < start + count; ++element) {
+        const INDEX srf = mip.mmpi_aiElements[element];
+        const INDEX vertex = mip.mmpi_auwSrfToMip[srf];
+        const auto& uv = mip.mmpi_avmexTexCoord[srf];
+        batch->mesh.push_back({points[vertex], uv(1), uv(2)});
+      }
+      trianglesLeft -= count / 3;
+    }
+    start += count;
+  }
+}
+
+void RuntimeModels::AppendViewModel(CModelObject& model, const CPlacement3D& placement,
+                                    RoomScene& scene, INDEX& trianglesLeft, unsigned depth)
+{
+  AppendModel(model, placement, 0, scene, trianglesLeft);
+  if (depth == 4 || trianglesLeft == 0) return;
+  FOREACHINLIST(CAttachmentModelObject, amo_lnInMain, model.mo_lhAttachments, attachment) {
+    auto attached = model.GetAttachmentPlacement(*attachment);
+    attached.RelativeToAbsoluteSmooth(placement);
+    AppendViewModel(attachment->amo_moModelObject, attached, scene, trianglesLeft, depth + 1);
+  }
+}
+
+unsigned RuntimeModels::ProjectViewModel(GSGLOBAL* gs, CPlayer& player, RoomScene& scene,
+                                         INDEX& activeWeapon)
+{
+  if (!player.m_penWeapons || player.m_penCamera || player.m_iViewState != PVT_PLAYEREYES) return 0;
+  auto& weapons = static_cast<CPlayerWeapons&>(*player.m_penWeapons);
+  if (weapons.m_iCurrentWeapon != activeWeapon) {
+    dmaKit_wait_fast();
+    for (const auto& material : scene.materials) gsKit_TexManager_free(gs, &material->texture);
+    scene.models.clear();
+    scene.materials.clear();
+    activeWeapon = weapons.m_iCurrentWeapon;
+  }
+  if (scene.models.empty()) scene.models.push_back({-1, {}});
+  auto& surfaces = scene.models.front().surfaces;
+  for (auto& surface : surfaces) {
+    surface.mesh.clear();
+    surface.vertices.clear();
+  }
+  CPlacement3D placement;
+  FLOAT fov, clip;
+  if (!weapons.GetFirstPersonModelPlacement(FALSE, placement, fov, clip)) return 0;
+  weapons.ControlFlareAttachment();
+  if (activeWeapon == WEAPON_MINIGUN) weapons.RotateMinigun();
+  INDEX trianglesLeft = MaxModelTriangles;
+  AppendViewModel(weapons.m_moWeapon, placement, scene, trianglesLeft, 0);
+  CPlacement3D second;
+  FLOAT secondFov, secondClip;
+  if (weapons.GetFirstPersonModelPlacement(TRUE, second, secondFov, secondClip)) {
+    AppendViewModel(weapons.m_moWeaponSecond, second, scene, trianglesLeft, 0);
+  }
+
+  const float tangent = std::tan(Clamp(fov, 1.0f, 160.0f) * 3.14159265f / 360.0f);
+  const CameraTransform camera{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, -1},
+                               gs->Width * 0.5f / tangent};
+  return ProjectRoom(gs, camera, surfaces, nullptr, 0, RoomDepth::ViewModel, Max(0.02f, clip));
 }

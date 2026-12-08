@@ -241,7 +241,7 @@ unsigned ProjectScene(GSGLOBAL* gs, const RoomView& view, RoomScene& scene,
         camera.focal};
     for (auto& mesh : scene.background) {
       for (auto& surface : mesh.surfaces) surface.vertices.clear();
-      backgroundTriangles += ProjectRoom(gs, backgroundCamera, mesh.surfaces, nullptr, 0, true);
+      backgroundTriangles += ProjectRoom(gs, backgroundCamera, mesh.surfaces, nullptr, 0, RoomDepth::Background);
     }
   }
   return ProjectRoomRegion(gs, camera, view.sector, scene, throughPortal) + modelTriangles;

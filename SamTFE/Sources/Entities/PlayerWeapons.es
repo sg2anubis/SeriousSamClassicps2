@@ -800,6 +800,35 @@ functions:
   }
 
 
+  CPlacement3D WeaponViewPlacement(INDEX weapon, BOOL mirror)
+  {
+    CPlacement3D placement(FLOAT3D(wpn_fX[weapon], wpn_fY[weapon], wpn_fZ[weapon]),
+                            ANGLE3D(AngleDeg(wpn_fH[weapon]), AngleDeg(wpn_fP[weapon]),
+                                    AngleDeg(wpn_fB[weapon])));
+    if (mirror) {
+      placement.pl_PositionVector(1) = -placement.pl_PositionVector(1);
+      placement.pl_OrientationAngle(1) = -placement.pl_OrientationAngle(1);
+      placement.pl_OrientationAngle(3) = -placement.pl_OrientationAngle(3);
+    }
+    return placement;
+  }
+
+  BOOL GetFirstPersonModelPlacement(BOOL second, CPlacement3D &placement, FLOAT &fov, FLOAT &clip)
+  {
+    const INDEX weapon = m_iCurrentWeapon;
+    if (weapon == WEAPON_NONE || (GetPlayer()->GetSettings()->ps_ulFlags & PSF_HIDEWEAPON)) {
+      return FALSE;
+    }
+    if (second && weapon != WEAPON_DOUBLECOLT && weapon != WEAPON_DOUBLESHOTGUN) {
+      return FALSE;
+    }
+    placement = WeaponViewPlacement(weapon, second && weapon == WEAPON_DOUBLECOLT);
+    WeaponMovingOffset(placement.pl_PositionVector);
+    fov = wpn_fFOV[weapon] * _fWeaponFOVAdjuster;
+    clip = wpn_fClip[weapon];
+    return TRUE;
+  }
+
   // render weapon model(s)
   void RenderWeaponModel( CPerspectiveProjection3D &prProjection, CDrawPort *pdp,
                           FLOAT3D vViewerLightDirection, COLOR colViewerLight, COLOR colViewerAmbient,
@@ -823,9 +852,7 @@ functions:
     plView = ((CPlayer&)*m_penPlayer).en_plViewpoint;
     plView.RelativeToAbsolute(m_penPlayer->GetPlacement());
 
-    CPlacement3D plWeapon( FLOAT3D(wpn_fX[iWeaponData], wpn_fY[iWeaponData], wpn_fZ[iWeaponData]),
-                           ANGLE3D(AngleDeg(wpn_fH[iWeaponData]), AngleDeg(wpn_fP[iWeaponData]),
-                                   AngleDeg(wpn_fB[iWeaponData])));
+    CPlacement3D plWeapon = WeaponViewPlacement(iWeaponData, FALSE);
 
     // make sure that weapon will be bright enough
     UBYTE ubLR,ubLG,ubLB, ubAR,ubAG,ubAB;
@@ -859,16 +886,7 @@ functions:
       prMirror.FrontClipDistanceL() = wpn_fClip[iWeaponData];
       prMirror.DepthBufferNearL() = 0.0f;
       prMirror.DepthBufferFarL() = 0.1f;
-      CPlacement3D plWeaponMirror( FLOAT3D(wpn_fX[iWeaponData], wpn_fY[iWeaponData], wpn_fZ[iWeaponData]),
-                                   ANGLE3D(AngleDeg(wpn_fH[iWeaponData]), AngleDeg(wpn_fP[iWeaponData]),
-                                           AngleDeg(wpn_fB[iWeaponData])));
-      if( iWeaponData==WEAPON_DOUBLECOLT /*|| iWeaponData==WEAPON_PIPEBOMB*/) {
-        FLOATmatrix3D mRotation;
-        MakeRotationMatrixFast(mRotation, plView.pl_OrientationAngle);
-        plWeaponMirror.pl_PositionVector(1) = -plWeaponMirror.pl_PositionVector(1);
-        plWeaponMirror.pl_OrientationAngle(1) = -plWeaponMirror.pl_OrientationAngle(1);
-        plWeaponMirror.pl_OrientationAngle(3) = -plWeaponMirror.pl_OrientationAngle(3);
-      }
+      CPlacement3D plWeaponMirror = WeaponViewPlacement(iWeaponData, iWeaponData == WEAPON_DOUBLECOLT);
       //((CPerspectiveProjection3D &)prMirror).FOVL() = AngleDeg(wpn_fFOV[iWeaponData]);
       ((CPerspectiveProjection3D &)prMirror).FOVL() = AngleDeg(wpn_fFOV[iWeaponData]) * _fWeaponFOVAdjuster;
       CAnyProjection3D apr;

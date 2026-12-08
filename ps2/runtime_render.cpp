@@ -37,6 +37,9 @@ public:
   {
     gsKit_finish();
     ClearSector();
+    for (const auto& material : viewModel.materials) {
+      gsKit_TexManager_free(graphics.get(), &material->texture);
+    }
   }
 
   GSGLOBAL* Graphics() const { return graphics.get(); }
@@ -93,7 +96,7 @@ public:
                                 camera.forward * rotation, camera.focal};
       for (auto& mesh : scene.background) {
         for (auto& surface : mesh.surfaces) surface.vertices.clear();
-        background += ProjectRoom(graphics.get(), sky, mesh.surfaces, nullptr, 0, true);
+        background += ProjectRoom(graphics.get(), sky, mesh.surfaces, nullptr, 0, RoomDepth::Background);
       }
     }
     if (!current) return 0;
@@ -101,7 +104,12 @@ public:
     return ProjectRoomRegion(graphics.get(), camera, current->bsc_iInWorld, scene, throughPortal);
   }
 
-  void Present(COLOR color)
+  unsigned ProjectViewModel(CPlayer& player)
+  {
+    return models.ProjectViewModel(graphics.get(), player, viewModel, activeWeapon);
+  }
+
+  void Present(COLOR color, bool drawViewModel = false)
   {
     UBYTE red, green, blue;
     ColorToRGB(color, red, green, blue);
@@ -112,6 +120,7 @@ public:
       DrawMeshes(gs, scene.meshes);
       DrawMeshes(gs, scene.models);
     }
+    if (drawViewModel) DrawMeshes(gs, viewModel.models);
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
     gsKit_TexManager_nextFrame(gs);
@@ -139,6 +148,8 @@ private:
   CEntity* backgroundViewer = nullptr;
   CBrushSector* current = nullptr;
   RoomScene scene;
+  RoomScene viewModel;
+  INDEX activeWeapon = -1;
   RuntimeModels models;
 };
 
@@ -209,6 +220,7 @@ void PlayLoadedSession(CGame& game)
   unsigned portalFrames = 0;
   unsigned backgroundFrames = 0;
   unsigned modelFrames = 0;
+  unsigned viewModelFrames = 0;
   INDEX previousSector = -1;
   CPlacement3D lastView;
   auto* const input = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
@@ -247,11 +259,15 @@ void PlayLoadedSession(CGame& game)
                                  FLOAT3D(0, 1, 0) * rotation, FLOAT3D(0, 0, -1) * rotation, focal};
     unsigned throughPortal, background, modelTriangles;
     const unsigned triangles = renderer.Project(camera, viewer, throughPortal, background, modelTriangles);
-    renderer.Present(world.wo_colBackground);
+    const unsigned viewTriangles = renderer.ProjectViewModel(*player);
+    renderer.Present(world.wo_colBackground, viewTriangles > 0);
     if (throughPortal > 0) ++portalFrames;
     if (background > 0) ++backgroundFrames;
     if (modelTriangles > 0 && modelFrames++ == 0) {
       TraceRoom("SSPS2 PLAY: first model frame submitted %u triangles", modelTriangles);
+    }
+    if (viewTriangles > 0 && viewModelFrames++ == 0) {
+      TraceRoom("SSPS2 PLAY: first-person model rendered %u triangles", viewTriangles);
     }
     if (triangles > 0) {
       if (frames == 0 || sector->bsc_iInWorld != previousSector) {
@@ -267,8 +283,9 @@ void PlayLoadedSession(CGame& game)
   }
   if (frames == 0) throw "no textured frames from the player camera";
   _pInput->DisableInput();
-  TraceRoom("SSPS2 PLAY: rendered %u game-camera frames, %u with portals, %u with background, %u with models, final pose %.2f %.2f %.2f yaw %.1f",
-            frames, portalFrames, backgroundFrames, modelFrames, static_cast<double>(lastView.pl_PositionVector(1)),
+  TraceRoom("SSPS2 PLAY: rendered %u game-camera frames, %u with portals, %u with background, %u with models, %u with first-person models, final pose %.2f %.2f %.2f yaw %.1f",
+            frames, portalFrames, backgroundFrames, modelFrames, viewModelFrames,
+            static_cast<double>(lastView.pl_PositionVector(1)),
             static_cast<double>(lastView.pl_PositionVector(2)),
             static_cast<double>(lastView.pl_PositionVector(3)),
             static_cast<double>(lastView.pl_OrientationAngle(1)));
