@@ -67,7 +67,7 @@ foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
     ps2-runtime-shaders Engine ps2-engine-zlib ps2-audio-platform "-Wl,--end-group"
     -lps2ip -lgskit -ldmakit -ldebug)
   target_link_options(${target} PRIVATE
-    "LINKER:--gc-sections,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld,-Map,${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
+    "LINKER:--gc-sections,--wrap=sceSifAddCmdHandler,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld,-Map,${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
   set_property(TARGET ${target} APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
 endforeach()

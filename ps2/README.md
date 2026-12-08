@@ -220,6 +220,8 @@ original `1_00c.gro`, `1_00_music.gro`, `1_00c_scripts.gro`, and
 original `TechTest.wld` in its `Levels/` subdirectory. To test Hatshepsut,
 copy `Levels/01_Hatshepsut.wld` there and write `01_Hatshepsut.wld` in
 `runtime-world.txt` beside the ELF.
+The fixture can also store either WLD at its original `Levels/` path
+inside a deflated GRO.
 
 ```sh
 PCSX2_HOSTFS=1 PCSX2_TIMEOUT_SECONDS=90 bash ps2/run-pcsx2-headless.sh "$BIOS" \
@@ -280,9 +282,9 @@ recent checkpoint, and Start exits.
 
 The PS2 backend submits the regular in-game HUD through the engine's 2D
 triangles and preserves alpha for its graphics and fonts. The original
-crosshair follows the active player's settings and game targeting. Opaque world and
-model textures use 16-bit GS storage. Texture files decode a scanline at
-a time to keep their temporary memory bounded. Gameplay submits clipped
+crosshair follows the active player's settings and game targeting.
+Opaque world and model textures use 16-bit GS storage. Texture files
+decode a scanline at a time to keep temporary memory bounded. Gameplay submits clipped
 triangles in fixed-size GS batches and bounds each DMA queue before
 submission. Portal openings outside the view are rejected before
 projecting their sectors. Gameplay decodes brush textures when their
@@ -318,9 +320,10 @@ the intro, play and reload the startup checkpoint before exiting.
 
 ## Vorbis music
 
-The runtime links the EE Vorbis libraries from `$PS2SDK/ports` when
-available. To build a private copy of those libraries on the Ubuntu VM,
-use the pinned Xiph releases:
+Hatshepsut's world references the original music archive. Include
+`1_00_music.gro` in the fixture for both builds. The runtime links the
+EE Vorbis libraries from `$PS2SDK/ports` when available. The build script
+can install the pinned Xiph releases in a private VM directory.
 
 ```sh
 bash ps2/build-vorbis.sh ps2/build/vorbis

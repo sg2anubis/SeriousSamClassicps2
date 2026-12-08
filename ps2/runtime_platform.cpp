@@ -1,6 +1,43 @@
 #include <Engine/Engine.h>
 
+#include <sifcmd.h>
+#include <sifrpc.h>
 #include <unistd.h>
+
+namespace {
+
+SifCmdHandler_t finishRpc;
+volatile unsigned discardedRpcCompletions;
+
+void FinishPendingRpc(void* packet, void* data)
+{
+  const auto* completion = static_cast<const SifRpcRendPkt_t*>(packet);
+  // The SDK completion callback frees the client's outstanding packet.
+  // A late completion can arrive after that packet has already been freed.
+  if (!completion->cd || !completion->cd->hdr.pkt_addr) {
+    discardedRpcCompletions = discardedRpcCompletions + 1;
+    return;
+  }
+  finishRpc(packet, data);
+}
+
+} // namespace
+
+extern "C" void __real_sceSifAddCmdHandler(int command, SifCmdHandler_t handler, void* data);
+
+extern "C" void __wrap_sceSifAddCmdHandler(int command, SifCmdHandler_t handler, void* data)
+{
+  if (static_cast<unsigned>(command) == SIF_CMD_RPC_END) {
+    finishRpc = handler;
+    handler = FinishPendingRpc;
+  }
+  __real_sceSifAddCmdHandler(command, handler, data);
+}
+
+unsigned PS2DiscardedRpcCompletions()
+{
+  return discardedRpcCompletions;
+}
 
 ULONG DetermineDesktopWidth()
 {

@@ -24,6 +24,7 @@
 #include <vector>
 
 CGame* _pGame = nullptr;
+unsigned PS2DiscardedRpcCompletions();
 
 namespace {
 
@@ -274,6 +275,12 @@ int main(int argc, char** argv)
     }
     SE_EndEngine();
     CTStream::DisableStreamHandling();
+    const unsigned discarded = PS2DiscardedRpcCompletions();
+    if (discarded != 0) {
+      char message[96];
+      snprintf(message, sizeof(message), "SSPS2 IOP: ignored %u completions with no pending RPC", discarded);
+      sio_puts(message);
+    }
     sio_puts("SSPS2 RUNTIME: PASS, engine startup and shutdown");
     scr_printf("SSPS2 RUNTIME: PASS\n");
   } catch (const char* error) {
