@@ -124,19 +124,28 @@ int ClipTriangle(CameraVertex* vertices, float nearClip, float horizontalHalfTan
                  const CameraPlane* aperture, int apertureCount)
 {
   int count = 3;
-  for (int plane = 0; plane < 5 + apertureCount && count; ++plane) {
+  for (int plane = 0; plane < 5 + apertureCount; ++plane) {
     const auto distanceToPlane = [&](const CameraVertex& v) {
       if (plane < 5) return ClipDistance(v, plane, nearClip, horizontalHalfTangent, verticalHalfTangent);
       const auto& clip = aperture[plane - 5];
       return (FLOAT3D(v.x, v.y, v.z) % clip.normal) - clip.offset;
     };
+    float distances[MaxClippedVertices];
+    int inside = 0;
+    for (int i = 0; i < count; ++i) {
+      distances[i] = distanceToPlane(vertices[i]);
+      inside += distances[i] >= 0;
+    }
+    if (inside == count) continue;
+    if (inside == 0) return 0;
+
     CameraVertex output[MaxClippedVertices];
     int used = 0;
     CameraVertex last = vertices[count - 1];
-    float previous = distanceToPlane(last);
+    float previous = distances[count - 1];
     for (int i = 0; i < count; ++i) {
       const CameraVertex current = vertices[i];
-      const float distance = distanceToPlane(current);
+      const float distance = distances[i];
       if ((distance >= 0) != (previous >= 0)) {
         output[used++] = Interpolate(last, current, previous / (previous - distance));
       }
