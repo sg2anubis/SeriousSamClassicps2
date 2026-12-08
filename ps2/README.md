@@ -229,6 +229,15 @@ PCSX2_HOSTFS=1 PCSX2_TIMEOUT_SECONDS=90 bash ps2/run-pcsx2-headless.sh "$BIOS" \
 
 This probe starts the engine, checks the linked Player class and game
 factory, loads all saved world entities through `CWorld`, and plays a
-PCM menu sample through the engine mixer. The probe leaves the graphics
-driver disabled. Use `serioussam-room` to render the world. The mixer
-supports PCM and skips playback of MP3 and Vorbis files.
+PCM menu sample through the engine mixer. The mixer supports PCM and
+skips MP3 and Vorbis playback.
+
+For fixed-camera rendering from the loaded engine world, add
+`runtime-view.txt` beside the ELF. It takes the sector index, world
+position, yaw and pitch in that order. Use `3 -185 6 25 83 -5` in TechTest
+or `53 0 33.7 -327.25 0 -4` in Hatshepsut.
+The probe projects the loaded sector's brush geometry and base textures
+for 180 frames through the PS2 Graphics Synthesizer. Capture at
+`SSPS2 LIVE: presenting` and check for `SSPS2 LIVE: PASS` in the log.
+Walking, portal traversal and static models are available in the
+separate `serioussam-room` viewer.

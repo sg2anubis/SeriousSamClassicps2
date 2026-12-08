@@ -1,0 +1,271 @@
+#include <Engine/StdH.h>
+#include <Engine/Base/Stream.h>
+#include <Engine/Brushes/Brush.h>
+#include <Engine/Graphics/Texture.h>
+#include <Engine/Templates/StaticArray.cpp>
+
+#include "room_render.h"
+
+#include <dmaKit.h>
+#include <gsInline.h>
+#include <gsTexManager.h>
+#include <malloc.h>
+#include <sio.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+
+namespace {
+
+struct CameraVertex {
+  float x, y, z, s, t;
+};
+
+constexpr float Near = 0.12f;
+constexpr float DegreesToRadians = 3.14159265f / 180.0f;
+constexpr float HorizontalHalfTangent = 0.84f;
+constexpr int MaxClippedVertices = 3 + 5 + MaxAperturePlanes;
+constexpr int ForegroundDepth = 128;
+constexpr unsigned MaxTextureSide = 128;
+
+void DecodeTexture(RoomTexture& material)
+{
+  CTFileStream source;
+  source.Open_t(material.filename);
+  source.ExpectID_t("TVER");
+  INDEX version;
+  source >> version;
+  if (version != 4) throw "room texture requires version 4";
+  source.ExpectID_t("TDAT");
+  CTextureDiskInfo info{};
+  ReadTextureDiskInfo_t(source, version, info);
+  if (info.firstMip < 0 || info.firstMip >= 24 || info.frameCount < 1
+      || info.width <= 0 || info.height <= 0) {
+    throw "invalid room texture dimensions or frame count";
+  }
+  const unsigned width = info.width >> info.firstMip;
+  const unsigned height = info.height >> info.firstMip;
+  if (!width || !height || width > 1024 || height > 1024
+      || (width & (width - 1)) || (height & (height - 1))) {
+    throw "unsupported room texture size";
+  }
+  source.ExpectID_t("FRMS");
+  std::vector<ULONG> rgba(width * height);
+  ReadTextureV4Pixels_t(source, rgba.data(), width * height, info.flags & TEX_ALPHACHANNEL);
+
+  auto& texture = material.texture;
+  material.mexWidth = info.width;
+  material.mexHeight = info.height;
+  texture.Width = Min(width, MaxTextureSide);
+  texture.Height = Min(height, MaxTextureSide);
+  texture.PSM = GS_PSM_CT32;
+  texture.Filter = GS_FILTER_LINEAR;
+  const auto bytes = gsKit_texture_size(texture.Width, texture.Height, texture.PSM);
+  material.pixels.reset(static_cast<u32*>(memalign(128, bytes)));
+  if (!material.pixels) throw "could not allocate decoded room texture";
+  texture.Mem = material.pixels.get();
+  const unsigned stepX = width / texture.Width;
+  const unsigned stepY = height / texture.Height;
+  for (unsigned y = 0; y < texture.Height; ++y) {
+    for (unsigned x = 0; x < texture.Width; ++x) {
+      material.pixels.get()[y * texture.Width + x] =
+          (rgba[y * stepY * width + x * stepX] & 0x00ffffffu) | 0x80000000u;
+    }
+  }
+  TraceRoom("SSPS2 ROOM: texture %s %ux%u", static_cast<const char*>(material.filename),
+        static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height));
+}
+
+float ClipDistance(const CameraVertex& v, int plane, float verticalHalfTangent)
+{
+  switch (plane) {
+    case 0: return v.z - Near;
+    case 1: return v.z * HorizontalHalfTangent + v.x;
+    case 2: return v.z * HorizontalHalfTangent - v.x;
+    case 3: return v.z * verticalHalfTangent + v.y;
+    default: return v.z * verticalHalfTangent - v.y;
+  }
+}
+
+CameraVertex Interpolate(const CameraVertex& a, const CameraVertex& b, float t)
+{
+  return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t,
+          a.s + (b.s - a.s) * t, a.t + (b.t - a.t) * t};
+}
+
+int ClipTriangle(CameraVertex* vertices, float verticalHalfTangent,
+                 const CameraPlane* aperture, int apertureCount)
+{
+  int count = 3;
+  for (int plane = 0; plane < 5 + apertureCount && count; ++plane) {
+    const auto distanceToPlane = [&](const CameraVertex& v) {
+      if (plane < 5) return ClipDistance(v, plane, verticalHalfTangent);
+      const auto& clip = aperture[plane - 5];
+      return (FLOAT3D(v.x, v.y, v.z) % clip.normal) - clip.offset;
+    };
+    CameraVertex output[MaxClippedVertices];
+    int used = 0;
+    CameraVertex last = vertices[count - 1];
+    float previous = distanceToPlane(last);
+    for (int i = 0; i < count; ++i) {
+      const CameraVertex current = vertices[i];
+      const float distance = distanceToPlane(current);
+      if ((distance >= 0) != (previous >= 0)) {
+        output[used++] = Interpolate(last, current, previous / (previous - distance));
+      }
+      if (distance >= 0) output[used++] = current;
+      last = current;
+      previous = distance;
+    }
+    for (int i = 0; i < used; ++i) vertices[i] = output[i];
+    count = used;
+  }
+  return count;
+}
+
+} // namespace
+
+void TraceRoom(const char* format, ...)
+{
+  char line[256];
+  va_list args;
+  va_start(args, format);
+  vsnprintf(line, sizeof(line), format, args);
+  va_end(args);
+  sio_puts(line);
+}
+
+RoomGraphics InitRoomGraphics()
+{
+  GSGLOBAL* const gs = gsKit_init_global();
+  if (!gs) throw "could not allocate GS state";
+  RoomGraphics context(gs, gsKit_deinit_global);
+  gs->PSM = GS_PSM_CT16;
+  gs->PSMZ = GS_PSMZ_16;
+  gs->ZBuffering = GS_SETTING_ON;
+  gs->PrimAlphaEnable = GS_SETTING_OFF;
+  dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC,
+              D_CTRL_STD_OFF, D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
+  dmaKit_chan_init(DMA_CHANNEL_GIF);
+  gsKit_init_screen(gs);
+  gsKit_mode_switch(gs, GS_ONESHOT);
+  gsKit_set_test(gs, GS_ATEST_OFF);
+  gsKit_set_test(gs, GS_ZTEST_ON);
+  gsKit_set_clamp(gs, GS_CMODE_REPEAT);
+  gsKit_TexManager_init(gs);
+  gsKit_TexManager_setmode(gs, ETM_INLINE);
+  return context;
+}
+
+CameraTransform MakeRoomCamera(GSGLOBAL* gs, const FLOAT3D& eye, float heading, float pitch)
+{
+  const float yaw = heading * DegreesToRadians;
+  pitch *= DegreesToRadians;
+  return {eye,
+          {cosf(yaw), 0, sinf(yaw)},
+          {-sinf(yaw) * sinf(pitch), cosf(pitch), cosf(yaw) * sinf(pitch)},
+          {sinf(yaw) * cosf(pitch), sinf(pitch), -cosf(yaw) * cosf(pitch)},
+          (gs->Width * 0.5f) / HorizontalHalfTangent};
+}
+
+RoomTexture* FindOrDecodeTexture(const CTFileName& name,
+                                 std::vector<std::unique_ptr<RoomTexture>>& materials)
+{
+  const auto existing = std::find_if(materials.begin(), materials.end(),
+                                     [&](const std::unique_ptr<RoomTexture>& m) { return m->filename == name; });
+  if (existing != materials.end()) return existing->get();
+  auto material = std::make_unique<RoomTexture>();
+  material->filename = name;
+  DecodeTexture(*material);
+  materials.push_back(std::move(material));
+  return materials.back().get();
+}
+
+std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
+                                      std::vector<std::unique_ptr<RoomTexture>>& materials,
+                                      RoomTextureName textureName)
+{
+  std::vector<DrawSurface> surfaces;
+  FOREACHINSTATICARRAY(room.bsc_abpoPolygons, CBrushPolygon, polygon) {
+    if (polygon->bpo_ulFlags & (BPOF_INVISIBLE | BPOF_PORTAL)
+        || polygon->bpo_aiTriangleElements.Count() < 3) continue;
+    const CBrushPolygonTexture& layer = polygon->bpo_abptTextures[0];
+    const auto* name = textureName(layer);
+    if (!name) continue;
+    CMappingVectors basis;
+    basis.FromPlane_DOUBLE(polygon->bpo_pbplPlane->GetPreciseRelative());
+    RoomTexture* const material = FindOrDecodeTexture(*name, materials);
+    auto surface = std::find_if(surfaces.begin(), surfaces.end(),
+                                [&](const DrawSurface& s) { return s.material == material; });
+    if (surface == surfaces.end()) {
+      surfaces.push_back({material, {}, {}});
+      surface = surfaces.end() - 1;
+    }
+    for (INDEX element = 0; element + 2 < polygon->bpo_aiTriangleElements.Count(); element += 3) {
+      for (int i = 0; i < 3; ++i) {
+        const INDEX index = polygon->bpo_aiTriangleElements[element + i];
+        const FLOAT3D point = DOUBLEtoFLOAT(polygon->bpo_apbvxTriangleVertices[index]->GetPreciseRelative());
+        MEX2D uv;
+        layer.GetMapping().GetTextureCoordinates(basis, point, uv);
+        surface->mesh.push_back({point * transform.rotation + transform.position,
+                                 static_cast<float>(uv(1)), static_cast<float>(uv(2))});
+      }
+    }
+  }
+  return surfaces;
+}
+
+unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
+                     const CameraPlane* aperture, int apertureCount,
+                     bool background)
+{
+  const float verticalHalfTangent = (gs->Height * 0.5f) / camera.focal;
+  const int depthBase = background ? 1 : ForegroundDepth;
+  const int depthRange = background ? ForegroundDepth - 2 : 65535 - ForegroundDepth;
+  unsigned triangles = 0;
+  for (auto& surface : surfaces) {
+    const RoomTexture& material = *surface.material;
+    for (size_t element = 0; element < surface.mesh.size(); element += 3) {
+      CameraVertex vertices[MaxClippedVertices];
+      for (int i = 0; i < 3; ++i) {
+        const auto& vertex = surface.mesh[element + i];
+        const FLOAT3D v = camera.ToCamera(vertex.point - camera.eye);
+        vertices[i] = {v(1), v(2), v(3), vertex.s, vertex.t};
+      }
+      const int count = ClipTriangle(vertices, verticalHalfTangent, aperture, apertureCount);
+      if (count < 3) continue;
+      GSPRIMSTQPOINT projected[MaxClippedVertices];
+      for (int i = 0; i < count; ++i) {
+        const auto& v = vertices[i];
+        const float q = 1.0f / v.z;
+        const float x = gs->Width * 0.5f + camera.focal * v.x * q;
+        const float y = gs->Height * 0.5f - camera.focal * v.y * q;
+        const int depth = depthBase + static_cast<int>(Clamp(Near * q, 0.0f, 1.0f) * depthRange);
+        projected[i].xyz2 = vertex_to_XYZ2(gs, x, y, depth);
+        projected[i].rgbaq = color_to_RGBAQ(0x80, 0x80, 0x80, 0x80, q);
+        projected[i].stq = vertex_to_STQ(v.s * q / material.mexWidth, v.t * q / material.mexHeight);
+      }
+      for (int i = 1; i + 1 < count; ++i) {
+        surface.vertices.push_back(projected[0]);
+        surface.vertices.push_back(projected[i]);
+        surface.vertices.push_back(projected[i + 1]);
+        ++triangles;
+      }
+    }
+  }
+  return triangles;
+}
+
+unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces)
+{
+  unsigned uploads = 0;
+  for (auto& surface : surfaces) {
+    if (surface.vertices.empty()) continue;
+    auto& texture = surface.material->texture;
+    uploads += gsKit_TexManager_bind(gs, &texture) != 0;
+    if (!texture.Vram) throw "room texture could not be uploaded to the GS";
+    gsKit_prim_list_triangle_goraud_texture_stq_3d(gs, &texture,
+        surface.vertices.size(), surface.vertices.data());
+  }
+  return uploads;
+}

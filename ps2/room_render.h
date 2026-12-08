@@ -1,0 +1,58 @@
+#pragma once
+
+#include "room_world.h"
+
+#include <gsKit.h>
+#include <cstdlib>
+#include <memory>
+#include <vector>
+
+class CBrushPolygonTexture;
+
+struct CameraPlane {
+  FLOAT3D normal;
+  float offset;
+};
+
+struct CameraTransform {
+  FLOAT3D eye, right, up, forward;
+  float focal;
+
+  FLOAT3D ToCamera(const FLOAT3D& vector) const
+  {
+    return {vector % right, vector % up, vector % forward};
+  }
+};
+
+struct RoomTexture {
+  CTFileName filename;
+  GSTEXTURE texture{};
+  std::unique_ptr<u32, decltype(&free)> pixels{nullptr, free};
+  float mexWidth = 1.0f;
+  float mexHeight = 1.0f;
+};
+
+struct DrawSurface {
+  RoomTexture* material;
+  std::vector<RoomVertex> mesh;
+  std::vector<GSPRIMSTQPOINT> vertices;
+};
+
+constexpr int MaxPortalEdges = 8;
+constexpr int MaxAperturePlanes = 2 * (1 + MaxPortalEdges);
+
+using RoomGraphics = std::unique_ptr<GSGLOBAL, decltype(&gsKit_deinit_global)>;
+using RoomTextureName = const CTFileName* (*)(const CBrushPolygonTexture&);
+
+void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
+RoomGraphics InitRoomGraphics();
+CameraTransform MakeRoomCamera(GSGLOBAL* gs, const FLOAT3D& eye, float heading, float pitch);
+RoomTexture* FindOrDecodeTexture(const CTFileName& name,
+                                 std::vector<std::unique_ptr<RoomTexture>>& materials);
+std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
+                                     std::vector<std::unique_ptr<RoomTexture>>& materials,
+                                     RoomTextureName textureName);
+unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
+                     const CameraPlane* aperture = nullptr, int apertureCount = 0,
+                     bool background = false);
+unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces);

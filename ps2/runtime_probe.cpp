@@ -5,6 +5,8 @@
 #include <Engine/World/World.h>
 #include <GameMP/Game.h>
 
+#include "runtime_render.h"
+
 #include <debug.h>
 #include <malloc.h>
 #include <sifrpc.h>
@@ -45,6 +47,7 @@ void LoadWorld(const CTFileName& worldName)
   snprintf(message, sizeof(message), "SSPS2 RUNTIME: CWorld loaded %ld entities, EE heap %ld B",
            entities, static_cast<long>(mallinfo().uordblks));
   sio_puts(message);
+  RenderLoadedWorld(world);
 }
 
 void VerifyMixer()
