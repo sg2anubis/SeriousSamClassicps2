@@ -67,6 +67,7 @@ constexpr int MaxAperturePlanes = 2 * (1 + MaxPortalEdges);
 using RoomGraphics = std::unique_ptr<GSGLOBAL, decltype(&gsKit_deinit_global)>;
 using RoomTextureName = const CTFileName* (*)(const CBrushPolygonTexture&);
 enum class RoomDepth { Background, World, ViewModel };
+enum class RoomOutput { Cached, Immediate };
 
 void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
 RoomGraphics InitRoomGraphics(int oneshotBytes = GS_RENDER_QUEUE_OS_POOLSIZE,
@@ -80,12 +81,15 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransfo
                                      RoomTextureName textureName);
 unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
                      const CameraPlane* aperture = nullptr, int apertureCount = 0,
-                     RoomDepth layer = RoomDepth::World, float nearClip = 0.12f);
+                     RoomDepth layer = RoomDepth::World, float nearClip = 0.12f,
+                     RoomOutput output = RoomOutput::Cached);
+void EnsureRoomQueueSpace(GSGLOBAL* gs, std::size_t bytes);
 unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces);
 
 unsigned TextureBytes(const RoomScene& scene);
 void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushTransform& transform,
                     INDEX center, bool usePortals, RoomScene& scene, RoomTextureName textureName);
 unsigned ProjectRoomRegion(GSGLOBAL* gs, const CameraTransform& camera, INDEX center,
-                           RoomScene& scene, unsigned& throughPortal);
+                           RoomScene& scene, unsigned& throughPortal,
+                           RoomOutput output = RoomOutput::Cached);
 unsigned DrawMeshes(GSGLOBAL* gs, std::vector<RoomMesh>& meshes);

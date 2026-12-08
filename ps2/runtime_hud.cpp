@@ -33,10 +33,12 @@ void DrawHudTriangles(INDEX count, const INDEX_T* indices, const GFXVertex* vert
     auto* material = FindOrDecodeTexture(textureData->GetName(), activeHud->materials, true);
     if (!material) return;
     texture = &material->texture;
+    EnsureRoomQueueSpace(gs, 0);
     gsKit_TexManager_bind(gs, texture);
   }
 
   for (INDEX i = 0; i + 2 < count; i += 3) {
+    EnsureRoomQueueSpace(gs, 3 * sizeof(GSPRIMSTQPOINT));
     if (texture) {
       GSPRIMSTQPOINT triangles[3];
       for (unsigned j = 0; j < 3; ++j) {

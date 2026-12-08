@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
+#include <cstdint>
 
 namespace {
 
@@ -316,9 +317,39 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransfo
   return surfaces;
 }
 
+void EnsureRoomQueueSpace(GSGLOBAL* gs, std::size_t bytes)
+{
+  const auto* queue = gs->CurQueue;
+  const auto end = reinterpret_cast<std::uintptr_t>(queue->pool_max[queue->dbuf]);
+  const auto cursor = reinterpret_cast<std::uintptr_t>(queue->pool_cur);
+  // Keep room for gsKit's DMA tags, state packets and finish marker.
+  if (end - cursor < bytes + 512) gsKit_queue_exec(gs);
+}
+
+namespace {
+
+constexpr int VerticesPerBatch = 192;
+
+bool BindRoomTexture(GSGLOBAL* gs, GSTEXTURE& texture)
+{
+  EnsureRoomQueueSpace(gs, 0);
+  const bool uploaded = gsKit_TexManager_bind(gs, &texture) != 0;
+  if (!texture.Vram) throw "room texture could not be uploaded to the GS";
+  return uploaded;
+}
+
+void SubmitRoomVertices(GSGLOBAL* gs, GSTEXTURE& texture, int count,
+                        const GSPRIMSTQPOINT* vertices)
+{
+  EnsureRoomQueueSpace(gs, count * sizeof(*vertices));
+  gsKit_prim_list_triangle_goraud_texture_stq_3d(gs, &texture, count, vertices);
+}
+
+} // namespace
+
 unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
                      const CameraPlane* aperture, int apertureCount,
-                     RoomDepth layer, float nearClip)
+                     RoomDepth layer, float nearClip, RoomOutput output)
 {
   const float horizontalHalfTangent = (gs->Width * 0.5f) / camera.focal;
   const float verticalHalfTangent = (gs->Height * 0.5f) / camera.focal;
@@ -333,8 +364,19 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
   }
   const int depthRange = depthMax - depthBase;
   unsigned triangles = 0;
+  GSPRIMSTQPOINT batch[VerticesPerBatch];
   for (auto& surface : surfaces) {
-    const RoomTexture& material = *surface.material;
+    RoomTexture& material = *surface.material;
+    int used = 0;
+    bool bound = false;
+    const auto submit = [&]() {
+      if (!bound) {
+        BindRoomTexture(gs, material.texture);
+        bound = true;
+      }
+      SubmitRoomVertices(gs, material.texture, used, batch);
+      used = 0;
+    };
     for (size_t element = 0; element < surface.mesh.size(); element += 3) {
       CameraVertex vertices[MaxClippedVertices];
       for (int i = 0; i < 3; ++i) {
@@ -357,12 +399,20 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
         projected[i].stq = vertex_to_STQ(v.s * q / material.mexWidth, v.t * q / material.mexHeight);
       }
       for (int i = 1; i + 1 < count; ++i) {
-        surface.vertices.push_back(projected[0]);
-        surface.vertices.push_back(projected[i]);
-        surface.vertices.push_back(projected[i + 1]);
+        if (output == RoomOutput::Immediate) {
+          batch[used++] = projected[0];
+          batch[used++] = projected[i];
+          batch[used++] = projected[i + 1];
+          if (used == VerticesPerBatch) submit();
+        } else {
+          surface.vertices.push_back(projected[0]);
+          surface.vertices.push_back(projected[i]);
+          surface.vertices.push_back(projected[i + 1]);
+        }
         ++triangles;
       }
     }
+    if (used != 0) submit();
   }
   return triangles;
 }
@@ -373,10 +423,11 @@ unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces)
   for (auto& surface : surfaces) {
     if (surface.vertices.empty()) continue;
     auto& texture = surface.material->texture;
-    uploads += gsKit_TexManager_bind(gs, &texture) != 0;
-    if (!texture.Vram) throw "room texture could not be uploaded to the GS";
-    gsKit_prim_list_triangle_goraud_texture_stq_3d(gs, &texture,
-        surface.vertices.size(), surface.vertices.data());
+    uploads += BindRoomTexture(gs, texture);
+    for (std::size_t offset = 0; offset < surface.vertices.size(); offset += VerticesPerBatch) {
+      const auto count = std::min(surface.vertices.size() - offset, std::size_t(VerticesPerBatch));
+      SubmitRoomVertices(gs, texture, count, surface.vertices.data() + offset);
+    }
   }
   return uploads;
 }
@@ -435,7 +486,7 @@ void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushT
 }
 
 unsigned ProjectRoomRegion(GSGLOBAL* gs, const CameraTransform& camera, INDEX center,
-                           RoomScene& scene, unsigned& throughPortal)
+                           RoomScene& scene, unsigned& throughPortal, RoomOutput output)
 {
   throughPortal = 0;
   for (auto& mesh : scene.meshes) {
@@ -444,7 +495,8 @@ unsigned ProjectRoomRegion(GSGLOBAL* gs, const CameraTransform& camera, INDEX ce
   const auto project = [&](INDEX sector, const CameraPlane* planes, int count) {
     auto mesh = std::find_if(scene.meshes.begin(), scene.meshes.end(),
                              [&](const RoomMesh& room) { return room.sector == sector; });
-    return mesh == scene.meshes.end() ? 0u : ProjectRoom(gs, camera, mesh->surfaces, planes, count);
+    return mesh == scene.meshes.end() ? 0u : ProjectRoom(gs, camera, mesh->surfaces, planes, count,
+                                                       RoomDepth::World, 0.12f, output);
   };
   const unsigned origin = project(center, nullptr, 0);
   for (const auto& door : scene.portals) {

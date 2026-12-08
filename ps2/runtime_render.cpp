@@ -96,13 +96,16 @@ public:
                                 camera.right * rotation, camera.up * rotation,
                                 camera.forward * rotation, camera.focal};
       for (auto& mesh : scene.background) {
-        for (auto& surface : mesh.surfaces) surface.vertices.clear();
-        background += ProjectRoom(graphics.get(), sky, mesh.surfaces, nullptr, 0, RoomDepth::Background);
+        background += ProjectRoom(graphics.get(), sky, mesh.surfaces, nullptr, 0,
+                                  RoomDepth::Background, 0.12f, RoomOutput::Immediate);
       }
     }
     if (!current) return 0;
+    const unsigned triangles = ProjectRoomRegion(graphics.get(), camera,
+        current->bsc_iInWorld, scene, throughPortal,
+        usePortals ? RoomOutput::Immediate : RoomOutput::Cached);
     if (usePortals) modelTriangles = models.Project(graphics.get(), camera, *current, viewer, scene);
-    return ProjectRoomRegion(graphics.get(), camera, current->bsc_iInWorld, scene, throughPortal);
+    return triangles;
   }
 
   unsigned ProjectViewModel(CPlayer& player)
@@ -110,19 +113,26 @@ public:
     return models.ProjectViewModel(graphics.get(), player, viewModel, activeWeapon);
   }
 
-  unsigned Present(COLOR color, bool drawViewModel = false, CPlayer* hudPlayer = nullptr)
+  void BeginFrame(COLOR color)
   {
     UBYTE red, green, blue;
     ColorToRGB(color, red, green, blue);
+    gsKit_clear(graphics.get(), GS_SETREG_RGBAQ(red, green, blue, 0x80, 0));
+  }
+
+  void Present(COLOR color)
+  {
+    BeginFrame(color);
+    DrawMeshes(graphics.get(), scene.meshes);
+    EndFrame();
+  }
+
+  unsigned EndFrame(CPlayer* hudPlayer = nullptr)
+  {
     GSGLOBAL* const gs = graphics.get();
-    gsKit_clear(gs, GS_SETREG_RGBAQ(red, green, blue, 0x80, 0));
-    DrawMeshes(gs, scene.background);
-    if (current) {
-      DrawMeshes(gs, scene.meshes);
-      DrawMeshes(gs, scene.models);
-    }
-    if (drawViewModel) DrawMeshes(gs, viewModel.models);
+    EnsureRoomQueueSpace(gs, 0);
     const unsigned hudTriangles = hudPlayer ? hud.Draw(*hudPlayer) : 0;
+    EnsureRoomQueueSpace(gs, 0);
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
     gsKit_TexManager_nextFrame(gs);
@@ -145,7 +155,7 @@ private:
     scene.portals.clear();
   }
 
-  RoomGraphics graphics = InitRoomGraphics(512 * 1024, 64 * 1024);
+  RoomGraphics graphics = InitRoomGraphics(256 * 1024, 64 * 1024);
   bool usePortals;
   CTFileName worldName;
   CEntity* backgroundViewer = nullptr;
@@ -227,6 +237,8 @@ void PlayLoadedSession(CGame& game)
   unsigned modelFrames = 0;
   unsigned viewModelFrames = 0;
   unsigned hudFrames = 0;
+  long health = 0;
+  long kills = 0;
   INDEX previousSector = -1;
   CPlacement3D lastView;
   auto* const input = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
@@ -263,11 +275,13 @@ void PlayLoadedSession(CGame& game)
     MakeRotationMatrixFast(rotation, view.pl_OrientationAngle);
     const CameraTransform camera{view.pl_PositionVector, FLOAT3D(1, 0, 0) * rotation,
                                  FLOAT3D(0, 1, 0) * rotation, FLOAT3D(0, 0, -1) * rotation, focal};
+    renderer.BeginFrame(world.wo_colBackground);
     unsigned throughPortal, background, modelTriangles;
     const unsigned triangles = renderer.Project(camera, viewer, throughPortal, background, modelTriangles);
     const unsigned viewTriangles = renderer.ProjectViewModel(*player);
-    const unsigned hudTriangles = renderer.Present(world.wo_colBackground, viewTriangles > 0,
-                                                player->m_penCamera == nullptr ? player : nullptr);
+    const unsigned hudTriangles = renderer.EndFrame(player->m_penCamera == nullptr ? player : nullptr);
+    health = static_cast<long>(player->GetHealth());
+    kills = static_cast<long>(player->m_psLevelStats.ps_iKills);
     if (hudTriangles > 0 && hudFrames++ == 0) {
       TraceRoom("SSPS2 PLAY: in-game HUD rendered %u triangles", hudTriangles);
     }
@@ -293,6 +307,8 @@ void PlayLoadedSession(CGame& game)
   }
   if (frames == 0) throw "no textured frames from the player camera";
   _pInput->DisableInput();
+  TraceRoom("SSPS2 PLAY: final health %ld, level kills %ld, EE heap %ld B",
+            health, kills, static_cast<long>(mallinfo().uordblks));
   TraceRoom("SSPS2 PLAY: rendered %u game-camera frames, %u with portals, %u with background, %u with models, %u with first-person models, %u with HUD, final pose %.2f %.2f %.2f yaw %.1f",
             frames, portalFrames, backgroundFrames, modelFrames, viewModelFrames, hudFrames,
             static_cast<double>(lastView.pl_PositionVector(1)),

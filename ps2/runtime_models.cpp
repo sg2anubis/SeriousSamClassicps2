@@ -76,7 +76,8 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
     if (mipIndex < 0 || mipIndex >= data->md_MipCt) continue;
     AppendModel(*model, placement, mipIndex, scene, trianglesLeft);
   ENDFOR
-  return ProjectRoom(gs, camera, scene.models.front().surfaces);
+  return ProjectRoom(gs, camera, scene.models.front().surfaces, nullptr, 0,
+                     RoomDepth::World, 0.12f, RoomOutput::Immediate);
 }
 
 void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placement, INDEX mipIndex,
@@ -177,5 +178,6 @@ unsigned RuntimeModels::ProjectViewModel(GSGLOBAL* gs, CPlayer& player, RoomScen
   const float tangent = std::tan(Clamp(fov, 1.0f, 160.0f) * 3.14159265f / 360.0f);
   const CameraTransform camera{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, -1},
                                gs->Width * 0.5f / tangent};
-  return ProjectRoom(gs, camera, surfaces, nullptr, 0, RoomDepth::ViewModel, Max(0.02f, clip));
+  return ProjectRoom(gs, camera, surfaces, nullptr, 0, RoomDepth::ViewModel,
+                     Max(0.02f, clip), RoomOutput::Immediate);
 }
