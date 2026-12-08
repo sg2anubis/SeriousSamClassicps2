@@ -82,7 +82,7 @@ add_library(ps2-game-code STATIC EXCLUDE_FROM_ALL
   "${SOURCES}/GameMP/WEDInterface.cpp"
 )
 target_include_directories(ps2-game-code PRIVATE "${PS2_GENERATED_DIR}")
-target_link_libraries(ps2-game-code PRIVATE Engine ps2-entity-code)
+target_link_libraries(ps2-game-code PRIVATE Engine ps2-entity-code ps2-pad-platform)
 
 foreach(target ps2-entity-code ps2-game-code)
   add_dependencies(${target} ps2-entities)

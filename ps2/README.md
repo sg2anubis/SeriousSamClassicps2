@@ -120,6 +120,9 @@ moves and strafes, the right stick turns and looks up or down, and Start exits.
 The D-pad moves forward and backward or turns. L1 and R1 strafe. The viewer
 keeps a fixed eye height and uses the sector's saved BSP to keep a small
 sphere around the camera inside the room.
+The PS2 platform library supplies these controls through the engine's
+`CInput` joystick interface. It also turns button transitions into
+the menu's key messages.
 
 For a headless walk with the same movement and collision code, put `script`
 in `room-mode.txt` and use these runner markers:

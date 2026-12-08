@@ -40,6 +40,12 @@ set_target_properties(serioussam-gs-probe PROPERTIES SUFFIX ".elf")
 target_compile_features(serioussam-gs-probe PRIVATE cxx_std_14)
 target_link_libraries(serioussam-gs-probe PRIVATE -lgskit -ldmakit -ldebug)
 
+add_library(ps2-pad-platform STATIC EXCLUDE_FROM_ALL
+  "${SOURCES}/Engine/Base/Input.cpp" pad_input.cpp pad_events.cpp)
+target_link_libraries(ps2-pad-platform PRIVATE Engine -lpad)
+target_compile_definitions(ps2-pad-platform PRIVATE _MT=1 _REENTRANT=1)
+target_compile_options(ps2-pad-platform PRIVATE -ffunction-sections -fdata-sections)
+
 include(EntityCodegen.cmake)
 if(TARGET ps2-entities)
   add_library(ps2-room-objects OBJECT EXCLUDE_FROM_ALL
@@ -125,7 +131,7 @@ if(TARGET ps2-entities)
   add_executable(serioussam-room EXCLUDE_FROM_ALL room_viewer.cpp room_world.cpp room_model.cpp)
   set_target_properties(serioussam-room PROPERTIES SUFFIX ".elf")
   target_link_libraries(serioussam-room PRIVATE
-    ps2-room-objects Engine ps2-engine-zlib -lgskit -ldmakit -lpad -ldebug)
+    ps2-room-objects Engine ps2-engine-zlib ps2-pad-platform -lgskit -ldmakit -ldebug)
   target_include_directories(serioussam-room PRIVATE "${PS2_GENERATED_DIR}")
   target_compile_definitions(serioussam-room PRIVATE _MT=1 _REENTRANT=1)
   target_link_options(serioussam-room PRIVATE

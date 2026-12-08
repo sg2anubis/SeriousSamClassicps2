@@ -1,10 +1,12 @@
 #include <Engine/StdH.h>
 #include <Engine/Base/FileName.h>
 #include <Engine/Base/FileSystem.h>
+#include <Engine/Base/Input.h>
 #include <Engine/Base/ListIterator.inl>
 #include <Engine/Base/Stream.h>
 #include <Engine/Base/Timer.h>
 #include <Engine/Base/Unzip.h>
+#include <Engine/Base/Dreamcast/DCEvents.h>
 #include <Engine/Brushes/Brush.h>
 #include <Engine/Brushes/BrushArchive.h>
 #include <Engine/Graphics/Color.h>
@@ -13,6 +15,7 @@
 #include <Engine/Templates/StaticArray.cpp>
 
 #include "room_world.h"
+#include "pad_input.h"
 
 #include <sifrpc.h>
 #include <sio.h>
@@ -20,8 +23,6 @@
 #include <gsKit.h>
 #include <gsInline.h>
 #include <gsTexManager.h>
-#include <libpad.h>
-#include <loadfile.h>
 #include <malloc.h>
 #include <unistd.h>
 #include <algorithm>
@@ -142,66 +143,31 @@ public:
   explicit RoomPad(bool enabled)
   {
     if (!enabled) return;
-    if (SifLoadModule("rom0:SIO2MAN", 0, nullptr) < 0
-        || SifLoadModule("rom0:PADMAN", 0, nullptr) < 0 || padInit(0) <= 0) {
-      throw "could not initialize the PS2 pad";
-    }
-    if (padPortOpen(0, 0, buffer) != 1) {
-      padEnd();
-      throw "could not open PS2 pad port 1";
-    }
-    open = true;
-  }
-
-  ~RoomPad()
-  {
-    if (!open) return;
-    padPortClose(0, 0);
-    padEnd();
+    input = std::make_unique<CInput>();
+    if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
+    input->Initialize();
+    input->EnableInput(static_cast<HWND>(nullptr));
   }
 
   RoomInput Read()
   {
-    RoomInput input;
-    const int state = padGetState(0, 0);
-    if (state != PAD_STATE_STABLE && state != PAD_STATE_FINDCTP1) {
-      if (state == PAD_STATE_DISCONN) analogRequested = false;
-      return input;
-    }
-    if (state == PAD_STATE_STABLE && !analogRequested) {
-      if (padInfoMode(0, 0, PAD_MODECURID, 0) == PAD_TYPE_DUALSHOCK) {
-        analogRequested = true;
-      } else {
-        analogRequested = padSetMainMode(0, 0, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK) == 1;
+    input->GetInput(FALSE);
+    MSG msg;
+    while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
+      if (msg.message == WM_KEYDOWN && msg.wParam == VK_ESCAPE) {
+        Trace("SSPS2 PAD: menu received Escape");
       }
     }
-    padButtonStatus buttons{};
-    if (!padRead(0, 0, &buttons)) return input;
-    const unsigned pressed = ~buttons.btns;
-    input.forward = static_cast<float>(!!(pressed & PAD_UP) - !!(pressed & PAD_DOWN));
-    input.turn = static_cast<float>(!!(pressed & PAD_RIGHT) - !!(pressed & PAD_LEFT));
-    input.strafe = static_cast<float>(!!(pressed & PAD_R1) - !!(pressed & PAD_L1));
-    if ((buttons.mode & 0xf0) == 0x70) {
-      input.forward += -Axis(buttons.ljoy_v);
-      input.strafe += Axis(buttons.ljoy_h);
-      input.turn += Axis(buttons.rjoy_h);
-      input.look = -Axis(buttons.rjoy_v);
-    }
-    input.exit = (pressed & PAD_START) != 0;
-    return input;
+    const auto pressed = [&](PS2PadButton button) { return input->GetButtonState(FIRST_JOYBUTTON + button); };
+    const auto axis = [&](PS2PadAxis channel) { return input->GetAxisValue(FIRST_JOYAXIS + channel); };
+    return {static_cast<float>(pressed(PS2Up) - pressed(PS2Down)) - axis(PS2LeftY),
+            static_cast<float>(pressed(PS2R1) - pressed(PS2L1)) + axis(PS2LeftX),
+            static_cast<float>(pressed(PS2Right) - pressed(PS2Left)) + axis(PS2RightX),
+            -axis(PS2RightY), pressed(PS2Start) != 0};
   }
 
 private:
-  static float Axis(unsigned raw)
-  {
-    const int value = static_cast<int>(raw) - 128;
-    if (abs(value) <= 20) return 0;
-    return static_cast<float>(value - (value < 0 ? -20 : 20)) / 108.0f;
-  }
-
-  alignas(64) unsigned char buffer[256]{};
-  bool open = false;
-  bool analogRequested = false;
+  std::unique_ptr<CInput> input;
 };
 
 bool InsideRoom(const CBrushSector& room, float x, float y, float z)
