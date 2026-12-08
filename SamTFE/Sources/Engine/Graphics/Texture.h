@@ -47,6 +47,20 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #define TEX_COLORIZED    (1UL<<24)  // mipmaps has been colorized on this texture
 #define TEX_WASOLD       (1UL<<30)  // loaded from old format (version 3)
 
+class CTStream;
+
+struct CTextureDiskInfo {
+  ULONG flags;
+  MEX width;
+  MEX height;
+  INDEX fineMipLevels;
+  INDEX firstMip;
+  SLONG frameSize;
+  INDEX frameCount;
+};
+
+void ReadTextureDiskInfo_t(CTStream &stream, INDEX version, CTextureDiskInfo &info);
+void ReadTextureV4Pixels_t(CTStream &stream, ULONG *pixels, PIX count, BOOL alpha);
 
 /*
  * Bitmap data for a class of texture objects

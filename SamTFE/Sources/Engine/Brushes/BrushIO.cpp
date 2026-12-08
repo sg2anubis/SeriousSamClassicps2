@@ -229,7 +229,10 @@ void CBrushMip::Read_new_t( CTStream *pistrm) // throw char *
 // read/write to stream
 void CBrushPolygonTexture::SetTextureWithReplacement_t(CTFileName &filename)
 {
-#ifdef PLATFORM_DREAMCAST
+#ifdef PS2_ROOM_VIEWER
+  extern void PS2RememberRoomTexture(const CBrushPolygonTexture&, const CTFileName&);
+  PS2RememberRoomTexture(*this, filename);
+#elif defined(PLATFORM_DREAMCAST)
   CTextureObject texture;
   SetTextureWithPossibleReplacing_t(texture, filename);
   bpt_toTexture.SetTexture(texture);
@@ -243,10 +246,12 @@ void CBrushPolygonTexture::Read_t( CTStream &strm) // throw char *
   CTFileName fnmTexture;
   strm>>fnmTexture;
   SetTextureWithReplacement_t(fnmTexture);
+#ifndef PS2_ROOM_VIEWER
   // gather CRC of that texture
   if (bpt_toTexture.GetData()!=NULL) {
     bpt_toTexture.GetData()->AddToCRCTable();
   }
+#endif
   CMappingDefinition mapping;
   strm.Read_t(&mapping, sizeof(mapping));
   SetMapping(mapping);
@@ -697,7 +702,9 @@ void CBrushSector::Read_t( CTStream *pistrm) // throw char *
   UnlockAll();
 
   // calculate the volume of the sector
+#ifndef PS2_ROOM_VIEWER
   CalculateVolume();
+#endif
 
   bsc_ulTempFlags&=~BSCTF_PRELOADEDBSP;
   // if there is current version of bsp saved

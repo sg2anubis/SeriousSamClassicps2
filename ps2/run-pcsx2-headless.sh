@@ -31,12 +31,15 @@ EnableEEConsole = true
 
 [SPU2/Output]
 Backend = Null
+
+[EmuCore/GS]
+OsdMessagesPos = 0
 INI
 if [[ ${PCSX2_HOSTFS:-0} == 1 ]]; then
     printf '\n[EmuCore]\nHostFs = true\n' >> "$profile/inis/PCSX2.ini"
 fi
 
-xvfb-run -a -s '-screen 0 1024x768x24' \
+xvfb-run -a -s '-screen 0 640x480x24' \
     env XDG_CONFIG_HOME="$run/config" LIBGL_ALWAYS_SOFTWARE=1 \
     bash -s -- "$pcsx2" "$elf" "$run" "$4" "${5:-$4}" <<'RUN'
 set -euo pipefail

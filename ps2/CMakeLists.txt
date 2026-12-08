@@ -45,6 +45,7 @@ if(TARGET ps2-entities)
   add_library(ps2-room-objects OBJECT EXCLUDE_FROM_ALL
     "${SOURCES}/Engine/Engine.cpp"
     "${SOURCES}/Engine/Base/Anim.cpp"
+    "${SOURCES}/Engine/Base/Changeable.cpp"
     "${SOURCES}/Engine/Base/Console.cpp"
     "${SOURCES}/Engine/Base/CTString.cpp"
     "${SOURCES}/Engine/Base/Directory.cpp"
@@ -54,27 +55,50 @@ if(TARGET ps2-entities)
     "${SOURCES}/Engine/Base/NullSynchronization.cpp"
     "${SOURCES}/Engine/Base/Profiling.cpp"
     "${SOURCES}/Engine/Base/ProgressHook.cpp"
+    "${SOURCES}/Engine/Base/Relations.cpp"
     "${SOURCES}/Engine/Base/Serial.cpp"
     "${SOURCES}/Engine/Base/Stream.cpp"
     "${SOURCES}/Engine/Base/Timer.cpp"
     "${SOURCES}/Engine/Base/Translation.cpp"
+    "${SOURCES}/Engine/Base/Updateable.cpp"
     "${SOURCES}/Engine/Base/Unzip.cpp"
     "${SOURCES}/Engine/Base/Unix/UnixFileSystem.cpp"
     "${SOURCES}/Engine/Base/iconvlite.cpp"
+    "${SOURCES}/Engine/Brushes/Brush.cpp"
     "${SOURCES}/Engine/Brushes/BrushArchive.cpp"
     "${SOURCES}/Engine/Brushes/BrushIO.cpp"
+    "${SOURCES}/Engine/Brushes/BrushMip.cpp"
+    "${SOURCES}/Engine/Brushes/BrushPolygon.cpp"
+    "${SOURCES}/Engine/Brushes/BrushSector.cpp"
+    "${SOURCES}/Engine/Brushes/BrushShadows.cpp"
+    "${SOURCES}/Engine/Graphics/Color.cpp"
     "${SOURCES}/Engine/Graphics/DrawPort_RenderScene.cpp"
+    "${SOURCES}/Engine/Graphics/Graphics.cpp"
+    "${SOURCES}/Engine/Graphics/ShadowMap.cpp"
     "${SOURCES}/Engine/Graphics/Texture.cpp"
+    "${SOURCES}/Engine/Math/Float.cpp"
+    "${SOURCES}/Engine/Math/Functions.cpp"
+    "${SOURCES}/Engine/Math/Geometry.cpp"
+    "${SOURCES}/Engine/Math/Placement.cpp"
+    "${SOURCES}/Engine/Math/Projection.cpp"
+    "${SOURCES}/Engine/Math/Projection_Isometric.cpp"
+    "${SOURCES}/Engine/Math/Projection_Parallel.cpp"
+    "${SOURCES}/Engine/Math/Projection_Perspective.cpp"
+    "${SOURCES}/Engine/Math/Projection_Simple.cpp"
+    "${SOURCES}/Engine/Math/TextureMapping.cpp"
+    "${SOURCES}/Engine/Templates/BSP.cpp"
     "${SOURCES}/Engine/Templates/NameTable_CTFileName.cpp"
     "${SOURCES}/Engine/Templates/NameTable_CTranslationPair.cpp"
     "${SOURCES}/Engine/Templates/Stock_CAnimData.cpp"
     "${SOURCES}/Engine/World/WorldIO.cpp"
+    "${SOURCES}/Engine/World/WorldEditingProfile.cpp"
   )
   add_dependencies(ps2-room-objects ps2-entities)
   target_include_directories(ps2-room-objects PRIVATE
     "${PS2_GENERATED_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}")
   target_link_libraries(ps2-room-objects PRIVATE Engine)
   target_compile_definitions(ps2-room-objects PRIVATE _MT=1 _REENTRANT=1 SE1_ZLIB=1)
+  target_compile_definitions(ps2-room-objects PRIVATE PS2_ROOM_VIEWER=1)
   target_compile_options(ps2-room-objects PRIVATE -ffunction-sections -fdata-sections)
 
   list(TRANSFORM ZLIB_SRCS PREPEND "${SOURCES}/")
@@ -92,5 +116,16 @@ if(TARGET ps2-entities)
   target_link_options(serioussam-world-probe PRIVATE
     "LINKER:--gc-sections,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld,-Map,${CMAKE_CURRENT_BINARY_DIR}/serioussam-world-probe.map")
   set_property(TARGET serioussam-world-probe APPEND PROPERTY
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
+
+  add_executable(serioussam-room EXCLUDE_FROM_ALL room_viewer.cpp)
+  set_target_properties(serioussam-room PROPERTIES SUFFIX ".elf")
+  target_link_libraries(serioussam-room PRIVATE
+    ps2-room-objects Engine ps2-engine-zlib -lgskit -ldmakit -ldebug)
+  target_include_directories(serioussam-room PRIVATE "${PS2_GENERATED_DIR}")
+  target_compile_definitions(serioussam-room PRIVATE _MT=1 _REENTRANT=1)
+  target_link_options(serioussam-room PRIVATE
+    "LINKER:--gc-sections,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld,-Map,${CMAKE_CURRENT_BINARY_DIR}/serioussam-room.map")
+  set_property(TARGET serioussam-room APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
 endif()

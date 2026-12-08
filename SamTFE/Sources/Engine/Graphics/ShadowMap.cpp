@@ -343,6 +343,7 @@ void CShadowMap::MarkDrawn(void)
 // uncache the shadow map (returns total ammount of memory that has been freed)
 SLONG CShadowMap::Uncache( void)
 {
+#ifndef PS2_ROOM_VIEWER
   _bShadowsUpdated = TRUE;
   // discard uploaded portion
 #ifdef PLATFORM_DREAMCAST
@@ -359,6 +360,7 @@ SLONG CShadowMap::Uncache( void)
     sm_draw = DrawState{};
 #endif
   }
+#endif
   SLONG slFreed = 0;
   // if dynamic allocated, release memory
   if( DynamicPixels() != NULL) {

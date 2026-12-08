@@ -157,6 +157,8 @@ INDEX CSerial::GetUsedCount(void)
 // gather the CRC of the file
 void CSerial::AddToCRCTable(void)
 {
+#ifndef PS2_ROOM_VIEWER
   // add the file to CRC table
   CRCT_AddFile_t(ser_FileName);
+#endif
 }

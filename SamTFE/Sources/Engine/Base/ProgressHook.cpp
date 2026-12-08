@@ -99,6 +99,7 @@ void CallProgressHook_t(FLOAT fCompleted)
 #endif
 
  
+#ifndef PS2_ROOM_VIEWER
     if (!bTimeInitialized) {
       tvLastUpdate = _pTimer->GetHighPrecisionTimer();
       bTimeInitialized = TRUE;
@@ -113,7 +114,8 @@ void CallProgressHook_t(FLOAT fCompleted)
 			  _cmiComm.Client_Update();
 		  }
       tvLastUpdate = _pTimer->GetHighPrecisionTimer();
-    }    
+    }
+#endif
 
   }
 }

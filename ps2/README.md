@@ -82,5 +82,34 @@ builds the native entity compiler, generates the TFE entity C++ and headers
 under the build directory, and cross-compiles the first world, stream, brush
 and texture objects. Other hosts can supply an existing native Ecc through
 `-DPS2_ECC_EXECUTABLE=/path/to/ecc`. The world probe links the stream
-subsystem from those objects. Engine startup and world-surface submission
-to the GS backend are still required for the textured-room milestone.
+subsystem from those objects.
+
+## Technology Test room
+
+Build `serioussam-room` with the same EE toolchain and native Ecc. In a
+separate fixture directory, place the resulting ELF, your original TFE
+`1_00c.gro`, and your `Levels/TechTest.wld` at their original relative paths.
+
+```sh
+cmake --build ps2/build --target serioussam-room --parallel
+cp ps2/build/serioussam-room.elf "$FIXTURE/"
+PCSX2_HOSTFS=1 bash ps2/run-pcsx2-headless.sh "$BIOS" \
+    "$FIXTURE/serioussam-room.elf" ps2/build/runs \
+    'SSPS2 ROOM: rendered 180 frames' 'SSPS2 ROOM: presenting'
+```
+
+The engine's GRO stream, filename dictionary, brush archive, and texture
+decoder load the authored room. The viewer uses the saved triangles and the
+engine's texture mapping for sector 3, clips against the view frustum, and
+submits depth-tested, repeating ST/Q textures through gsKit. It renders the
+opaque base layer for 180 frames. The view uses the first texture frame and
+caps uploaded textures at 128 pixels per side. Entities, portal traversal,
+secondary texture layers, and lighting are outside this viewer.
+
+An optional `room-view.txt` beside the ELF accepts six space-separated values
+in the order `sector x y z yaw pitch`. The angles are in degrees. The default
+view is `3 -185 6 25 83 -5`.
+
+Headless PCSX2 v2.8.2 on the Ubuntu VM rendered 166 triangles from this sector
+with four textures decoded from `1_00c.gro`. The frame capture confirms the
+authored wall and floor patterns. Physical PS2 verification is pending.

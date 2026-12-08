@@ -743,6 +743,13 @@ CBrushShadowMap::~CBrushShadowMap(void)
   }
 }
 
+#ifdef PS2_ROOM_VIEWER
+void CBrushShadowMap::MixLayers(INDEX firstMip, INDEX lastMip, BOOL dynamic)
+{
+  CShadowMap::MixLayers(firstMip, lastMip, dynamic);
+}
+#endif
+
 // queue the shadow map for calculation
 void CBrushShadowMap::QueueForCalculation(void)
 {
@@ -841,6 +848,7 @@ void CBrushShadowMap::FindLightRectangle(CLightSource &ls, class CLightRectangle
 // check if all layers are up to date
 void CBrushShadowMap::CheckLayersUpToDate(void)
 {
+#ifndef PS2_ROOM_VIEWER
   // do nothing if the shadow map is not cached at all or hasn't got any animating lights
   if( ((DynamicPixels()==NULL || (sm_ulFlags&SMF_DYNAMICBLACK))
    && !(sm_ulFlags&SMF_ANIMATINGLIGHTS))
@@ -862,6 +870,7 @@ void CBrushShadowMap::CheckLayersUpToDate(void)
       if( !(ls.ls_ulFlags&LSF_DYNAMIC)) return;
     }
   }
+#endif
 }
 
 
@@ -884,6 +893,7 @@ BOOL CBrushShadowMap::HasDynamicLayers(void)
 
 
 // returns TRUE if shadowmap is all flat along with colFlat variable set to that color
+#ifndef PS2_ROOM_VIEWER
 BOOL CBrushShadowMap::IsShadowFlat( COLOR &colFlat)
 {
   if (GetBakedColor(colFlat)) return TRUE;
@@ -1008,6 +1018,13 @@ BOOL CBrushShadowMap::IsShadowFlat( COLOR &colFlat)
   colFlat = RGBToColor(slR,slG,slB);
   return TRUE;
 }
+#else
+BOOL CBrushShadowMap::IsShadowFlat(COLOR &color)
+{
+  color = C_WHITE;
+  return TRUE;
+}
+#endif
 
 
 

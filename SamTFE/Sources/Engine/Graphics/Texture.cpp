@@ -927,6 +927,31 @@ static BOOL DCStreamOpaqueAnimation_t(CTStream *input, CTextureData &texture)
 }
 #endif
 
+void ReadTextureDiskInfo_t(CTStream &stream, INDEX version, CTextureDiskInfo &info)
+{
+  stream >> info.flags >> info.width >> info.height >> info.fineMipLevels;
+  if (version != 4) {
+    INDEX storedMipCount;
+    stream >> storedMipCount;
+  }
+  stream >> info.firstMip;
+  if (version != 4) stream >> info.frameSize;
+  stream >> info.frameCount;
+}
+
+void ReadTextureV4Pixels_t(CTStream &stream, ULONG *pixels, PIX count, BOOL alpha)
+{
+  if (alpha) {
+    stream.Read_t(pixels, count * 4);
+    #if PLATFORM_BIGENDIAN
+    for (PIX i = 0; i < count; ++i) BYTESWAP(pixels[i]);
+    #endif
+  } else {
+    stream.Read_t(pixels, count * 3);
+    AddAlphaChannel(reinterpret_cast<UBYTE*>(pixels), pixels, count);
+  }
+}
+
 // reads 32/24-bit texture from file and eventually converts it to 8-bit pixel format
 void CTextureData::Read_t( CTStream *inFile)
 {
@@ -970,18 +995,16 @@ void CTextureData::Read_t( CTStream *inFile)
     if( idChunk == CChunkID("TDAT"))
     {
       // read data describing texture
-      ULONG ulFlags=0;
-      INDEX ctMipLevels;
-      *inFile >> ulFlags;
-      *inFile >> td_mexWidth;
-      *inFile >> td_mexHeight;
-      *inFile >> td_ctFineMipLevels;
-      if( iVersion!=4) *inFile >> ctMipLevels;
-      *inFile >> td_iFirstMipLevel;
-      if( iVersion!=4) *inFile >> td_slFrameSize;
-      *inFile >> td_ctFrames;
+      CTextureDiskInfo info{};
+      ReadTextureDiskInfo_t(*inFile, iVersion, info);
+      td_mexWidth = info.width;
+      td_mexHeight = info.height;
+      td_ctFineMipLevels = info.fineMipLevels;
+      td_iFirstMipLevel = info.firstMip;
+      td_slFrameSize = info.frameSize;
+      td_ctFrames = info.frameCount;
       // combine flags
-      td_ulFlags |= ulFlags;
+      td_ulFlags |= info.flags;
       bAlphaChannel = td_ulFlags&TEX_ALPHACHANNEL;
       // determine frame size
       if( iVersion==4) td_slFrameSize = GetMipmapOffset( 15, GetPixWidth(), GetPixHeight())
@@ -1078,19 +1101,7 @@ void CTextureData::Read_t( CTStream *inFile)
         for( INDEX iFr=0; iFr<td_ctFrames; iFr++)
         { // loop thru frames
           ULONG *pulCurrentFrame = td_pulFrames + (iFr * td_slFrameSize/BYTES_PER_TEXEL);
-          if( bAlphaChannel) {
-            // read texture with alpha channel from file
-            inFile->Read_t( pulCurrentFrame, pixFrameSizeOnDisk *4);
-            #if PLATFORM_BIGENDIAN
-            for (SLONG i = 0; i < pixFrameSizeOnDisk; i++)
-                BYTESWAP(pulCurrentFrame[i]);
-            #endif
-          } else {
-            // read texture without alpha channel from file
-            inFile->Read_t( pulCurrentFrame, pixFrameSizeOnDisk *3);
-            // add opaque alpha channel
-            AddAlphaChannel( (UBYTE*)pulCurrentFrame, pulCurrentFrame, pixFrameSizeOnDisk);
-          }
+          ReadTextureV4Pixels_t(*inFile, pulCurrentFrame, pixFrameSizeOnDisk, bAlphaChannel);
         }
       }
       bFramesLoaded = TRUE;
