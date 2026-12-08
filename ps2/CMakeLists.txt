@@ -118,7 +118,7 @@ if(TARGET ps2-entities)
   set_property(TARGET serioussam-world-probe APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
 
-  add_executable(serioussam-room EXCLUDE_FROM_ALL room_viewer.cpp)
+  add_executable(serioussam-room EXCLUDE_FROM_ALL room_viewer.cpp room_world.cpp)
   set_target_properties(serioussam-room PROPERTIES SUFFIX ".elf")
   target_link_libraries(serioussam-room PRIVATE
     ps2-room-objects Engine ps2-engine-zlib -lgskit -ldmakit -lpad -ldebug)

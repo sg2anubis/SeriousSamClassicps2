@@ -1,0 +1,132 @@
+#include <Engine/StdH.h>
+#include <Engine/Base/Stream.h>
+#include <Engine/Brushes/Brush.h>
+#include <Engine/Entities/Entity.h>
+#include <Engine/Math/Placement.h>
+#include <Engine/Templates/DynamicArray.cpp>
+
+#include "room_world.h"
+
+namespace {
+
+struct SavedPlacement {
+  ULONG id;
+  CPlacement3D placement;
+};
+
+void ReadInfo_t(CTStream& stream, CTString& name)
+{
+  stream.ExpectID_t("WLIF");
+  if (stream.PeekID_t() == CChunkID("DTRS")) stream.GetID_t();
+  ULONG flags;
+  CTString description;
+  stream >> name >> flags >> description;
+}
+
+} // namespace
+
+void RoomWorld::Read_t(const CTFileName& path)
+{
+  CTFileStream stream;
+  stream.Open_t(path);
+  if (stream.PeekID_t() == CChunkID("BUIV")) {
+    stream.GetID_t();
+    INDEX build;
+    stream >> build;
+  }
+  stream.ExpectID_t("WRLD");
+  ReadInfo_t(stream, name);
+  stream.DictionaryReadBegin_t();
+  brushes.Read_t(&stream);
+  stream.DictionaryReadEnd_t();
+  ReadPlacements_t(stream);
+}
+
+void RoomWorld::ReadPlacements_t(CTStream& stream)
+{
+  // The current WSTA format stores all entity placements, then sized ENT4 records.
+  // Only the brush render header is needed to place this viewer's geometry.
+  stream.DictionaryReadBegin_t();
+  stream.ExpectID_t("WSTA");
+  INDEX version;
+  stream >> version;
+  if (version != 9) throw "room viewer requires world state version 9";
+
+  CTString stateName;
+  ReadInfo_t(stream, stateName);
+  ULONG background;
+  stream >> background;
+  if (stream.PeekID_t() == CChunkID("NFID")) {
+    stream.GetID_t();
+    ULONG nextId;
+    stream >> nextId;
+  }
+  stream.ExpectID_t("BGVW");
+  INDEX backgroundViewer;
+  stream >> backgroundViewer;
+  stream.ExpectID_t("BRDP");
+  CTString backdrop;
+  for (int i = 0; i < 3; ++i) stream >> backdrop;
+  for (int i = 0; i < 12; ++i) {
+    FLOAT value;
+    stream >> value;
+  }
+  stream.ExpectID_t("BDRO");
+  stream >> backdrop;
+  stream.ExpectID_t("VWPS");
+  CPlacement3D editorCamera;
+  FLOAT distance;
+  stream >> editorCamera >> distance;
+  if (stream.PeekID_t() == CChunkID("TBPS")) {
+    stream.GetID_t();
+    stream >> editorCamera >> distance;
+  }
+
+  stream.ExpectID_t("ENs2");
+  INDEX count;
+  stream >> count;
+  const SLONG minimumEntityBytes = 2 * sizeof(ULONG) + 6 * sizeof(FLOAT);
+  if (count < 0 || count > (stream.GetStreamSize() - stream.GetPos_t()) / minimumEntityBytes) {
+    throw "invalid world entity placement count";
+  }
+  std::vector<SavedPlacement> saved(count);
+  for (auto& entry : saved) {
+    CTFileName classFile;
+    stream >> entry.id >> classFile >> entry.placement;
+  }
+
+  transforms.resize(brushes.ba_abrBrushes.Count());
+  constexpr SLONG renderHeaderBytes = 5 * sizeof(ULONG) + sizeof(FLOATmatrix3D);
+  for (const auto& entry : saved) {
+    stream.ExpectID_t("ENT4");
+    ULONG id;
+    SLONG bytes;
+    stream >> id >> bytes;
+    const SLONG start = stream.GetPos_t();
+    if (id != entry.id || bytes < renderHeaderBytes || bytes > stream.GetStreamSize() - start) {
+      throw "invalid world entity render record";
+    }
+    ULONG type;
+    stream >> type;
+    if (type == CEntity::RT_BRUSH || type == CEntity::RT_FIELDBRUSH) {
+      if (bytes < renderHeaderBytes + static_cast<SLONG>(sizeof(INDEX))) {
+        throw "truncated world brush placement record";
+      }
+      stream.SetPos_t(start + 5 * sizeof(ULONG));
+      FLOATmatrix3D rotation;
+      INDEX brush;
+      stream >> rotation >> brush;
+      if (brush < 0 || brush >= brushes.ba_abrBrushes.Count()) throw "invalid world brush index";
+      transforms[brush] = {entry.placement.pl_PositionVector, rotation, true};
+    }
+    stream.SetPos_t(start + bytes);
+  }
+  stream.DictionaryReadEnd_t();
+}
+
+const RoomBrushTransform& RoomWorld::Transform_t(const CBrushSector& sector)
+{
+  const INDEX index = brushes.ba_abrBrushes.Index(sector.bsc_pbmBrushMip->bm_pbrBrush);
+  if (!transforms[index].placed) throw "selected room has no saved brush placement";
+  return transforms[index];
+}

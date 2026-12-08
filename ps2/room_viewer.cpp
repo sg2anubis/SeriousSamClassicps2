@@ -11,6 +11,8 @@
 #include <Engine/Templates/DynamicArray.cpp>
 #include <Engine/Templates/StaticArray.cpp>
 
+#include "room_world.h"
+
 #include <sifrpc.h>
 #include <sio.h>
 #include <dmaKit.h>
@@ -43,31 +45,6 @@ void Trace(const char* format, ...)
   vsnprintf(line, sizeof(line), format, args);
   va_end(args);
   sio_puts(line);
-}
-
-void ReadRoomArchive(CBrushArchive& archive)
-{
-  UNZIPAddArchive(_fnmApplicationPath + "1_00c.gro");
-  UNZIPReadDirectoriesReverse_t();
-  CTFileStream stream;
-  stream.Open_t(CTFILENAME("Levels\\TechTest.wld"));
-  if (stream.PeekID_t() == CChunkID("BUIV")) {
-    stream.GetID_t();
-    INDEX version;
-    stream >> version;
-  }
-  stream.ExpectID_t("WRLD");
-  if (stream.PeekID_t() == CChunkID("WLIF")) {
-    stream.GetID_t();
-    if (stream.PeekID_t() == CChunkID("DTRS")) stream.GetID_t();
-    CTString name, description;
-    ULONG flags;
-    stream >> name >> flags >> description;
-    Trace("SSPS2 ROOM: %s", static_cast<const char*>(name));
-  }
-  stream.DictionaryReadBegin_t();
-  archive.Read_t(&stream);
-  stream.DictionaryReadEnd_t();
 }
 
 struct RoomView {
@@ -267,11 +244,29 @@ bool MoveView(CBrushArchive& archive, const std::vector<RoomPortal>& portals,
   return false;
 }
 
-RoomView GetView(RoomMode mode)
+CTString GetLevel()
+{
+  const CTString path = _fnmApplicationPath + "room-world.txt";
+  FILE* file = fopen(path, "r");
+  if (!file) return "TechTest.wld";
+  char filename[128];
+  const int fields = fscanf(file, "%127s", filename);
+  fclose(file);
+  if (fields != 1 || strpbrk(filename, "/\\:") || strlen(filename) < 5
+      || strcmp(filename + strlen(filename) - 4, ".wld") != 0) {
+    throw "room-world.txt requires a world filename in Levels";
+  }
+  return filename;
+}
+
+RoomView GetView(RoomMode mode, const CTString& level)
 {
   RoomView view{3, -185.0f, 6.0f, 25.0f, 83.0f, -5.0f};
+  if (level == "01_Hatshepsut.wld") view = {53, 0, 33.7f, -327.25f, 0, -4};
   if (mode == RoomMode::Tour || mode == RoomMode::Route) {
     view = {3, -176.0f, 3.0f, 17.0f, 0.0f, -4.0f};
+  } else if (level != "TechTest.wld" && level != "01_Hatshepsut.wld") {
+    throw "this world requires room-view.txt";
   }
   const CTString path = _fnmApplicationPath + "room-view.txt";
   if (FILE* file = fopen(path, "r")) {
@@ -389,7 +384,8 @@ int ClipTriangle(CameraVertex* vertices, float verticalHalfTangent,
   return count;
 }
 
-void AddPortals(CBrushSector& source, const std::vector<INDEX>& allowed,
+void AddPortals(CBrushSector& source, const RoomBrushTransform& transform,
+                const std::vector<INDEX>& allowed,
                 std::vector<RoomPortal>& portals)
 {
   FOREACHINSTATICARRAY(source.bsc_abpoPolygons, CBrushPolygon, polygon) {
@@ -399,12 +395,13 @@ void AddPortals(CBrushSector& source, const std::vector<INDEX>& allowed,
     RoomPortal portal{};
     portal.from = source.bsc_iInWorld;
     portal.center = FLOAT3D(0, 0, 0);
-    portal.inward = DOUBLEtoFLOAT(polygon->bpo_pbplPlane->GetPreciseRelative());
+    const FLOAT3D normal = DOUBLEtoFLOAT(polygon->bpo_pbplPlane->GetPreciseRelative());
+    portal.inward = normal * transform.rotation;
     FOREACHINSTATICARRAY(polygon->bpo_abpePolygonEdges, CBrushPolygonEdge, edge) {
       CBrushVertex *a, *b;
       edge->GetVertices(a, b);
-      const auto start = DOUBLEtoFLOAT(a->GetPreciseRelative());
-      const auto end = DOUBLEtoFLOAT(b->GetPreciseRelative());
+      const auto start = DOUBLEtoFLOAT(a->GetPreciseRelative()) * transform.rotation + transform.position;
+      const auto end = DOUBLEtoFLOAT(b->GetPreciseRelative()) * transform.rotation + transform.position;
       portal.edges.push_back({start, end, FLOAT3D(0, 0, 0)});
       portal.center += start;
     }
@@ -451,7 +448,7 @@ int PortalAperture(const RoomPortal& portal, const CameraTransform& camera, Came
   return count;
 }
 
-std::vector<DrawSurface> LoadSurfaces(CBrushSector& room,
+std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
                                       std::vector<std::unique_ptr<RoomTexture>>& materials)
 {
   std::vector<DrawSurface> surfaces;
@@ -485,7 +482,8 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room,
         const FLOAT3D point = DOUBLEtoFLOAT(polygon->bpo_apbvxTriangleVertices[index]->GetPreciseRelative());
         MEX2D uv;
         layer.GetMapping().GetTextureCoordinates(basis, point, uv);
-        surface->mesh.push_back({point, static_cast<float>(uv(1)), static_cast<float>(uv(2))});
+        surface->mesh.push_back({point * transform.rotation + transform.position,
+                                 static_cast<float>(uv(1)), static_cast<float>(uv(2))});
       }
     }
   }
@@ -541,7 +539,8 @@ struct RoomScene {
   std::vector<RoomMesh> meshes;
 };
 
-void LoadRegion(GSGLOBAL* gs, CBrushArchive& archive, INDEX center, bool usePortals, RoomScene& scene)
+void LoadRegion(GSGLOBAL* gs, CBrushArchive& archive, const RoomBrushTransform& transform,
+                INDEX center, bool usePortals, RoomScene& scene)
 {
   scene.portals.clear();
   std::vector<INDEX> sectors{center};
@@ -549,7 +548,7 @@ void LoadRegion(GSGLOBAL* gs, CBrushArchive& archive, INDEX center, bool usePort
     size_t direct = 1;
     for (size_t i = 0; i < direct; ++i) {
       const size_t first = scene.portals.size();
-      AddPortals(*archive.ba_apbsc[sectors[i]], {}, scene.portals);
+      AddPortals(*archive.ba_apbsc[sectors[i]], transform, {}, scene.portals);
       for (size_t p = first; p < scene.portals.size(); ++p) {
         const INDEX sector = scene.portals[p].to;
         if (std::find(sectors.begin(), sectors.end(), sector) == sectors.end()) sectors.push_back(sector);
@@ -557,7 +556,7 @@ void LoadRegion(GSGLOBAL* gs, CBrushArchive& archive, INDEX center, bool usePort
       if (i == 0) direct = sectors.size();
     }
     for (size_t i = direct; i < sectors.size(); ++i) {
-      AddPortals(*archive.ba_apbsc[sectors[i]], sectors, scene.portals);
+      AddPortals(*archive.ba_apbsc[sectors[i]], transform, sectors, scene.portals);
     }
   }
   scene.meshes.erase(std::remove_if(scene.meshes.begin(), scene.meshes.end(), [&](const RoomMesh& mesh) {
@@ -577,7 +576,7 @@ void LoadRegion(GSGLOBAL* gs, CBrushArchive& archive, INDEX center, bool usePort
     const auto mesh = std::find_if(scene.meshes.begin(), scene.meshes.end(),
                                    [&](const RoomMesh& item) { return item.sector == sector; });
     if (mesh == scene.meshes.end()) {
-      scene.meshes.push_back({sector, LoadSurfaces(*archive.ba_apbsc[sector], scene.materials)});
+      scene.meshes.push_back({sector, LoadSurfaces(*archive.ba_apbsc[sector], transform, scene.materials)});
     }
   }
   if (usePortals) {
@@ -626,10 +625,12 @@ unsigned ProjectScene(GSGLOBAL* gs, const RoomView& view, std::vector<RoomMesh>&
   return origin + throughPortal;
 }
 
-void DrawRoom(CBrushArchive& archive, RoomView view, RoomMode mode)
+void DrawRoom(RoomWorld& world, RoomView view, RoomMode mode)
 {
-  if (view.sector < 0 || view.sector >= archive.ba_apbsc.Count()) throw "invalid TechTest sector";
+  CBrushArchive& archive = world.brushes;
+  if (view.sector < 0 || view.sector >= archive.ba_apbsc.Count()) throw "invalid world sector";
   CBrushSector& room = *archive.ba_apbsc[view.sector];
+  const RoomBrushTransform& transform = world.Transform_t(room);
   if (mode != RoomMode::Still && (!(room.bsc_ulTempFlags & BSCTF_PRELOADEDBSP)
       || !InsideRoom(room, view.x, view.y, view.z))) {
     throw "walking camera must start inside a sector with a saved BSP";
@@ -655,10 +656,10 @@ void DrawRoom(CBrushArchive& archive, RoomView view, RoomMode mode)
   gsKit_TexManager_setmode(gs, ETM_INLINE);
   RoomScene scene;
   const bool usePortals = mode == RoomMode::Pad || mode == RoomMode::Tour || mode == RoomMode::Route;
-  LoadRegion(gs, archive, view.sector, usePortals, scene);
+  LoadRegion(gs, archive, transform, view.sector, usePortals, scene);
   unsigned throughPortal = 0;
   unsigned triangles = ProjectScene(gs, view, scene.meshes, scene.portals, throughPortal);
-  if (!triangles) throw "the TechTest camera has no visible textured triangles";
+  if (!triangles) throw "the room camera has no visible textured triangles";
   const RoomView start = view;
   unsigned blocked = 0;
   const unsigned initialPortalTriangles = throughPortal;
@@ -686,7 +687,7 @@ void DrawRoom(CBrushArchive& archive, RoomView view, RoomMode mode)
         Trace("SSPS2 PORTAL: crossed %ld -> %ld at %.2f %.2f %.2f",
               before, view.sector, view.x, view.y, view.z);
         dmaKit_wait_fast();
-        LoadRegion(gs, archive, view.sector, usePortals, scene);
+        LoadRegion(gs, archive, transform, view.sector, usePortals, scene);
       }
       triangles = ProjectScene(gs, view, scene.meshes, scene.portals, throughPortal);
     }
@@ -704,8 +705,9 @@ void DrawRoom(CBrushArchive& archive, RoomView view, RoomMode mode)
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
     gsKit_TexManager_nextFrame(gs);
-    if (frame == 0) Trace("SSPS2 ROOM: presenting TechTest sector %ld, %u triangles, %lu textures",
-                          view.sector, triangles, static_cast<unsigned long>(scene.meshes.front().surfaces.size()));
+    if (frame == 0) Trace("SSPS2 ROOM: presenting %s sector %ld, %u triangles, %lu textures",
+                          static_cast<const char*>(world.name), view.sector, triangles,
+                          static_cast<unsigned long>(scene.meshes.front().surfaces.size()));
     if (mode == RoomMode::Tour && (frame == 0 || frame == 120 || frame == 285)) {
       Trace("SSPS2 PORTAL: frame %d sector %ld, %u triangles (%u through portals)",
             frame, view.sector, triangles, throughPortal);
@@ -768,13 +770,20 @@ int main(int argc, char** argv)
   try {
     CTimer timer(FALSE);
     _pTimer = &timer;
-    CBrushArchive archive;
-    ReadRoomArchive(archive);
-    Trace("SSPS2 ROOM: archive loaded, %ld brushes and %lu texture references",
-          static_cast<long>(archive.ba_abrBrushes.Count()),
-          static_cast<unsigned long>(textureReferences.size()));
+    UNZIPAddArchive(_fnmApplicationPath + "1_00c.gro");
+    UNZIPReadDirectoriesReverse_t();
+    const CTString level = GetLevel();
     const RoomMode mode = GetMode();
-    DrawRoom(archive, GetView(mode), mode);
+    if (level != "TechTest.wld" && mode != RoomMode::Still && mode != RoomMode::Pad) {
+      throw "scripted walks require TechTest.wld";
+    }
+    RoomWorld world;
+    world.Read_t(CTFILENAME("Levels\\") + CTFileName(level));
+    Trace("SSPS2 ROOM: %s", static_cast<const char*>(world.name));
+    Trace("SSPS2 ROOM: archive loaded, %ld brushes and %lu texture references",
+          static_cast<long>(world.brushes.ba_abrBrushes.Count()),
+          static_cast<unsigned long>(textureReferences.size()));
+    DrawRoom(world, GetView(mode, level), mode);
   } catch (const char* error) {
     Trace("SSPS2 ROOM: FAIL, %s", error);
     result = 1;

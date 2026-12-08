@@ -151,3 +151,15 @@ which sector anchors the loaded set and how many texture bytes it holds.
 Headless PCSX2 v2.8.2 on the Ubuntu VM rendered 166 triangles from this sector
 with four textures decoded from `1_00c.gro`. The frame capture confirms the
 authored wall and floor patterns. Physical PS2 verification is pending.
+
+## Hatshepsut preview
+
+To preview the first campaign level, place your original
+`Levels/01_Hatshepsut.wld` beside the ELF in the same fixture layout and put
+`01_Hatshepsut.wld` in `room-world.txt`. The default preview starts in
+sector 53. The usual `room-view.txt` override uses world coordinates.
+
+The viewer reads the saved brush transforms from the version 9 world-state
+records so the mesh, texture mapping, and collision BSP agree on positions.
+Without `room-mode.txt`, it runs the same 180-frame fixed-camera test.
+Hatshepsut's brush preview does not run the campaign or instantiate entities.
