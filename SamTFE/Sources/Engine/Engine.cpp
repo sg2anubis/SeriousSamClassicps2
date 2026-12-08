@@ -46,7 +46,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include <Engine/Base/FileSystem.h>
 
 #if PLATFORM_UNIX
-#ifndef PLATFORM_DREAMCAST
+#if !defined(PLATFORM_DREAMCAST) && !defined(PLATFORM_PS2)
 #include "SDL.h"
 #endif
 #include <limits.h>
@@ -385,6 +385,9 @@ static void AnalyzeApplicationPath(void)
 	StrRev(pstrFin);
 	strncpy(strDirPath, pstrFin, sizeof(strDirPath) - 1);
 	strDirPath[sizeof(strDirPath) - 1] = 0;
+#elif defined(PLATFORM_PS2)
+  _pFileSystem->GetExecutablePath(strExePath, sizeof(strExePath));
+  _pFileSystem->GetUserDirectory(strDirPath, sizeof(strDirPath));
 #else	
 	// rcg10072001 rewritten with abstraction layer.
 	const char *_dirsep = CFileSystem::GetDirSeparator();
@@ -632,7 +635,7 @@ static void InitSystemGammaSettings(void)
 // System specific platform init functions
 static void PlatformSpecificInit(void) 
 {
-  #if PLATFORM_UNIX && !defined(PLATFORM_DREAMCAST)  // DCEvents.h uses fixed message ids
+  #if PLATFORM_UNIX && !defined(PLATFORM_DREAMCAST) && !defined(PLATFORM_PS2)
   extern SDL_EventType WM_SYSKEYDOWN;
   extern SDL_EventType WM_LBUTTONDOWN;
   extern SDL_EventType WM_LBUTTONUP;

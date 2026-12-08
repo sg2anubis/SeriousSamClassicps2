@@ -31,7 +31,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include <Engine/Engine.h>
 #include <Engine/Base/FileSystem.h>
 
-#ifndef PLATFORM_DREAMCAST
+#if defined(PLATFORM_PS2)
+#include "DataPath.h"
+#elif !defined(PLATFORM_DREAMCAST)
 #include "SDL.h"
 #endif
 
@@ -48,8 +50,13 @@ public:
     virtual CDynamicArray<CTString> *FindFiles(const char *dir,
                                                const char *wildcard);
 protected:
+#ifdef PLATFORM_PS2
+    char exePath[MAX_PATH];
+    char userDir[MAX_PATH];
+#else
     char *exePath;
     char *userDir;
+#endif
 };
 
 CFileSystem *CFileSystem::GetInstance(const char *argv0, const char *gamename)
@@ -158,6 +165,29 @@ void CUnixFileSystem::GetUserDirectory(char *buf, ULONG bufSize)
     snprintf(buf, bufSize, "%s", userDir);
 }
 
+#elif defined(PLATFORM_PS2)
+
+CUnixFileSystem::CUnixFileSystem(const char *argv0, const char *gamename)
+{
+    if (!PS2BuildDataPath(argv0, "", userDir, sizeof(userDir))) {
+        snprintf(userDir, sizeof(userDir), "%s", "mass:/");
+    }
+    const char *executable = argv0 && *argv0 ? argv0 : "mass:/SeriousSam";
+    snprintf(exePath, sizeof(exePath), "%s", executable);
+}
+
+CUnixFileSystem::~CUnixFileSystem() = default;
+
+void CUnixFileSystem::GetExecutablePath(char *buf, ULONG bufSize)
+{
+    snprintf(buf, bufSize, "%s", exePath);
+}
+
+void CUnixFileSystem::GetUserDirectory(char *buf, ULONG bufSize)
+{
+    snprintf(buf, bufSize, "%s", userDir);
+}
+
 #else
 
 CUnixFileSystem::CUnixFileSystem(const char *argv0, const char *gamename)
@@ -185,7 +215,7 @@ void CUnixFileSystem::GetUserDirectory(char *buf, ULONG bufSize)
     SDL_snprintf(buf, bufSize, "%s", userDir);
 }
 
-#endif // PLATFORM_DREAMCAST
+#endif
 
 
 CDynamicArray<CTString> *CUnixFileSystem::FindFiles(const char *dir,

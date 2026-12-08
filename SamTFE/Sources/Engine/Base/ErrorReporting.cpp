@@ -34,6 +34,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 // is usable (e.g. in a global constructor) and must never get lost
 extern "C" int dbgio_printf(const char *fmt, ...);
 extern "C" void arch_stk_trace(int n);
+#elif defined(PLATFORM_PS2)
+#include <debug.h>
+#include <sio.h>
 #else
 #include "SDL.h"
 #endif
@@ -58,6 +61,19 @@ void FatalError(const char *strFormat, ...)
   if (_bInFatalError) return;
   _bInFatalError = TRUE;
 
+#ifdef PLATFORM_PS2
+  char message[512];
+  va_list arg;
+  va_start(arg, strFormat);
+  vsnprintf(message, sizeof(message), strFormat, arg);
+  va_end(arg);
+  sio_puts("SSPS2: fatal error");
+  sio_puts(message);
+  init_scr();
+  scr_printf("Fatal error:\n%s\n", message);
+  sleep(3);
+  exit(EXIT_FAILURE);
+#else
 #ifdef PLATFORM_DREAMCAST
   // raw format string first - formatting below allocates memory, which may be
   // exactly what failed
@@ -120,6 +136,7 @@ void FatalError(const char *strFormat, ...)
   _bInFatalError = FALSE;
   // exit program
   exit(EXIT_FAILURE);
+#endif
 }
 
 /*
@@ -141,7 +158,7 @@ void WarningMessage(const char *strFormat, ...)
     // create message box
     #ifdef PLATFORM_WIN32
     MessageBoxA(NULL, (const char *) strBuffer, TRANS("Warning"), MB_OK|MB_ICONEXCLAMATION|MB_SETFOREGROUND|MB_TASKMODAL);
-    #elif defined(PLATFORM_DREAMCAST)
+    #elif defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
     // already printed to the console above
     #else
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, TRANSV("Warning"), strBuffer, (SDL_Window *) _hwndMain);
@@ -164,7 +181,7 @@ void InfoMessage(const char *strFormat, ...)
   // create message box
   #ifdef PLATFORM_WIN32
   MessageBoxA(NULL, (const char *) strBuffer, TRANS("Information"), MB_OK|MB_ICONINFORMATION|MB_SETFOREGROUND|MB_TASKMODAL);
-  #elif defined(PLATFORM_DREAMCAST)
+  #elif defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
   // already printed to the console above
   #else
   SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, TRANSV("Information"), strBuffer, (SDL_Window *) _hwndMain);
@@ -187,7 +204,7 @@ BOOL YesNoMessage(const char *strFormat, ...)
   // create message box
   #ifdef PLATFORM_WIN32
   return MessageBoxA(NULL, strBuffer, TRANS("Question"), MB_YESNO|MB_ICONQUESTION|MB_SETFOREGROUND|MB_TASKMODAL)==IDYES;
-  #elif defined(PLATFORM_DREAMCAST)
+  #elif defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
   // no dialog boxes on the console - answer "no" (the safe default)
   CPrintF("  -> answering No\n");
   return FALSE;
@@ -291,6 +308,8 @@ extern void Breakpoint(void)
   //__asm int 0x03;
 #elif defined(PLATFORM_DREAMCAST)
   printf("Breakpoint hit\n");
+#elif defined(PLATFORM_PS2)
+  sio_puts("SSPS2: breakpoint hit");
 #else
   SDL_TriggerBreakpoint();
 #endif

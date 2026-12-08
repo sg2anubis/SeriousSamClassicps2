@@ -62,21 +62,25 @@ perspective-correct texture coordinates across the receding quad.
 ## World input
 
 Build `serioussam-world-probe` and place a copy of your own TFE
-`Levels/TechTest.wld` under `Levels/` beside the ELF. The probe locates the
-file relative to the launch path, validates its world signature, tests seeking,
-and prints the byte count and engine CRC32 for the complete file. For a
-headless run, set `PCSX2_HOSTFS=1` to enable the emulator's host filesystem for
-the private test profile, then expect the `SSPS2 WORLD: PASS` marker. On
-hardware, use the same layout on USB with a launcher that exposes `mass:/`.
-The probe does not load geometry or display the world.
+`Levels/TechTest.wld` under `Levels/` beside the ELF. To exercise the engine's
+inflater, omit the loose copy and place a deflated ZIP named `TechTest.gro`
+beside the ELF with that same internal path. The engine's `CTFileStream`
+validates the world signature and reads the complete file for its CRC32.
 
-The Ubuntu fixture read matched the host checksum `5f9ff548` across
-`2627091` bytes.
+For a headless run, set `PCSX2_HOSTFS=1` to expose the directory containing
+the ELF to the private emulator profile. Expect `SSPS2 WORLD: PASS`. On
+hardware, use the same layout on USB with a launcher that exposes `mass:/`.
+Geometry and textures are still outside this probe.
+
+Both the loose and deflated copies matched the Ubuntu host checksum
+`5f9ff548` across `2627091` bytes in PCSX2. With both inputs missing, the
+engine's stream exception was caught and displayed. The EE link keeps the
+unwind metadata needed by that path.
 
 On a Unix build host, `cmake --build ps2/build --target ps2-room-objects`
 builds the native entity compiler, generates the TFE entity C++ and headers
 under the build directory, and cross-compiles the first world, stream, brush
 and texture objects. Other hosts can supply an existing native Ecc through
-`-DPS2_ECC_EXECUTABLE=/path/to/ecc`. The object target checks compilation;
-linking engine startup and consuming world surfaces in the GS backend are
-still required for the textured-room milestone.
+`-DPS2_ECC_EXECUTABLE=/path/to/ecc`. The world probe links the stream
+subsystem from those objects. Engine startup and world-surface submission
+to the GS backend are still required for the textured-room milestone.

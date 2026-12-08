@@ -1889,10 +1889,12 @@ INDEX ExpandFilePath(ULONG ulType, const CTFileName &fnmFile, CTFileName &fnmExp
     }
   }
 
+#ifndef PLATFORM_PS2
   if( _pShell->GetINDEX("sys_iSysPath") == 1 && fnmFileAbsolute.FileExt()==".so" ) {
     _fnmApplicationPathTMP = _fnmModLibPath;
     fnmFileAbsolute = fnmFileAbsolute.FileName() + fnmFileAbsolute.FileExt();
   }
+#endif
 
 //#######################################################################################################################
 #endif
