@@ -1,0 +1,110 @@
+#include <GameMP/StdAfx.h>
+#define DECL_DLL
+#include <Entities/Player.h>
+#undef DECL_DLL
+
+#include <Engine/Graphics/Gfx_wrapper.h>
+#include <Engine/Graphics/Raster.h>
+
+#include "runtime_hud.h"
+
+#include <gsInline.h>
+#include <gsTexManager.h>
+
+extern void DrawHUD(const CPlayer* player, CDrawPort* drawPort, BOOL snooping);
+
+namespace {
+
+struct HudDrawContext {
+  GSGLOBAL* graphics;
+  std::vector<std::unique_ptr<RoomTexture>>& materials;
+  unsigned triangles = 0;
+};
+
+HudDrawContext* activeHud = nullptr;
+
+void DrawHudTriangles(INDEX count, const INDEX_T* indices, const GFXVertex* vertices,
+                      const GFXTexCoord* coordinates, const GFXColor* colors)
+{
+  CTextureData* textureData = gfxPS2QuadTexture;
+  GSTEXTURE* texture = nullptr;
+  GSGLOBAL* const gs = activeHud->graphics;
+  if (textureData) {
+    auto* material = FindOrDecodeTexture(textureData->GetName(), activeHud->materials, true);
+    if (!material) return;
+    texture = &material->texture;
+    gsKit_TexManager_bind(gs, texture);
+  }
+
+  for (INDEX i = 0; i + 2 < count; i += 3) {
+    if (texture) {
+      GSPRIMSTQPOINT triangles[3];
+      for (unsigned j = 0; j < 3; ++j) {
+        const INDEX index = indices[i + j];
+        const auto& vertex = vertices[index];
+        const auto& uv = coordinates[index].st;
+        const auto& color = colors[index].ub;
+        triangles[j].xyz2 = vertex_to_XYZ2(gs, vertex.x, vertex.y, 65535);
+        triangles[j].stq = vertex_to_STQ(uv.s, uv.t);
+        triangles[j].rgbaq = color_to_RGBAQ((color.r + 1) / 2, (color.g + 1) / 2,
+                                          (color.b + 1) / 2, (color.a + 1) / 2, 1.0f);
+      }
+      gsKit_prim_list_triangle_goraud_texture_stq_3d(gs, texture, 3, triangles);
+    } else {
+      GSPRIMPOINT triangles[3];
+      for (unsigned j = 0; j < 3; ++j) {
+        const INDEX index = indices[i + j];
+        const auto& vertex = vertices[index];
+        const auto& color = colors[index].ub;
+        triangles[j].xyz2 = vertex_to_XYZ2(gs, vertex.x, vertex.y, 65535);
+        triangles[j].rgbaq = color_to_RGBAQ(color.r, color.g, color.b, (color.a + 1) / 2, 1.0f);
+      }
+      gsKit_prim_list_triangle_gouraud_3d(gs, 3, triangles);
+    }
+    ++activeHud->triangles;
+  }
+}
+
+class HudDrawScope {
+public:
+  explicit HudDrawScope(HudDrawContext& context)
+  {
+    activeHud = &context;
+    gfxPS2DrawTriangles = DrawHudTriangles;
+    gfxPS2QuadTexture = nullptr;
+    gsKit_set_test(context.graphics, GS_ZTEST_OFF);
+    gsKit_set_clamp(context.graphics, GS_CMODE_CLAMP);
+    gsKit_set_primalpha(context.graphics, GS_SETREG_ALPHA(0, 1, 0, 1, 0), GS_SETTING_OFF);
+    context.graphics->PrimAlphaEnable = GS_SETTING_ON;
+  }
+
+  ~HudDrawScope()
+  {
+    auto* gs = activeHud->graphics;
+    gs->PrimAlphaEnable = GS_SETTING_OFF;
+    gsKit_set_clamp(gs, GS_CMODE_REPEAT);
+    gsKit_set_test(gs, GS_ZTEST_ON);
+    gfxPS2DrawTriangles = nullptr;
+    gfxPS2QuadTexture = nullptr;
+    activeHud = nullptr;
+  }
+};
+
+} // namespace
+
+RuntimeHud::~RuntimeHud()
+{
+  for (const auto& material : materials) {
+    gsKit_TexManager_free(graphics, &material->texture);
+  }
+}
+
+unsigned RuntimeHud::Draw(CPlayer& player)
+{
+  if (!player.m_penWeapons) return 0;
+  CRaster raster(graphics->Width, graphics->Height, 0);
+  HudDrawContext context{graphics, materials};
+  HudDrawScope scope(context);
+  DrawHUD(&player, &raster.ra_MainDrawPort, FALSE);
+  return context.triangles;
+}

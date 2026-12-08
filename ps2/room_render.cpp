@@ -31,7 +31,7 @@ constexpr int ForegroundDepth = 128;
 constexpr int ViewModelDepth = 64512;
 constexpr unsigned MaxTextureSide = 128;
 
-void DecodeTexture(RoomTexture& material)
+void DecodeTexture(RoomTexture& material, bool preserveAlpha)
 {
   CTFileStream source;
   source.Open_t(material.filename);
@@ -63,7 +63,7 @@ void DecodeTexture(RoomTexture& material)
   material.mexHeight = info.height;
   texture.Width = Min(width, MaxTextureSide);
   texture.Height = Min(height, MaxTextureSide);
-  texture.PSM = GS_PSM_CT32;
+  texture.PSM = preserveAlpha ? GS_PSM_CT32 : GS_PSM_CT16;
   texture.Filter = GS_FILTER_LINEAR;
   const auto bytes = gsKit_texture_size(texture.Width, texture.Height, texture.PSM);
   material.pixels.reset(static_cast<u32*>(memalign(128, bytes)));
@@ -71,26 +71,30 @@ void DecodeTexture(RoomTexture& material)
   texture.Mem = material.pixels.get();
   const unsigned stepX = width / texture.Width;
   const unsigned stepY = height / texture.Height;
-  constexpr unsigned scratchBytes = 64 * 1024;
-  const unsigned samplesPerRow = width * stepY;
-  const unsigned rowsPerRead = Min(static_cast<unsigned>(texture.Height),
-      Max(1u, scratchBytes / (samplesPerRow * static_cast<unsigned>(sizeof(ULONG)))));
-  std::vector<ULONG> rgba(version == 4 ? rowsPerRead * samplesPerRow : 0);
-  std::vector<UWORD> packed(version == 3 ? rowsPerRead * samplesPerRow : 0);
-  for (unsigned y = 0; y < texture.Height; y += rowsPerRead) {
-    const unsigned rows = Min(rowsPerRead, static_cast<unsigned>(texture.Height) - y);
-    const unsigned count = rows * samplesPerRow;
+  const unsigned sourcePixelBytes = version == 3 ? 2 : (alpha ? 4 : 3);
+  ULONG rgba[1024];
+  UWORD packed[1024];
+  for (unsigned y = 0; y < texture.Height; ++y) {
     if (version == 4) {
-      ReadTextureV4Pixels_t(source, rgba.data(), count, alpha);
+      ReadTextureV4Pixels_t(source, rgba, width, alpha);
     } else {
-      source.Read_t(packed.data(), count * sizeof(UWORD));
+      source.Read_t(packed, width * sizeof(UWORD));
     }
-    for (unsigned row = 0; row < rows; ++row) {
-      for (unsigned x = 0; x < texture.Width; ++x) {
-        const unsigned index = row * samplesPerRow + x * stepX;
-        const ULONG pixel = version == 4 ? rgba[index] : DecodeTextureV3Pixel(packed[index], alpha);
-        material.pixels.get()[(y + row) * texture.Width + x] = (pixel & 0x00ffffffu) | 0x80000000u;
+    for (unsigned x = 0; x < texture.Width; ++x) {
+      const unsigned index = x * stepX;
+      const ULONG pixel = version == 4 ? rgba[index] : DecodeTextureV3Pixel(packed[index], alpha);
+      const unsigned destination = y * texture.Width + x;
+      if (preserveAlpha) {
+        const ULONG opacity = alpha ? ((pixel >> 24) + 1u) / 2u : 0x80u;
+        material.pixels.get()[destination] = (pixel & 0x00ffffffu) | (opacity << 24);
+      } else {
+        auto* const texels = reinterpret_cast<u16*>(material.pixels.get());
+        texels[destination] = ((pixel >> 3) & 0x001f) | ((pixel >> 6) & 0x03e0)
+                            | ((pixel >> 9) & 0x7c00) | 0x8000;
       }
+    }
+    if (stepY > 1 && y + 1 < texture.Height) {
+      source.Seek_t((stepY - 1) * width * sourcePixelBytes, CTStream::SD_CUR);
     }
   }
   TraceRoom("SSPS2 ROOM: texture %s %ux%u", static_cast<const char*>(material.filename),
@@ -265,14 +269,15 @@ CameraTransform MakeRoomCamera(GSGLOBAL* gs, const FLOAT3D& eye, float heading, 
 }
 
 RoomTexture* FindOrDecodeTexture(const CTFileName& name,
-                                 std::vector<std::unique_ptr<RoomTexture>>& materials)
+                                 std::vector<std::unique_ptr<RoomTexture>>& materials,
+                                 bool preserveAlpha)
 {
   const auto existing = std::find_if(materials.begin(), materials.end(),
                                      [&](const std::unique_ptr<RoomTexture>& m) { return m->filename == name; });
   if (existing != materials.end()) return existing->get();
   auto material = std::make_unique<RoomTexture>();
   material->filename = name;
-  DecodeTexture(*material);
+  DecodeTexture(*material, preserveAlpha);
   materials.push_back(std::move(material));
   return materials.back().get();
 }

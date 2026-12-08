@@ -714,6 +714,12 @@ void CDrawPort::DrawBorder( PIX pixI, PIX pixJ, PIX pixWidth, PIX pixHeight, COL
 // fill part of a drawport with a given color
 void CDrawPort::Fill( PIX pixI, PIX pixJ, PIX pixWidth, PIX pixHeight, COLOR col) const
 {
+#ifdef PS2_RUNTIME_UI
+  if (gfxPS2DrawTriangles) {
+    Fill(pixI, pixJ, pixWidth, pixHeight, col, col, col, col);
+    return;
+  }
+#endif
   // if color is tranlucent
   if( ((col&CT_AMASK)>>CT_ASHIFT) != CT_OPAQUE)
   { // draw thru polygon
@@ -795,7 +801,12 @@ void CDrawPort::Fill( PIX pixI, PIX pixJ, PIX pixWidth, PIX pixHeight,
   const FLOAT fJ0 = pixJ;  const FLOAT fJ1 = pixJ +pixHeight;
 
   // render rectangle
+#ifdef PS2_RUNTIME_UI
+  if (gfxPS2DrawTriangles) gfxPS2QuadTexture = NULL;
+  if (eAPI == GAT_OGL || gfxPS2DrawTriangles) {
+#else
   if( eAPI==GAT_OGL) {
+#endif
     // thru OpenGL
     gfxResetArrays();
     GFXVertex   *pvtx = _avtxCommon.Push(4);
@@ -1548,6 +1559,9 @@ void CDrawPort::InitTexture( class CTextureObject *pTO, const BOOL bClamp/*=FALS
     ptd->SetAsCurrent(pTO->GetFrame());
   } else {
     // no texture
+#ifdef PS2_RUNTIME_UI
+    if (gfxPS2DrawTriangles) gfxPS2QuadTexture = NULL;
+#endif
     gfxDisableTexture();
   }
   // setup rendering mode

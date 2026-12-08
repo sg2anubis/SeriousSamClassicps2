@@ -285,6 +285,13 @@ inline void gfxResetArrays(void)
 extern void gfxFlushElements(void);
 extern void gfxFlushQuads(void);
 
+#ifdef PS2_RUNTIME_UI
+// The PS2 runtime installs this sink only while drawing the engine's 2D UI.
+extern void (*gfxPS2DrawTriangles)(INDEX count, const INDEX_T*, const GFXVertex*,
+                                   const GFXTexCoord*, const GFXColor*);
+extern CTextureData* gfxPS2QuadTexture;
+#endif
+
 
 // check GFX errors only in debug builds
 #ifndef NDEBUG

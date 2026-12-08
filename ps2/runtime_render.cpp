@@ -8,6 +8,7 @@
 
 #include "runtime_render.h"
 #include "runtime_models.h"
+#include "runtime_hud.h"
 #include "room_render.h"
 #include "pad_input.h"
 
@@ -109,7 +110,7 @@ public:
     return models.ProjectViewModel(graphics.get(), player, viewModel, activeWeapon);
   }
 
-  void Present(COLOR color, bool drawViewModel = false)
+  unsigned Present(COLOR color, bool drawViewModel = false, CPlayer* hudPlayer = nullptr)
   {
     UBYTE red, green, blue;
     ColorToRGB(color, red, green, blue);
@@ -121,9 +122,11 @@ public:
       DrawMeshes(gs, scene.models);
     }
     if (drawViewModel) DrawMeshes(gs, viewModel.models);
+    const unsigned hudTriangles = hudPlayer ? hud.Draw(*hudPlayer) : 0;
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
     gsKit_TexManager_nextFrame(gs);
+    return hudTriangles;
   }
 
 private:
@@ -151,6 +154,7 @@ private:
   RoomScene viewModel;
   INDEX activeWeapon = -1;
   RuntimeModels models;
+  RuntimeHud hud{graphics.get()};
 };
 
 CBrushSector* FindCameraSector(CEntity& viewer, const FLOAT3D& position)
@@ -211,6 +215,7 @@ void RenderLoadedWorld(CWorld& world)
 
 void PlayLoadedSession(CGame& game)
 {
+  SE_LoadDefaultFonts();
   _pInput->EnableInput(static_cast<HWND>(nullptr));
   if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
   RuntimeSectorRenderer renderer(true);
@@ -221,6 +226,7 @@ void PlayLoadedSession(CGame& game)
   unsigned backgroundFrames = 0;
   unsigned modelFrames = 0;
   unsigned viewModelFrames = 0;
+  unsigned hudFrames = 0;
   INDEX previousSector = -1;
   CPlacement3D lastView;
   auto* const input = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
@@ -260,7 +266,11 @@ void PlayLoadedSession(CGame& game)
     unsigned throughPortal, background, modelTriangles;
     const unsigned triangles = renderer.Project(camera, viewer, throughPortal, background, modelTriangles);
     const unsigned viewTriangles = renderer.ProjectViewModel(*player);
-    renderer.Present(world.wo_colBackground, viewTriangles > 0);
+    const unsigned hudTriangles = renderer.Present(world.wo_colBackground, viewTriangles > 0,
+                                                player->m_penCamera == nullptr ? player : nullptr);
+    if (hudTriangles > 0 && hudFrames++ == 0) {
+      TraceRoom("SSPS2 PLAY: in-game HUD rendered %u triangles", hudTriangles);
+    }
     if (throughPortal > 0) ++portalFrames;
     if (background > 0) ++backgroundFrames;
     if (modelTriangles > 0 && modelFrames++ == 0) {
@@ -283,8 +293,8 @@ void PlayLoadedSession(CGame& game)
   }
   if (frames == 0) throw "no textured frames from the player camera";
   _pInput->DisableInput();
-  TraceRoom("SSPS2 PLAY: rendered %u game-camera frames, %u with portals, %u with background, %u with models, %u with first-person models, final pose %.2f %.2f %.2f yaw %.1f",
-            frames, portalFrames, backgroundFrames, modelFrames, viewModelFrames,
+  TraceRoom("SSPS2 PLAY: rendered %u game-camera frames, %u with portals, %u with background, %u with models, %u with first-person models, %u with HUD, final pose %.2f %.2f %.2f yaw %.1f",
+            frames, portalFrames, backgroundFrames, modelFrames, viewModelFrames, hudFrames,
             static_cast<double>(lastView.pl_PositionVector(1)),
             static_cast<double>(lastView.pl_PositionVector(2)),
             static_cast<double>(lastView.pl_PositionVector(3)),

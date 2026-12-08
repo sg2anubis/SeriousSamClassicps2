@@ -572,9 +572,21 @@ __extern void AddQuadElements( const INDEX ctQuads)
 }
 
 
+#ifdef PS2_RUNTIME_UI
+void (*gfxPS2DrawTriangles)(INDEX, const INDEX_T*, const GFXVertex*,
+                            const GFXTexCoord*, const GFXColor*) = NULL;
+CTextureData* gfxPS2QuadTexture = NULL;
+#endif
+
 // helper function for flushers
 static void FlushArrays( INDEX_T *piElements, INDEX ctElements)
 {
+#ifdef PS2_RUNTIME_UI
+  if (gfxPS2DrawTriangles && piElements) {
+    gfxPS2DrawTriangles(ctElements, piElements, &_avtxCommon[0], &_atexCommon[0], &_acolCommon[0]);
+    return;
+  }
+#endif
   // check
   const INDEX ctVertices = _avtxCommon.Count();
   ASSERT( _atexCommon.Count()==ctVertices);

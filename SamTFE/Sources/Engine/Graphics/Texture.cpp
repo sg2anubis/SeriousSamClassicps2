@@ -1515,6 +1515,12 @@ void CTextureData::Force( ULONG ulTexFlags)
 // set texture to be as current for accelerator and eventually upload it to accelerator's memory
 void CTextureData::SetAsCurrent( INDEX iFrameNo/*=0*/, BOOL bForceUpload/*=FALSE*/)
 {
+#ifdef PS2_RUNTIME_UI
+  if (gfxPS2DrawTriangles) {
+    gfxPS2QuadTexture = this;
+    return;
+  }
+#endif
 #ifdef PLATFORM_DREAMCAST
   DCPhaseScope dcModelTexture(DC_PHASE_MODEL_TEXTURE);
 #endif

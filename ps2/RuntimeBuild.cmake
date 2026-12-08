@@ -18,7 +18,7 @@ target_include_directories(ps2-runtime-engine PRIVATE
   "${PS2_GENERATED_DIR}" "${SOURCES}/Engine/Base" "${SOURCES}/Engine/Ska"
   "${SOURCES}/Engine/zlib" "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(ps2-runtime-engine PRIVATE Engine ps2-audio-platform)
-target_compile_definitions(ps2-runtime-engine PRIVATE _MT=1 _REENTRANT=1 SE1_ZLIB=1)
+target_compile_definitions(ps2-runtime-engine PRIVATE _MT=1 _REENTRANT=1 SE1_ZLIB=1 PS2_RUNTIME_UI=1)
 target_compile_options(ps2-runtime-engine PRIVATE -ffunction-sections -fdata-sections)
 
 set(PS2_VORBIS_PREFIX "$ENV{PS2SDK}/ports" CACHE PATH "Prefix of the PS2 Ogg and Vorbis libraries")
@@ -52,10 +52,10 @@ add_custom_command(OUTPUT "${static_symbols}"
   VERBATIM)
 
 add_executable(serioussam-runtime-probe EXCLUDE_FROM_ALL
-  runtime_probe.cpp runtime_render.cpp runtime_models.cpp room_render.cpp "${static_symbols}")
+  runtime_probe.cpp runtime_render.cpp runtime_models.cpp runtime_hud.cpp room_render.cpp "${static_symbols}")
 set_target_properties(serioussam-runtime-probe PROPERTIES SUFFIX ".elf")
 target_include_directories(serioussam-runtime-probe PRIVATE "${PS2_GENERATED_DIR}")
-target_compile_definitions(serioussam-runtime-probe PRIVATE _MT=1 _REENTRANT=1)
+target_compile_definitions(serioussam-runtime-probe PRIVATE _MT=1 _REENTRANT=1 PS2_RUNTIME_UI=1)
 target_link_libraries(serioussam-runtime-probe PRIVATE
   "-Wl,--start-group" ps2-runtime-engine ps2-game-code ps2-entity-code ps2-pad-platform
   ps2-runtime-shaders Engine ps2-engine-zlib ps2-audio-platform "-Wl,--end-group"

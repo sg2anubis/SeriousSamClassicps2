@@ -73,7 +73,8 @@ RoomGraphics InitRoomGraphics(int oneshotBytes = GS_RENDER_QUEUE_OS_POOLSIZE,
                               int persistentBytes = GS_RENDER_QUEUE_PER_POOLSIZE);
 CameraTransform MakeRoomCamera(GSGLOBAL* gs, const FLOAT3D& eye, float heading, float pitch);
 RoomTexture* FindOrDecodeTexture(const CTFileName& name,
-                                 std::vector<std::unique_ptr<RoomTexture>>& materials);
+                                 std::vector<std::unique_ptr<RoomTexture>>& materials,
+                                 bool preserveAlpha = false);
 std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
                                      std::vector<std::unique_ptr<RoomTexture>>& materials,
                                      RoomTextureName textureName);
