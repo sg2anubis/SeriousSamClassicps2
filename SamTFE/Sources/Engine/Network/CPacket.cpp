@@ -349,8 +349,10 @@ CTimerValue CPacketBufferStats::GetPacketSendTime(SLONG slSize)
 // Empty the packet buffer
 void CPacketBuffer::Clear() 
 {
-
-	pb_lhPacketStorage.Clear();
+	// Queued packets remain owned by the buffer until they are removed.
+	FORDELETELIST(CPacket, pa_lnListNode, pb_lhPacketStorage, packet) {
+		delete &*packet;
+	}
 	
 	pb_ulNumOfPackets = 0;
 	pb_ulNumOfReliablePackets = 0;
