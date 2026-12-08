@@ -54,6 +54,10 @@ with this program; if not, write to the Free Software Foundation, Inc.,
     #endif
   #endif
 
+#elif defined(PLATFORM_PS2)
+  #ifndef PLATFORM_UNIX
+    #define PLATFORM_UNIX 1
+  #endif
 #elif (defined __linux__) 
   #if (defined __ANDROID__) || (defined __android__) 
     #error "Android current isn't supported"

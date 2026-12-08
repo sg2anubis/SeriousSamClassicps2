@@ -35,7 +35,10 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #endif
 
 
-#if defined(PLATFORM_UNIX) && !defined(PLATFORM_DREAMCAST)  /* rcg10042001 */
+#if defined(PLATFORM_PS2)
+#include <assert.h>
+#include <signal.h>
+#elif defined(PLATFORM_UNIX) && !defined(PLATFORM_DREAMCAST)  /* rcg10042001 */
 #include "SDL_assert.h"
 #ifdef PLATFORM_FREEBSD
 #undef _assert
@@ -55,6 +58,18 @@ with this program; if not, write to the Free Software Foundation, Inc.,
   #define SAFEBREAKPOINT ((void)0)
   #define IFDEBUG(__ignore) ((void)0)
   #define DEBUGSTRING(__ignore) ("")
+#elif defined(PLATFORM_PS2)
+
+  #ifndef ASSERT
+    #define ASSERT(expr) assert(expr)
+  #endif
+  #define ASSERTMSG(expr, msg) assert((expr) && #msg)
+  #define ASSERTALWAYS(msg) assert(false && #msg)
+  #define BREAKPOINT assert(false && "Engine breakpoint")
+  #define SAFEBREAKPOINT raise(SIGTRAP)
+  #define IFDEBUG(expr) expr
+  #define DEBUGSTRING(str) (str)
+
 #else
 
 /* From VisualC assert.h: Define _CRTIMP */
