@@ -39,19 +39,25 @@ public:
   {
     gsKit_finish();
     ClearSector();
-    for (const auto& material : viewModel.materials) {
-      gsKit_TexManager_free(graphics.get(), &material->texture);
-    }
+    ClearViewModel();
   }
 
   GSGLOBAL* Graphics() const { return graphics.get(); }
   std::size_t TextureCount() const { return scene.materials.size(); }
 
+  void ResetWorld()
+  {
+    ClearSector();
+    ClearViewModel();
+    current = nullptr;
+    backgroundViewer = nullptr;
+    worldName = "";
+  }
+
   void SetWorld(CWorld& world)
   {
     if (world.wo_fnmFileName == worldName && backgroundViewer == world.GetBackgroundViewer()) return;
-    ClearSector();
-    current = nullptr;
+    ResetWorld();
     worldName = world.wo_fnmFileName;
     backgroundViewer = world.GetBackgroundViewer();
     if (!usePortals || !backgroundViewer) return;
@@ -147,6 +153,17 @@ public:
   }
 
 private:
+  void ClearViewModel()
+  {
+    if (!viewModel.materials.empty()) dmaKit_wait_fast();
+    for (const auto& material : viewModel.materials) {
+      gsKit_TexManager_free(graphics.get(), &material->texture);
+    }
+    viewModel.models.clear();
+    viewModel.materials.clear();
+    activeWeapon = -1;
+  }
+
   void ClearSector()
   {
     if (!scene.materials.empty()) {
@@ -248,19 +265,31 @@ void PlayLoadedSession(CGame& game)
   unsigned brushFrames = 0;
   unsigned viewModelFrames = 0;
   unsigned hudFrames = 0;
+  unsigned reloads = 0;
   long health = 0;
   long kills = 0;
   INDEX previousSector = -1;
   CPlacement3D lastView;
-  auto* const input = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
-  if (!input) throw "the game has no local player input source";
+  if (!game.gm_lpLocalPlayers[0].lp_pplsPlayerSource) throw "the game has no local player input source";
   TraceRoom("SSPS2 PLAY: input ready");
 
   while (game.gm_bGameOn) {
     _pTimer->HandleTimerHandlers();
+    const bool loadCheckpoint = _pShell->GetINDEX("gam_bQuickLoad") != 0;
+    if (loadCheckpoint) {
+      renderer.ResetWorld();
+      previousSector = -1;
+      TraceRoom("SSPS2 PLAY: loading checkpoint");
+    }
     game.GameMainLoop();
+    if (loadCheckpoint) {
+      if (!game.gm_bGameOn) throw "could not load the checkpoint";
+      ++reloads;
+      TraceRoom("SSPS2 PLAY: checkpoint loaded");
+    }
     if (_pInput->GetButtonState(FIRST_JOYBUTTON + PS2Start)) break;
-    auto* const player = static_cast<CPlayer*>(_pNetwork->GetLocalPlayerEntity(input));
+    auto* const input = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
+    auto* const player = input ? static_cast<CPlayer*>(_pNetwork->GetLocalPlayerEntity(input)) : nullptr;
     if (!player || (frames == 0 && game.GetLivePlayersCount() != 1)) {
       renderer.Present(C_BLACK);
       continue;
@@ -323,8 +352,8 @@ void PlayLoadedSession(CGame& game)
   }
   if (frames == 0) throw "no textured frames from the player camera";
   _pInput->DisableInput();
-  TraceRoom("SSPS2 PLAY: final health %ld, level kills %ld, EE heap %ld B",
-            health, kills, static_cast<long>(mallinfo().uordblks));
+  TraceRoom("SSPS2 PLAY: final health %ld, level kills %ld, %u checkpoint reloads, EE heap %ld B",
+            health, kills, reloads, static_cast<long>(mallinfo().uordblks));
   TraceRoom("SSPS2 PLAY: rendered %u game-camera frames, %u with portals, %u with background, %u with models, %u with detail brushes, %u with first-person models, %u with HUD, final pose %.2f %.2f %.2f yaw %.1f",
             frames, portalFrames, backgroundFrames, modelFrames, brushFrames, viewModelFrames, hudFrames,
             static_cast<double>(lastView.pl_PositionVector(1)),

@@ -275,7 +275,8 @@ draws opaque surfaces of animated models and nearby detail brush entities
 in the camera's active sector.
 The original first-person weapon and its animated attachments render in
 a separate depth range. The left stick moves, the right stick looks, R1
-fires, Square skips skippable intro shots, and Start exits.
+fires, Square skips skippable intro shots, Select reloads the most
+recent checkpoint, and Start exits.
 
 The PS2 backend submits the regular in-game HUD through the engine's 2D
 triangles and preserves alpha for its graphics and fonts. The original
@@ -283,7 +284,9 @@ crosshair follows the active player's settings and game targeting. Opaque world 
 model textures use 16-bit GS storage. Texture files decode a scanline at
 a time to keep their temporary memory bounded. Gameplay submits clipped
 triangles in fixed-size GS batches and bounds each DMA queue before
-submission. The play log reports health, level kills and EE heap at exit.
+submission. Portal openings outside the view are rejected before
+projecting their sectors. The play log reports health, level kills,
+checkpoint reloads and EE heap at exit.
 
 ## Vorbis music
 

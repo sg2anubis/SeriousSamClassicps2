@@ -214,6 +214,35 @@ int PortalAperture(const RoomPortal& portal, const CameraTransform& camera, Came
   return count;
 }
 
+bool PortalMightBeVisible(const RoomPortal& portal, const CameraTransform& camera,
+                          float horizontal, float vertical,
+                          const CameraPlane* parent, int parentCount)
+{
+  // Near a seam the eye can be inside the opening before the active sector changes.
+  if (fabsf((portal.center - camera.eye) % portal.inward) < 0.12f) return true;
+  FLOAT3D corners[MaxPortalEdges];
+  unsigned outside = (1u << 5) - 1u;
+  for (std::size_t i = 0; i < portal.edges.size(); ++i) {
+    const auto corner = camera.ToCamera(portal.edges[i].start - camera.eye);
+    corners[i] = corner;
+    unsigned mask = 0;
+    const CameraVertex vertex{corner(1), corner(2), corner(3), 0, 0};
+    for (int plane = 0; plane < 5; ++plane) {
+      if (ClipDistance(vertex, plane, 0, horizontal, vertical) < 0) mask |= 1u << plane;
+    }
+    outside &= mask;
+  }
+  if (outside != 0) return false;
+
+  for (int plane = 0; plane < parentCount; ++plane) {
+    const auto& clip = parent[plane];
+    if (std::all_of(corners, corners + portal.edges.size(), [&](const FLOAT3D& corner) {
+      return (corner % clip.normal) - clip.offset < -0.0001f;
+    })) return false;
+  }
+  return true;
+}
+
 bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* material)
 {
   for (const auto& mesh : meshes) {
@@ -499,13 +528,16 @@ unsigned ProjectRoomRegion(GSGLOBAL* gs, const CameraTransform& camera, INDEX ce
                                                        RoomDepth::World, 0.12f, output);
   };
   const unsigned origin = project(center, nullptr, 0);
+  const float horizontal = gs->Width * 0.5f / camera.focal;
+  const float vertical = gs->Height * 0.5f / camera.focal;
   for (const auto& door : scene.portals) {
-    if (door.from != center) continue;
+    if (door.from != center || !PortalMightBeVisible(door, camera, horizontal, vertical, nullptr, 0)) continue;
     CameraPlane aperture[MaxAperturePlanes];
     const int count = PortalAperture(door, camera, aperture);
     throughPortal += project(door.to, aperture, count);
     for (const auto& next : scene.portals) {
-      if (next.from != door.to || next.to == center) continue;
+      if (next.from != door.to || next.to == center
+          || !PortalMightBeVisible(next, camera, horizontal, vertical, aperture, count)) continue;
       const int nextCount = PortalAperture(next, camera, aperture + count);
       throughPortal += project(next.to, aperture, count + nextCount);
     }
