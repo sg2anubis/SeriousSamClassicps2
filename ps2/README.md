@@ -194,3 +194,22 @@ position, rotation, and stretch. It draws the opaque surfaces of the first
 model frame. For the two gold ornaments in Hatshepsut, put `938 936` in that
 file and `53 0 38 -351.5 0 -4` in `room-view.txt`. Use `pad` to draw the
 adjacent sectors through the doorway as well.
+
+## Audio probe
+
+Build `serioussam-audio-probe` and put the ELF, your original `1_00c.gro`,
+and `$PS2SDK/iop/irx/audsrv.irx` together in a fixture directory. It opens
+the original menu-select sample through the engine's GRO and PCM WAV readers
+and sends 16-bit audio to the PS2's SPU2 through audsrv.
+
+```sh
+PCSX2_HOSTFS=1 bash ps2/run-pcsx2-headless.sh "$BIOS" \
+    "$FIXTURE/serioussam-audio-probe.elf" ps2/build/runs 'SSPS2 AUDIO: PASS'
+```
+
+The probe streamed 3,402 bytes at 22,050 Hz. A separate run captured the
+emulator's non-silent output at 48 kHz through SDL's disk driver. The
+audio library is available to future runtime code. The game mixer
+does not use it yet.
+
+[PS2SDK audsrv sample](https://github.com/ps2dev/ps2sdk/blob/master/ee/rpc/audsrv/samples/playwav/playwav.c)

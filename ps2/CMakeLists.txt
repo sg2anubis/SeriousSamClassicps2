@@ -128,6 +128,21 @@ if(TARGET ps2-entities)
   set_property(TARGET serioussam-world-probe APPEND PROPERTY
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
 
+  add_library(ps2-audio-platform STATIC EXCLUDE_FROM_ALL audio_output.cpp)
+  target_link_libraries(ps2-audio-platform PRIVATE Engine -laudsrv)
+
+  add_executable(serioussam-audio-probe EXCLUDE_FROM_ALL
+    audio_probe.cpp "${SOURCES}/Engine/Sound/Wave.cpp")
+  set_target_properties(serioussam-audio-probe PROPERTIES SUFFIX ".elf")
+  target_link_libraries(serioussam-audio-probe PRIVATE
+    ps2-room-objects Engine ps2-engine-zlib ps2-audio-platform -ldebug)
+  target_include_directories(serioussam-audio-probe PRIVATE "${PS2_GENERATED_DIR}")
+  target_compile_definitions(serioussam-audio-probe PRIVATE _MT=1 _REENTRANT=1)
+  target_link_options(serioussam-audio-probe PRIVATE
+    "LINKER:--gc-sections,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld,-Map,${CMAKE_CURRENT_BINARY_DIR}/serioussam-audio-probe.map")
+  set_property(TARGET serioussam-audio-probe APPEND PROPERTY
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
+
   add_executable(serioussam-room EXCLUDE_FROM_ALL room_viewer.cpp room_world.cpp room_model.cpp)
   set_target_properties(serioussam-room PROPERTIES SUFFIX ".elf")
   target_link_libraries(serioussam-room PRIVATE
