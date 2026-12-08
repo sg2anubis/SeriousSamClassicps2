@@ -34,3 +34,8 @@ set_target_properties(serioussam-boot PROPERTIES SUFFIX ".elf")
 target_link_libraries(serioussam-boot PRIVATE Engine -ldebug)
 target_link_options(serioussam-boot PRIVATE
   "LINKER:-Map,${CMAKE_CURRENT_BINARY_DIR}/serioussam-boot.map")
+
+add_executable(serioussam-gs-probe EXCLUDE_FROM_ALL gs_probe.cpp)
+set_target_properties(serioussam-gs-probe PROPERTIES SUFFIX ".elf")
+target_compile_features(serioussam-gs-probe PRIVATE cxx_std_14)
+target_link_libraries(serioussam-gs-probe PRIVATE -lgskit -ldmakit -ldebug)

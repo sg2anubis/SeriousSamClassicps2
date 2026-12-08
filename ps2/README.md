@@ -23,3 +23,38 @@ Use `ps2/build/compile_commands.json` for EE IntelliSense.
 The RelWithDebInfo ELF displayed both engine checks and the exit marker on
 PCSX2 v2.8.2. The emulator then returned to the PS2 browser. The same smoke
 test on physical hardware is pending.
+
+## GS diagnostic
+
+Build the optional renderer probe with:
+
+```sh
+cmake --build ps2/build --target serioussam-gs-probe --parallel
+```
+
+`serioussam-gs-probe.elf` holds two generated checker textures in GS memory.
+The left and right panels draw the same geometry in opposite submission
+orders. The red triangle should obscure the blue triangle in both. The
+trapezoid at the bottom should show a continuous checker across its diagonal,
+with squares shrinking toward the top. The probe submits 180 frames and
+shows a completion marker before it exits. Check the image as well as the
+marker when evaluating the depth and texture path.
+
+## Ubuntu headless runs
+
+PCSX2 v2.8.2 can use a private Xvfb display. The runner uses a fresh PCSX2
+profile per invocation and records `emu.log`, `host.log`, and an XWD frame
+capture. It needs the installed emulator, a PS2 BIOS dump, `xvfb-run`,
+`xauth`, and `xwd`. For the AppImage on the build VM, set `PCSX2_BIN`
+to its path if `pcsx2` is outside `PATH`.
+
+```sh
+bash ps2/run-pcsx2-headless.sh "$BIOS" ps2/build/serioussam-boot.elf \
+    ps2/build/runs 'SSPS2: PASS, exiting'
+bash ps2/run-pcsx2-headless.sh "$BIOS" ps2/build/serioussam-gs-probe.elf \
+    ps2/build/runs 'SSPS2 GS: submitted 180 frames' 'SSPS2 GS: textures uploaded'
+```
+
+On Ubuntu, the GS probe completed 180 frames in PCSX2 v2.8.2 under Xvfb.
+The capture shows matching depth results for both draw orders and continuous
+perspective-correct texture coordinates across the receding quad.
