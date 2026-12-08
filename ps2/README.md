@@ -288,6 +288,32 @@ submission. Portal openings outside the view are rejected before
 projecting their sectors. The play log reports health, level kills,
 checkpoint reloads and EE heap at exit.
 
+## Direct gameplay
+
+Build the gameplay ELF with the same PS2 toolchain as the probes.
+
+```sh
+cmake --build ps2/build --target serioussam-ps2 --parallel
+```
+
+Place `serioussam-ps2.elf` in the runtime fixture. It starts TechTest
+with the controller and audio enabled when there is no
+`runtime-session.txt`. Set `runtime-world.txt` to `01_Hatshepsut.wld` to
+start Hatshepsut from the same executable.
+
+The headless runner can drive the controller and check for the HUD,
+movement and a clean exit. It needs `xdotool` inside its private Xvfb
+display.
+
+```sh
+PCSX2_PLAY_SMOKE=techtest bash ps2/run-pcsx2-headless.sh "$BIOS" \
+    "$FIXTURE/serioussam-ps2.elf" ps2/build/runs \
+    'SSPS2 RUNTIME: PASS' 'SSPS2 PLAY: first-person model rendered'
+```
+
+For a Hatshepsut fixture, use `PCSX2_PLAY_SMOKE=hatshepsut` to skip
+the intro, play and reload the startup checkpoint before exiting.
+
 ## Vorbis music
 
 The runtime links the EE Vorbis libraries from `$PS2SDK/ports` when

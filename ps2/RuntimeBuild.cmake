@@ -51,16 +51,23 @@ add_custom_command(OUTPUT "${static_symbols}"
   DEPENDS ${entity_outputs} ${runtime_shaders} "${static_generator}"
   VERBATIM)
 
-add_executable(serioussam-runtime-probe EXCLUDE_FROM_ALL
-  runtime_probe.cpp runtime_render.cpp runtime_models.cpp runtime_hud.cpp runtime_brushes.cpp room_render.cpp "${static_symbols}")
-set_target_properties(serioussam-runtime-probe PROPERTIES SUFFIX ".elf")
-target_include_directories(serioussam-runtime-probe PRIVATE "${PS2_GENERATED_DIR}")
-target_compile_definitions(serioussam-runtime-probe PRIVATE _MT=1 _REENTRANT=1 PS2_RUNTIME_UI=1)
-target_link_libraries(serioussam-runtime-probe PRIVATE
-  "-Wl,--start-group" ps2-runtime-engine ps2-game-code ps2-entity-code ps2-pad-platform
-  ps2-runtime-shaders Engine ps2-engine-zlib ps2-audio-platform "-Wl,--end-group"
-  -lps2ip -lgskit -ldmakit -ldebug)
-target_link_options(serioussam-runtime-probe PRIVATE
-  "LINKER:--gc-sections,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld,-Map,${CMAKE_CURRENT_BINARY_DIR}/serioussam-runtime-probe.map")
-set_property(TARGET serioussam-runtime-probe APPEND PROPERTY
-  LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
+add_custom_target(ps2-static-symbols DEPENDS "${static_symbols}")
+
+foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
+  add_executable(${target} EXCLUDE_FROM_ALL
+    runtime_probe.cpp runtime_render.cpp runtime_models.cpp runtime_hud.cpp
+    runtime_brushes.cpp room_render.cpp "${static_symbols}")
+  add_dependencies(${target} ps2-static-symbols)
+  set_target_properties(${target} PROPERTIES SUFFIX ".elf")
+  target_include_directories(${target} PRIVATE "${PS2_GENERATED_DIR}")
+  target_compile_definitions(${target} PRIVATE _MT=1 _REENTRANT=1 PS2_RUNTIME_UI=1)
+  target_link_libraries(${target} PRIVATE
+    "-Wl,--start-group" ps2-runtime-engine ps2-game-code ps2-entity-code ps2-pad-platform
+    ps2-runtime-shaders Engine ps2-engine-zlib ps2-audio-platform "-Wl,--end-group"
+    -lps2ip -lgskit -ldmakit -ldebug)
+  target_link_options(${target} PRIVATE
+    "LINKER:--gc-sections,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld,-Map,${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
+  set_property(TARGET ${target} APPEND PROPERTY
+    LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
+endforeach()
+target_compile_definitions(serioussam-ps2 PRIVATE PS2_PLAY_DEFAULT=1)

@@ -31,11 +31,17 @@ using CreateGame = CGame* (*)();
 
 enum class SessionMode { None, SinglePlayer, ControllerCheck, Play };
 
+#ifdef PS2_PLAY_DEFAULT
+constexpr bool PlayByDefault = true;
+#else
+constexpr bool PlayByDefault = false;
+#endif
+
 SessionMode ReadSessionMode()
 {
   const CTString path = _fnmApplicationPath + "runtime-session.txt";
   FILE* file = fopen(path, "r");
-  if (!file) return SessionMode::None;
+  if (!file) return PlayByDefault ? SessionMode::Play : SessionMode::None;
   char mode[24];
   const int fields = fscanf(file, "%23s", mode);
   fclose(file);
@@ -260,10 +266,12 @@ int main(int argc, char** argv)
     } else {
       LoadWorld(world);
     }
-    VerifyMixer();
+    if (!PlayByDefault) {
+      VerifyMixer();
 #ifdef PS2_VORBIS
-    VerifyMusic();
+      VerifyMusic();
 #endif
+    }
     SE_EndEngine();
     CTStream::DisableStreamHandling();
     sio_puts("SSPS2 RUNTIME: PASS, engine startup and shutdown");
