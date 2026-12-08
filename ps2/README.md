@@ -269,9 +269,9 @@ use, Triangle for NETRICSA, R1 to fire, R2 to reload, and L1/L2 to cycle
 weapons. Existing player control files take precedence.
 
 For TechTest or Hatshepsut, set `runtime-session.txt` to `play` to draw
-textured brush geometry from the moving game camera. The left stick
-moves, the right stick looks, Square skips skippable intro shots, and
-Start exits.
+textured brush geometry, the visible sectors through portals, and the
+authored brush background from the moving game camera. The left stick moves,
+the right stick looks, Square skips skippable intro shots, and Start exits.
 
 ## Vorbis music
 
