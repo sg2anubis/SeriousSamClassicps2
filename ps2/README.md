@@ -305,6 +305,11 @@ with the controller and audio enabled when there is no
 `runtime-session.txt`. Set `runtime-world.txt` to `01_Hatshepsut.wld` to
 start Hatshepsut from the same executable.
 
+To resume after restarting the ELF, put `resume` in `runtime-session.txt`.
+The game opens the newest single-player checkpoint for the active
+profile and uses the world stored in the save. Remove the file to begin
+a new run with the selected world.
+
 The headless runner can drive the controller and check for the HUD,
 movement and a clean exit. It needs `xdotool` inside its private Xvfb
 display.

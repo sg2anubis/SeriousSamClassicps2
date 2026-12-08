@@ -3086,11 +3086,16 @@ INDEX FixQuicksaveDir(const CTFileName &fnmDir, INDEX ctMax)
 
 CTFileName CGame::GetQuickSaveName(BOOL bSave)
 {
+  return GetQuickSaveName(bSave, FALSE);
+}
+
+CTFileName CGame::GetQuickSaveName(BOOL bSave, BOOL bSinglePlayer)
+{
   // find out base directory
   CTFileName fnmDir;
-  if (GetSP()->sp_ctMaxPlayers==1) {
+  if (bSinglePlayer || GetSP()->sp_ctMaxPlayers==1) {
     INDEX iPlayer = gm_iSinglePlayer;
-    if (GetSP()->sp_bQuickTest) {
+    if (!bSinglePlayer && GetSP()->sp_bQuickTest) {
       iPlayer = gm_iWEDSinglePlayer;
     }
     fnmDir.PrintF("SaveGame\\Player%d\\Quick\\", iPlayer);

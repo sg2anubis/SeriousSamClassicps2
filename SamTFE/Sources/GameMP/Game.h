@@ -237,6 +237,7 @@ public:
   void UnpackHighScoreTable(SLONG slSize);
   void SaveThumbnail(const CTFileName &fnm);
   CTFileName GetQuickSaveName(BOOL bSave);
+  CTFileName GetQuickSaveName(BOOL bSave, BOOL bSinglePlayer);
   void GameHandleTimer(void);
   virtual void LoadPlayersAndControls(void);
   virtual void SavePlayersAndControls(void);

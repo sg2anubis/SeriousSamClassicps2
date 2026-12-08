@@ -14,6 +14,7 @@
 
 #include <debug.h>
 #include <malloc.h>
+#include <sbv_patches.h>
 #include <sifrpc.h>
 #include <sio.h>
 #include <unistd.h>
@@ -30,7 +31,7 @@ namespace {
 
 using CreateGame = CGame* (*)();
 
-enum class SessionMode { None, SinglePlayer, ControllerCheck, Play };
+enum class SessionMode { None, SinglePlayer, ControllerCheck, Play, Resume };
 
 #ifdef PS2_PLAY_DEFAULT
 constexpr bool PlayByDefault = true;
@@ -49,7 +50,8 @@ SessionMode ReadSessionMode()
   if (fields == 1 && strcmp(mode, "single-player") == 0) return SessionMode::SinglePlayer;
   if (fields == 1 && strcmp(mode, "controller-check") == 0) return SessionMode::ControllerCheck;
   if (fields == 1 && strcmp(mode, "play") == 0) return SessionMode::Play;
-  throw "runtime-session.txt requires single-player, controller-check or play";
+  if (fields == 1 && strcmp(mode, "resume") == 0) return SessionMode::Resume;
+  throw "runtime-session.txt requires single-player, controller-check, play or resume";
 }
 
 CTFileName ReadWorldName()
@@ -187,6 +189,28 @@ void VerifyController(CGame& game)
   _pInput->DisableInput();
 }
 
+void VerifyNewSession(CGame& game)
+{
+  const TIME start = _pNetwork->GetGameTime();
+  TIME elapsed = 0;
+  for (int frame = 0; frame < 300 && elapsed < 3.0f; ++frame) {
+    _pTimer->HandleTimerHandlers();
+    game.GameMainLoop();
+    elapsed = _pNetwork->GetGameTime() - start;
+    usleep(15000);
+  }
+  const long players = game.GetPlayersCount();
+  const long live = game.GetLivePlayersCount();
+  char message[160];
+  snprintf(message, sizeof(message),
+           "SSPS2 SESSION: %ld players, %ld live, %.2f simulation seconds, EE heap %ld B",
+           players, live, static_cast<double>(elapsed), static_cast<long>(mallinfo().uordblks));
+  sio_puts(message);
+  if (elapsed < 3.0f || players != 1 || live != 1) {
+    throw "the local game did not advance three seconds with a live player";
+  }
+}
+
 void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mode)
 {
   std::unique_ptr<CGame> pending(create());
@@ -204,41 +228,32 @@ void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mod
   game->gm_aiStartLocalPlayers[0] = game->gm_iSinglePlayer;
   for (int slot = 1; slot < 4; ++slot) game->gm_aiStartLocalPlayers[slot] = -1;
   game->gm_StartSplitScreenCfg = CGame::SSC_PLAY1;
-  CSessionProperties properties;
-  game->SetSinglePlayerSession(properties);
-  if (mode == SessionMode::Play
-      && _pSound->SetFormat(CSoundLibrary::SF_22050_16) != CSoundLibrary::SF_22050_16) {
+  const bool play = mode == SessionMode::Play || mode == SessionMode::Resume;
+  if (play && _pSound->SetFormat(CSoundLibrary::SF_22050_16) != CSoundLibrary::SF_22050_16) {
     throw "engine could not open the SPU2 mixer";
   }
-  sio_puts("SSPS2 SESSION: starting a local single-player game");
-  if (!game->NewGame(world, world, properties)) throw "could not start the local game";
 
-  const TIME start = _pNetwork->GetGameTime();
-  TIME elapsed = 0;
-  for (int frame = 0; frame < 300 && elapsed < 3.0f; ++frame) {
-    _pTimer->HandleTimerHandlers();
-    game->GameMainLoop();
-    elapsed = _pNetwork->GetGameTime() - start;
-    usleep(15000);
+  if (mode == SessionMode::Resume) {
+    const CTFileName checkpoint = game->GetQuickSaveName(FALSE, TRUE);
+    if (!FileExists(checkpoint)) throw "no single-player checkpoint is available to resume";
+    sio_puts("SSPS2 SESSION: resuming the latest single-player checkpoint");
+    if (!game->LoadGame(checkpoint)) throw "could not resume the checkpoint";
+  } else {
+    CSessionProperties properties;
+    game->SetSinglePlayerSession(properties);
+    sio_puts("SSPS2 SESSION: starting a local single-player game");
+    if (!game->NewGame(world, world, properties)) throw "could not start the local game";
+    VerifyNewSession(*game);
   }
-  const long players = game->GetPlayersCount();
-  const long live = game->GetLivePlayersCount();
-  char message[160];
-  snprintf(message, sizeof(message),
-           "SSPS2 SESSION: %ld players, %ld live, %.2f simulation seconds, EE heap %ld B",
-           players, live, static_cast<double>(elapsed), static_cast<long>(mallinfo().uordblks));
-  sio_puts(message);
-  if (elapsed < 3.0f || players != 1 || live != 1) {
-    throw "the local game did not advance three seconds with a live player";
-  }
-  if (mode == SessionMode::Play) {
+
+  if (play) {
     PlayLoadedSession(*game);
   } else {
     if (mode == SessionMode::ControllerCheck) VerifyController(*game);
     RenderLoadedWorld(_pNetwork->ga_World);
   }
   game.reset();
-  if (mode == SessionMode::Play) _pSound->SetFormat(CSoundLibrary::SF_NONE);
+  if (play) _pSound->SetFormat(CSoundLibrary::SF_NONE);
   sio_puts("SSPS2 SESSION: PASS");
 }
 
@@ -249,6 +264,7 @@ int main(int argc, char** argv)
   sceSifInitRpc(0);
   init_scr();
   sio_init(115200, 0, 0, 0, 0);
+  if (sbv_patch_fileio() == 0) sio_puts("SSPS2 IOP: applied the PS2SDK FILEIO patch");
   CTStream::EnableStreamHandling();
   sio_puts("SSPS2 RUNTIME: entering SE_InitEngine");
   try {
@@ -260,8 +276,8 @@ int main(int argc, char** argv)
       throw "missing linked gameplay symbols";
     }
     sio_puts("SSPS2 RUNTIME: registered Player and GAME_Create");
-    const CTFileName world = ReadWorldName();
     const SessionMode mode = ReadSessionMode();
+    const CTFileName world = mode == SessionMode::Resume ? CTFileName() : ReadWorldName();
     if (mode != SessionMode::None) {
       RunLocalSession(create, world, mode);
     } else {
