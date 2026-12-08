@@ -103,8 +103,8 @@ decoder load the authored room. The viewer uses the saved triangles and the
 engine's texture mapping for sector 3, clips against the view frustum, and
 submits depth-tested, repeating ST/Q textures through gsKit. It renders the
 opaque base layer for 180 frames. The view uses the first texture frame and
-caps uploaded textures at 128 pixels per side. Entities, portal traversal,
-secondary texture layers, and lighting are outside this viewer.
+caps uploaded textures at 128 pixels per side. Entities, secondary texture
+layers, and lighting are outside this viewer.
 
 An optional `room-view.txt` beside the ELF accepts six space-separated values
 in the order `sector x y z yaw pitch`. The angles are in degrees. The default
@@ -129,6 +129,17 @@ The scripted walk submits 420 frames, backs into a wall, then moves away while
 turning. It checks for movement, a blocked step, and visible geometry from a
 final position inside the sector. Without `room-mode.txt`, the viewer runs
 the original 180-frame fixed-camera test.
+
+Controller mode also reads the authored portal links and permits crossing
+openings shared by the loaded sectors. It loads up to two links away from the
+starting sector in the same brush mip and shares uploaded textures between
+sectors. Neighboring geometry is clipped to the visible openings. This viewer
+supports convex openings with up to eight edges and has a fixed eye height.
+
+Put `tour` in `room-mode.txt` to run the 330-frame route through TechTest's
+sectors 3, 4, and 18. Use the default tour camera (omit `room-view.txt`) and
+look for `SSPS2 PORTAL: PASS`. Use `SSPS2 PORTAL: frame 0` or
+`SSPS2 PORTAL: frame 285` as the runner's capture marker.
 
 Headless PCSX2 v2.8.2 on the Ubuntu VM rendered 166 triangles from this sector
 with four textures decoded from `1_00c.gro`. The frame capture confirms the
