@@ -26,7 +26,7 @@ namespace {
 
 using CreateGame = CGame* (*)();
 
-enum class SessionMode { None, SinglePlayer, ControllerCheck };
+enum class SessionMode { None, SinglePlayer, ControllerCheck, Play };
 
 SessionMode ReadSessionMode()
 {
@@ -38,7 +38,8 @@ SessionMode ReadSessionMode()
   fclose(file);
   if (fields == 1 && strcmp(mode, "single-player") == 0) return SessionMode::SinglePlayer;
   if (fields == 1 && strcmp(mode, "controller-check") == 0) return SessionMode::ControllerCheck;
-  throw "runtime-session.txt requires single-player or controller-check";
+  if (fields == 1 && strcmp(mode, "play") == 0) return SessionMode::Play;
+  throw "runtime-session.txt requires single-player, controller-check or play";
 }
 
 CTFileName ReadWorldName()
@@ -175,8 +176,12 @@ void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mod
   if (elapsed < 3.0f || players != 1 || live != 1) {
     throw "the local game did not advance three seconds with a live player";
   }
-  if (mode == SessionMode::ControllerCheck) VerifyController(*game);
-  RenderLoadedWorld(_pNetwork->ga_World);
+  if (mode == SessionMode::Play) {
+    PlayLoadedSession(*game);
+  } else {
+    if (mode == SessionMode::ControllerCheck) VerifyController(*game);
+    RenderLoadedWorld(_pNetwork->ga_World);
+  }
   game.reset();
   sio_puts("SSPS2 SESSION: PASS");
 }

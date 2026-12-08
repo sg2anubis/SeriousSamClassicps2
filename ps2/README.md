@@ -261,8 +261,14 @@ then shuts down the local session. To verify gameplay input as well,
 set `runtime-session.txt` to `controller-check`. When the log shows
 `SSPS2 CONTROLS: ready`, move with the left stick and turn with the right
 stick. The check passes when both inputs move the actual player.
-Press Square to skip the Hatshepsut intro if the camera is active.
+Square skips each skippable shot in the Hatshepsut intro.
 
 The default game controls use Cross to jump, Circle to duck, Square to
 use, Triangle for NETRICSA, R1 to fire, R2 to reload, and L1/L2 to cycle
 weapons. Existing player control files take precedence.
+
+In TechTest, set `runtime-session.txt` to `play` to draw the active
+sector from the moving game camera during the local session. The left
+stick moves, the right stick looks, and Start exits. The native GS path
+draws textured brush geometry. World models, portal views, and HUD
+drawing are separate renderer work.
