@@ -39,7 +39,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 | UV WHOLE+SHIFT | No split, whole-repeat shift only | ~746 |
 | UV ORIGINAL | Old behaviour, should still streak | ~746 |
 
-The XGKICK mesh path ([courtyard_xgkick.h](courtyard_xgkick.h)) draws stored, unsplit vertices. It runs only in the two uncapped modes. Every 5 seconds the log prints `SSPS2 STATS: fps, worst ms, triangles, sector, mode, heap`. A one-time `SSPS2 RAMP UV:` line logs the ramp's repeat range.
+**Cached ramp on VU1 (.17, ef4bebf):** The default UV +-1920 mode splits and centers the selected opaque Floor1.tex brush batch on cache insertion. The unchanged comparison modes still use the original mesh. The cached batch has 8 triangles (24 vertices), up from 4. When the batch fits the view frustum, VU1 projects it and submits through GIF Path 1 with XGKICK. The EE clips the same cached vertices when needed. PCSX2 confirmed the cached projection marker and a complete gameplay smoke test. The HUD moves inward and displays VU1 during frames with direct VU1 projection. Physical verification is pending. Every 5 seconds the log prints `SSPS2 STATS: fps, worst ms, triangles, sector, mode, heap`. A one-time `SSPS2 RAMP UV:` line logs the ramp's repeat range.
 
 **Memory card log (.15):** the owner has no network adapter yet and boots through OPL, which owns the USB port, so the game can't write to a flash drive. Instead every `TraceRoom` line is kept in a 48 KB RAM buffer (oldest half dropped when full). When booted from disc, the buffer is written to `mc0:/SSAM/SSPS2LOG.TXT` on every UV mode change, every 60 s of play, when Start ends the session, and on PASS/FAIL. Each write rewrites the whole file and blocks briefly; the frame timer is reset after it so the write doesn't show up as a slow frame. The owner copies the file to USB with wLaunchELF. Startup now calls `mcInit`/`mcGetInfo` (libmc) before touching mc0, because MCMAN rejects file access until it has seen the card's insertion. The engine's own `mc0:/SSAM/SeriousSam.log` is written with fflush on every line; watch it as a possible source of hitches.
 
@@ -52,23 +52,14 @@ The XGKICK mesh path ([courtyard_xgkick.h](courtyard_xgkick.h)) draws stored, un
 | SSAM_000.12 | .09 path with direct 16-bit courtyard textures | Owner said "same" (probably still streaks) |
 | SSAM_000.13 | b3aab19: split to ≤4 repeats + recenter | Not hardware-tested. About 8 FPS in PCSX2, so it was replaced |
 | SSAM_000.14 | feb7702: runtime UV sweep above. ISO sha256 `21bb008386f9299bfafade782398c1b4e3af0877efe1cd175f2bd76d0e3e4315` | Superseded by .15 before testing |
+| SSAM_000.17 | ef4bebf: cached centered ramp UVs, VU1 projection via XGKICK. ISO SHA-256 `8fb0e9fd9953d10b7c4cdc9f5fbd2aee0741b221e9214f7484a3e69029f58e6a` | PCSX2 gameplay smoke and ps2-usbhdl parser passed. Physical PS2 test pending |
 | SSAM_000.16 | UV +-1920 default, BUSY ms on HUD and in STATS. ISO sha256 `f7c83484b35e8d97741bc16284050aff4253eb54916255172d31385479be80b3` | **Waiting on the owner's BUSY reading** |
 | SSAM_000.15 | .14 plus the memory card log. ISO sha256 `009ba9d637fe49194bbd2b1de7feb90761c0b53c8d0b092f077570bda12c7457` | **UV 1920 fixes the streaks on hardware.** The memory card log was not produced on hardware (cause unknown; works in PCSX2 from disc) |
 
 ## Next steps
 
-1. **Streak fix is confirmed (UV 1920).** Still open from the hardware photo:
-   - The FPS figure is cut off by TV overscan; only `39 MS MAX  UV 1920` is visible. Move the label in [runtime_hud.cpp](runtime_hud.cpp) further right (x=16 is off-screen on a real TV).
-   - The sky/background above the courtyard shows large flat pinkish polygons and a jagged dark diagonal line. Compare with PCSX2 before treating it as a new hardware bug.
-   - Thin dark lines follow the floor tile grid; they are probably the texture's own grout lines, not split seams, but check against UV ORIGINAL.
-   - Find out why `mc0:/SSAM/SSPS2LOG.TXT` isn't written under OPL (check `PS2IsDiscPath(argv[0])` under OPL, and whether OPL's IOP modules conflict with loading rom0:MCMAN/MCSERV). Low priority; the owner is fine without it for now.
-   - UV +-1920 is the default from .16.
-   - .16 adds `BUSY` to the HUD and STATS: average ms per frame excluding the `gsKit_sync_flip` vblank wait. The game presents on vblank, so FPS only reads 60/30/20/15; BUSY shows how far a frame is from the 16.7 ms (60 FPS) and 33.3 ms (30 FPS) budgets. PCSX2 reads about 28 ms in the opening courtyard. Get the hardware figure from the owner at the same ramp view.
-   - If the capped modes are clean and WHOLE+SHIFT is not, the per-triangle span is the cause. Keep the cheapest clean cap.
-   - If UV +-1920 is clean, make it the default (fewest extra triangles).
-   - If a clean result depends on the cap (512 clean, 1920 not), the limit is lower than ±2,047. Note where it changes.
-   - If nothing fixes it, the cause isn't coordinate magnitude. Go back to TEX0/TEX1/CLAMP, TBW and the upload layout (old isolation list in git history of this file).
-2. **Bake the fix into the mesh cache.** Split and rebase static brush meshes once, when the cached mesh is built in [runtime_brushes.cpp](runtime_brushes.cpp), rather than every frame. Then the EE and VU1/XGKICK paths draw the same safe data, and the per-frame cost goes away.
+1. **Test .17 on the physical PS2.** Match the .15/.16 view and check the ramp for streaks and split seams. Record the HUD's FPS, BUSY, worst frame and VU1 indicator. Look around or walk up the ramp to exercise both the direct projection and EE clipping paths.
+2. **Profile before expanding batches.** The opening ramp's cached geometry has a working Path 1 route in PCSX2. Use the hardware result before extending the cache to other materials or moving more work to VU1. The memory-card log remains a lower priority. Compare the sky background with PCSX2 before calling it a hardware bug.
 3. **Hardware profiling loop.** The owner's network adapter arrives the weekend of 2026-12-12. Set up PS2Link + ps2client so the ELF loads over Ethernet and `SSPS2 STATS` lines stream to the PC. Measure on the console before any big rewrite.
 4. **Performance, after measuring** (ranked in [docs/PS2_HARDWARE_GUIDE.md](docs/PS2_HARDWARE_GUIDE.md)): static world geometry as pre-built VIF packets run by a double-buffered VU1 program over PATH1 (librw-style). Then indexed T8/T4 textures, sorted by texture, with early uploads and mipmaps. Then remove `double` from hot paths (the EE emulates it in software) and keep DMA data cache-coherent (`SyncDCache`).
 
@@ -93,13 +84,13 @@ cmake -S ps2 -B ps2/build \
   -DSSPS2_RAMP_PATH=ee \
   -DPS2_VORBIS_PREFIX="$HOME/codex-work/ps2-vorbis-script-M9aU95/prefix"
 cmake --build ps2/build --target serioussam-ps2 --parallel
-ps2/pack-courtyard-iso.sh ps2/build/serioussam-ps2.elf "$FIXTURE" ps2/out/ssam-NEXT.iso SSAM_000.15 SSAM_LABEL
+ps2/pack-courtyard-iso.sh ps2/build/serioussam-ps2.elf "$FIXTURE" ps2/out/ssam-NEXT.iso SSAM_000.18 SSAM_LABEL
 PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
   bash ps2/run-pcsx2-headless.sh "$BIOS" ps2/out/ssam-NEXT.iso /tmp/ssam-runs \
   'SSPS2 RUNTIME: PASS' 'SSPS2 PLAY: first-person model rendered'
 ~~~
 
-.14 was built with `SSPS2_RAMP_PATH=ee`. The xgkick configuration has not been rebuilt since feb7702.
+.14 used `SSPS2_RAMP_PATH=ee`. Build .17 or an equivalent test with `SSPS2_RAMP_PATH=xgkick`. The readback renderer also compiles with the cached mesh.
 
 - The runner needs PCSX2, Xvfb, xauth, xdotool, xwd. The ISO packer needs genisoimage. On the VM, xdotool and genisoimage aren't installed system-wide; their .debs are in `~/codex-work/x11-tools` and `~/codex-work/ss-iso-rrK20q/iso-tools`. Extract them and set PATH/LD_LIBRARY_PATH.
 - Fixture (owner's private files, never commit): `~/codex-work/ps2-xgkick-clean-IxSbRa/extracted/Serious Sam PS2 XGKICK`, verified by its SHA256SUMS.txt. For a host run put the ELF beside the assets and omit `PCSX2_MEDIA`.
@@ -117,6 +108,7 @@ PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
 
 Newest first. One line per session: date, agent, what changed, commit.
 
+- 2026-12-10, Codex: .17 cached centered ramp UVs, confirmed 24-vertex cached VU1 projection in PCSX2 and moved the HUD inward (ef4bebf).
 - 2026-12-10, Claude: SSAM_000.16, UV +-1920 default and HUD BUSY time. PCSX2 disc run passes with all six modes.
 - 2026-12-10, owner: .15 sweep photos. +-1920, 1024 and 512 clean; WHOLE+SHIFT streaks. +-1920 runs 30 FPS.
 - 2026-12-10, owner: SSAM_000.15 on a real PS2 via OPL, UV 1920 removes the ramp streaks. Memory card log not produced.
