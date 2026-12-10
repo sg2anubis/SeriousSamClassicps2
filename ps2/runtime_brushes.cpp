@@ -76,29 +76,34 @@ unsigned RuntimeBrushes::Project(CBrushSector& sector, const CameraTransform& ca
       }
     }
 
-    const auto inverse = !rotation;
-    const CameraTransform localCamera{(camera.eye - placement.pl_PositionVector) * inverse,
-                                      camera.right * inverse, camera.up * inverse,
-                                      camera.forward * inverse, camera.focal};
-    auto& surfaces = cached == brushes.end() ? transientSurfaces : cached->surfaces;
     const bool courtyardRamp = entity->en_ulID == 14 && sector.bsc_iInWorld == 54
       && stricmp(entity->GetWorld()->wo_fnmFileName, "Levels/01_Hatshepsut.wld") == 0;
-    const unsigned projected = courtyardRamp ? ProjectCourtyardRamp(graphics, localCamera, surfaces)
-      : ProjectRoom(graphics, localCamera, surfaces, nullptr, 0,
-                                           RoomDepth::World, 0.12f, RoomOutput::Immediate);
-    triangles += projected;
+    auto* surfaces = cached == brushes.end() ? &transientSurfaces : &cached->surfaces;
     if (cached == brushes.end()) {
       std::size_t meshBytes = sizeof(Brush) + transientSurfaces.capacity() * sizeof(DrawSurface);
       for (const auto& surface : transientSurfaces) {
         meshBytes += surface.mesh.capacity() * sizeof(RoomVertex);
       }
       if (meshBytes <= maxCachedMeshBytes - cachedMeshBytes) {
+        if (courtyardRamp) {
+          meshBytes += CacheCourtyardRamp(transientSurfaces, maxCachedMeshBytes - cachedMeshBytes - meshBytes);
+        }
         brushes.push_back({entity->en_ulID, mip, std::move(transientSurfaces)});
+        surfaces = &brushes.back().surfaces;
         cachedMeshBytes += meshBytes;
       }
       // The sector owns the texture data until Reset(), including textures for
       // uncached meshes. Reading those textures again each frame stalls on I/O.
     }
+    const auto inverse = !rotation;
+    const CameraTransform localCamera{(camera.eye - placement.pl_PositionVector) * inverse,
+                                      camera.right * inverse, camera.up * inverse,
+                                      camera.forward * inverse, camera.focal};
+
+    const unsigned projected = courtyardRamp ? ProjectCourtyardRamp(graphics, localCamera, *surfaces)
+      : ProjectRoom(graphics, localCamera, *surfaces, nullptr, 0,
+                                           RoomDepth::World, 0.12f, RoomOutput::Immediate);
+    triangles += projected;
   ENDFOR
   return triangles;
 }

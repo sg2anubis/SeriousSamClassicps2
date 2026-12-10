@@ -126,12 +126,12 @@ unsigned RuntimeHud::Draw(const RuntimeHudView& view)
   DrawHUD(&player, &drawPort, FALSE);
   if (view.fps || view.diagnostic) {
     CTString label;
-    label.PrintF("%u FPS  %u MS MAX  %u MS BUSY  %s", view.fps, view.worstFrameMs, view.busyMs,
-                 view.diagnostic ? view.diagnostic : "");
+    label.PrintF("%u FPS  %u MS MAX  %u MS BUSY  %s%s", view.fps, view.worstFrameMs, view.busyMs,
+                 view.diagnostic ? view.diagnostic : "", view.vu1Projection ? "  VU1" : "");
     drawPort.SetFont(_pfdConsoleFont);
     drawPort.SetTextScaling(1.0f);
     drawPort.SetTextAspect(1.0f);
-    drawPort.PutText(label, 16, 34, C_WHITE | 0xff);
+    drawPort.PutText(label, 48, 34, C_WHITE | 0xff);
   }
   return context.triangles;
 }

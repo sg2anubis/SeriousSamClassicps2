@@ -13,6 +13,7 @@ struct RuntimeHudView {
   unsigned worstFrameMs = 0;
   unsigned busyMs = 0;
   const char* diagnostic = nullptr;
+  bool vu1Projection = false;
 };
 
 class RuntimeHud {

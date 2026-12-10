@@ -307,34 +307,41 @@ constexpr UvMode UvModes[] = {
 constexpr int UvModeCount = sizeof(UvModes) / sizeof(UvModes[0]);
 int uvMode = 0;
 
-void RecenterRepeats(float* s, float* t, int stride, int count, float width, float height)
+template <typename Vertex>
+void RecenterRepeats(Vertex* vertices, int count, float width, float height, const UvMode& mode)
 {
-  const auto& mode = UvModes[uvMode];
   if (!mode.recenter) return;
-  float minS = s[0], minT = t[0], maxS = s[0], maxT = t[0];
+  float minS = vertices[0].s, minT = vertices[0].t, maxS = minS, maxT = minT;
   for (int i = 1; i < count; ++i) {
-    minS = std::min(minS, s[i * stride]);
-    minT = std::min(minT, t[i * stride]);
-    maxS = std::max(maxS, s[i * stride]);
-    maxT = std::max(maxT, t[i * stride]);
+    minS = std::min(minS, vertices[i].s);
+    minT = std::min(minT, vertices[i].t);
+    maxS = std::max(maxS, vertices[i].s);
+    maxT = std::max(maxT, vertices[i].t);
   }
   const float shiftS = mode.centered ? floorf((minS + maxS) * 0.5f / width + 0.5f) * width
                                      : floorf(minS / width) * width;
   const float shiftT = mode.centered ? floorf((minT + maxT) * 0.5f / height + 0.5f) * height
                                      : floorf(minT / height) * height;
   for (int i = 0; i < count; ++i) {
-    s[i * stride] -= shiftS;
-    t[i * stride] -= shiftT;
+    vertices[i].s -= shiftS;
+    vertices[i].t -= shiftT;
   }
+}
+
+bool roomUsedVu1Projection = false;
+
+bool IsCourtyardRampFloor(const DrawSurface& surface)
+{
+  return !surface.alphaTest &&
+      stricmp(surface.material->filename, "Textures/Levels/Hatshepsut/Floor1.tex") == 0;
 }
 
 // Largest edge span, in repeats, that keeps a recentered piece under the
 // mode's texel cap. Recentering leaves up to one repeat of offset.
 // Edge spans bound the triangle's extent, since a triangle's range in s or t
 // is the largest difference between two of its corners.
-float MaxRepeatsFor(const GSTEXTURE& texture)
+float MaxRepeatsFor(const GSTEXTURE& texture, const UvMode& mode)
 {
-  const auto& mode = UvModes[uvMode];
   if (!mode.texelCap) return 0.0f;
   const unsigned side = std::max(texture.Width, texture.Height);
   // A centered piece reaches half its span plus half a repeat on each side.
@@ -344,16 +351,21 @@ float MaxRepeatsFor(const GSTEXTURE& texture)
 
 constexpr int MaxSubdivisionDepth = 10;
 
-// Splits a camera-space triangle along its longest edge in texture repeats
+RoomVertex Interpolate(const RoomVertex& a, const RoomVertex& b, float t)
+{
+  return {a.point + (b.point - a.point) * t, a.s + (b.s - a.s) * t, a.t + (b.t - a.t) * t};
+}
+
+// Splits a triangle along its longest edge in texture repeats
 // until no edge spans more than maxRepeats. The GS interpolates S,
 // T and Q with less precision than PCSX2. A long polygon that covers dozens of
 // repeats then samples the wrong texels toward its far end. Camera-space
 // midpoints are exact because position and mapping are both affine.
-template <typename Emit>
-void SubdivideByRepeats(const CameraVertex* corners, float width, float height, float maxRepeats,
+template <typename Vertex, typename Emit>
+void SubdivideByRepeats(const Vertex* corners, float width, float height, float maxRepeats,
                         Emit& emit)
 {
-  struct Pending { CameraVertex v[3]; int depth; };
+  struct Pending { Vertex v[3]; int depth; };
   Pending stack[MaxSubdivisionDepth + 2];
   int top = 0;
   stack[top++] = {{corners[0], corners[1], corners[2]}, 0};
@@ -418,6 +430,66 @@ bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* materia
 }
 
 } // namespace
+
+void BeginRoomFrame()
+{
+  roomUsedVu1Projection = false;
+}
+
+bool RoomUsedVu1Projection()
+{
+  return roomUsedVu1Projection;
+}
+
+std::size_t CacheCourtyardRamp(std::vector<DrawSurface>& surfaces, std::size_t bytesAvailable)
+{
+  const auto& mode = UvModes[0];
+  std::size_t cachedBytes = 0;
+  for (auto& surface : surfaces) {
+    if (!IsCourtyardRampFloor(surface) || surface.mesh.empty() || !surface.centeredMesh.empty()) continue;
+    auto& material = *surface.material;
+    if (!material.texture.Width) DecodeTexture(material, false);
+    const auto width = material.mexWidth;
+    const auto height = material.mexHeight;
+    const float maxRepeats = MaxRepeatsFor(material.texture, mode);
+    const float texelsPerS = material.texture.Width / width;
+    const float texelsPerT = material.texture.Height / height;
+    std::vector<RoomVertex> baked;
+    bool fits = true;
+    const auto emit = [&](RoomVertex* corners) {
+      if (!fits) return;
+      RecenterRepeats(corners, 3, width, height, mode);
+      for (int i = 0; i < 3; ++i) {
+        if (fabsf(corners[i].s) * texelsPerS > mode.texelCap
+            || fabsf(corners[i].t) * texelsPerT > mode.texelCap) {
+          fits = false;
+          return;
+        }
+      }
+      if (baked.size() + 3 > (bytesAvailable - cachedBytes) / sizeof(RoomVertex)) {
+        fits = false;
+        return;
+      }
+      baked.insert(baked.end(), corners, corners + 3);
+    };
+    for (std::size_t i = 0; fits && i < surface.mesh.size(); i += 3) {
+      SubdivideByRepeats(surface.mesh.data() + i, width, height, maxRepeats, emit);
+    }
+    const auto bytes = baked.capacity() * sizeof(RoomVertex);
+    if (!fits || bytes > bytesAvailable - cachedBytes) continue;
+    if (baked.empty()) continue;
+    static bool traced = false;
+    if (!traced) {
+      TraceRoom("SSPS2 RAMP CACHE: %u -> %u triangles, bounded to +/-%u texels",
+                static_cast<unsigned>(surface.mesh.size() / 3),
+                static_cast<unsigned>(baked.size() / 3), mode.texelCap);
+      traced = true;
+    }
+    surface.centeredMesh = std::move(baked);
+    cachedBytes += bytes;
+  }
+  return cachedBytes;
+}
 
 void CycleUvMode(int direction)
 {
@@ -663,28 +735,34 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
     RoomTexture& material = *surface.material;
     int used = 0;
     bool bound = false;
-#if defined(SSPS2_RAMP_XGKICK) || defined(SSPS2_RAMP_READBACK)
-    const bool useCourtyard = courtyardRamp && !surface.alphaTest
-      && stricmp(material.filename, "Textures/Levels/Hatshepsut/Floor1.tex") == 0;
-#else
-    (void)courtyardRamp;
-#endif
+    const bool useCourtyard = courtyardRamp && IsCourtyardRampFloor(surface);
+    const bool useBaked = useCourtyard && uvMode == 0 && !surface.centeredMesh.empty();
+    const auto& mesh = useBaked ? surface.centeredMesh : surface.mesh;
 #if defined(SSPS2_RAMP_XGKICK)
-    // VU1 projects the stored mesh directly, so it cannot use subdivided triangles.
-    if (useCourtyard && UvModes[uvMode].texelCap == 0
-        && courtyard_xgkick::state != courtyard_xgkick::State::Failed) {
+    if (useCourtyard && (useBaked || UvModes[uvMode].texelCap == 0)
+        && courtyard_xgkick::state != courtyard_xgkick::State::Failed
+        && mesh.size() <= courtyard_xgkick::MaxVertices) {
       BindRoomTexture(gs, material);
       bound = true;
       TraceRampRepeats(surface);
-      if (courtyard_xgkick::DrawMesh(gs, surface, camera, nearClip, depthBase, depthRange)
+      if (courtyard_xgkick::DrawMesh(gs, material, mesh, camera, nearClip, depthBase, depthRange)
           == courtyard_xgkick::Projection::Drawn) {
-        triangles += surface.mesh.size() / 3;
+        roomUsedVu1Projection = true;
+        if (useBaked) {
+          static bool traced = false;
+          if (!traced) {
+            TraceRoom("SSPS2 XGKICK: projected cached centered ramp (%u vertices)",
+                      static_cast<unsigned>(mesh.size()));
+            traced = true;
+          }
+        }
+        triangles += mesh.size() / 3;
         continue;
       }
     }
 #elif defined(SSPS2_RAMP_READBACK)
     FLOAT3D transformed[courtyard_vu1::MaxVertices];
-    const bool useVu = useCourtyard && courtyard_vu1::Transform(surface, camera, transformed);
+    const bool useVu = useCourtyard && courtyard_vu1::Transform(mesh, camera, transformed);
 #endif
     const auto submit = [&]() {
       if (!bound) {
@@ -698,10 +776,10 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
         SubmitRoomVertices(gs, material.texture, used, batch);
       used = 0;
     };
-    for (size_t element = 0; element < surface.mesh.size(); element += 3) {
+    for (std::size_t element = 0; element < mesh.size(); element += 3) {
       CameraVertex vertices[MaxClippedVertices];
       for (int i = 0; i < 3; ++i) {
-        const auto& vertex = surface.mesh[element + i];
+        const auto& vertex = mesh[element + i];
 #if defined(SSPS2_RAMP_READBACK)
         const FLOAT3D v = useVu ? transformed[element + i] : camera.ToCamera(vertex.point - camera.eye);
 #else
@@ -715,8 +793,9 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
       if (!material.texture.Width) DecodeTexture(material, material.texture.PSM == GS_PSM_CT32);
       if (courtyardRamp) TraceRampRepeats(surface);
       const auto emit = [&](CameraVertex* corners) {
-        RecenterRepeats(&corners[0].s, &corners[0].t, sizeof(CameraVertex) / sizeof(float), 3,
-                        material.mexWidth, material.mexHeight);
+        if (!useBaked) {
+          RecenterRepeats(corners, 3, material.mexWidth, material.mexHeight, UvModes[uvMode]);
+        }
         GSPRIMSTQPOINT projected[3];
         for (int i = 0; i < 3; ++i) {
           const auto& v = corners[i];
@@ -738,10 +817,14 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
         if (output == RoomOutput::Immediate && used == VerticesPerBatch) submit();
         ++triangles;
       };
-      const float maxRepeats = MaxRepeatsFor(material.texture);
+      const float maxRepeats = useBaked ? 0.0f : MaxRepeatsFor(material.texture, UvModes[uvMode]);
       for (int i = 1; i + 1 < count; ++i) {
         CameraVertex corners[3] = {vertices[0], vertices[i], vertices[i + 1]};
-        SubdivideByRepeats(corners, material.mexWidth, material.mexHeight, maxRepeats, emit);
+        if (maxRepeats > 0.0f) {
+          SubdivideByRepeats(corners, material.mexWidth, material.mexHeight, maxRepeats, emit);
+        } else {
+          emit(corners);
+        }
       }
     }
     if (used != 0) submit();

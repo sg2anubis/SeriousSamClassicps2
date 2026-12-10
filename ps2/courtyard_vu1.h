@@ -96,9 +96,9 @@ bool Initialize()
   return true;
 }
 
-bool Transform(const DrawSurface& surface, const CameraTransform& camera, FLOAT3D* result)
+bool Transform(const std::vector<RoomVertex>& mesh, const CameraTransform& camera, FLOAT3D* result)
 {
-  const unsigned count = surface.mesh.size();
+  const unsigned count = mesh.size();
   if (count == 0 || count > MaxVertices || state == State::Failed) return false;
   if (state == State::Uninitialized && !Initialize()) return false;
 
@@ -113,7 +113,7 @@ bool Transform(const DrawSurface& surface, const CameraTransform& camera, FLOAT3
   packet[5] = {{FloatWord(camera.eye(1)), FloatWord(camera.eye(2)), FloatWord(camera.eye(3)), 0}};
   for (unsigned i = 6; i <= Input; ++i) packet[i] = {};
   for (unsigned i = 0; i < count; ++i) {
-    const auto& point = surface.mesh[i].point;
+    const auto& point = mesh[i].point;
     packet[1 + Input + i] = {{FloatWord(point(1)), FloatWord(point(2)), FloatWord(point(3)), 0}};
   }
   // MSCAL(0), FLUSHE and two NOPs. The VU writes a per-launch completion token.
@@ -140,7 +140,7 @@ bool Transform(const DrawSurface& surface, const CameraTransform& camera, FLOAT3
     const auto value = ReadVU(Output + i);
     result[i] = {WordFloat(value.words[0]), WordFloat(value.words[1]), WordFloat(value.words[2])};
     if (verify) {
-      const auto reference = camera.ToCamera(surface.mesh[i].point - camera.eye);
+      const auto reference = camera.ToCamera(mesh[i].point - camera.eye);
       for (unsigned axis = 1; axis <= 3; ++axis) {
         const float error = std::fabs(result[i](axis) - reference(axis));
         if (!(error <= 0.0005f)) {

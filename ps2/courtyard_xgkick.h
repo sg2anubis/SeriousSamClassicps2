@@ -141,21 +141,22 @@ Quad FloatQuad(float x, float y, float z)
 
 enum class Projection { Drawn, Clipped, Unavailable };
 
-Projection DrawMesh(GSGLOBAL* gs, const DrawSurface& surface, const CameraTransform& camera,
+Projection DrawMesh(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomVertex>& mesh,
+                    const CameraTransform& camera,
                     float nearClip, float depthBase, float depthRange)
 {
-  const unsigned vertices = surface.mesh.size();
+  const unsigned vertices = mesh.size();
   if (!vertices || vertices > MaxVertices || state == State::Failed) {
     return Projection::Unavailable;
   }
   // CLIP compares against |w|. Reject vertices behind the near plane before VU1 projects.
-  for (const auto& vertex : surface.mesh) {
+  for (const auto& vertex : mesh) {
     if ((camera.forward % (vertex.point - camera.eye)) <= nearClip) return Projection::Clipped;
   }
   if (!Ready()) return Projection::Unavailable;
-  FinishPath3(gs, surface.material->texture);
+  FinishPath3(gs, material.texture);
 
-  const auto& tex = surface.material->texture;
+  const auto& tex = material.texture;
   sequence = sequence % 65535 + 1;
   const unsigned dataQuads = 11 + vertices * 2;
   packet[0] = {{0x01000101, 0x05000000, 0, 0x6c000000u | (dataQuads << 16)}};
@@ -169,10 +170,10 @@ Projection DrawMesh(GSGLOBAL* gs, const DrawSurface& surface, const CameraTransf
   packet[8] = FloatQuad(camera.focal, -camera.focal, nearClip);
   packet[9] = FloatQuad(camera.focal / (gs->Width * 0.5f),
                         camera.focal / (gs->Height * 0.5f), nearClip);
-  packet[10] = FloatQuad(1.0f / surface.material->mexWidth, 1.0f / surface.material->mexHeight, depthRange);
+  packet[10] = FloatQuad(1.0f / material.mexWidth, 1.0f / material.mexHeight, depthRange);
   packet[11] = {{0x80, 0x80, 0x80, 0x80}};
   for (unsigned i = 0; i < vertices; ++i) {
-    const auto& vertex = surface.mesh[i];
+    const auto& vertex = mesh[i];
     packet[12 + 2 * i] = FloatQuad(vertex.point(1), vertex.point(2), vertex.point(3));
     packet[13 + 2 * i] = FloatQuad(vertex.s, vertex.t, 0.0f);
   }

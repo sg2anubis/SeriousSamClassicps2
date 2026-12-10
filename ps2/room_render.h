@@ -37,6 +37,7 @@ struct DrawSurface {
   std::vector<RoomVertex> mesh;
   std::vector<GSPRIMSTQPOINT> vertices;
   bool alphaTest = false;
+  std::vector<RoomVertex> centeredMesh;
 };
 
 struct PortalEdge {
@@ -73,6 +74,9 @@ enum class RoomOutput { Cached, Immediate };
 // Cycles the texture-coordinate hardware diagnostic and names the active mode.
 void CycleUvMode(int direction);
 const char* UvModeLabel();
+void BeginRoomFrame();
+bool RoomUsedVu1Projection();
+std::size_t CacheCourtyardRamp(std::vector<DrawSurface>& surfaces, std::size_t bytesAvailable);
 void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
 // Trace lines are also buffered in RAM. Once a path is set, FlushTraceLog
 // rewrites that file with the whole buffer; it blocks, so call it rarely.

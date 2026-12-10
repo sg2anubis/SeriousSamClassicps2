@@ -363,6 +363,7 @@ void PlayLoadedSession(CGame& game)
     MakeRotationMatrixFast(rotation, view.pl_OrientationAngle);
     const CameraTransform camera{view.pl_PositionVector, FLOAT3D(1, 0, 0) * rotation,
                                  FLOAT3D(0, 1, 0) * rotation, FLOAT3D(0, 0, -1) * rotation, focal};
+    BeginRoomFrame();
     renderer.BeginFrame(world.wo_colBackground);
     unsigned throughPortal, background, modelTriangles, brushTriangles;
     const unsigned triangles = renderer.Project(camera, viewer, throughPortal, background,
@@ -406,6 +407,7 @@ void PlayLoadedSession(CGame& game)
     hudView.worstFrameMs = worstFrameMsShown;
     hudView.busyMs = busyMs;
     hudView.diagnostic = UvModeLabel();
+    hudView.vu1Projection = RoomUsedVu1Projection();
     const unsigned hudTriangles = renderer.EndFrame(player->m_penCamera == nullptr ? &hudView : nullptr);
     vsyncWait += renderer.TakeVsyncWait();
     health = static_cast<long>(player->GetHealth());
