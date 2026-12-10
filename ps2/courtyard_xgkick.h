@@ -171,10 +171,19 @@ Projection DrawMesh(GSGLOBAL* gs, const DrawSurface& surface, const CameraTransf
                         camera.focal / (gs->Height * 0.5f), nearClip);
   packet[10] = FloatQuad(1.0f / surface.material->mexWidth, 1.0f / surface.material->mexHeight, depthRange);
   packet[11] = {{0x80, 0x80, 0x80, 0x80}};
+  const float mexWidth = surface.material->mexWidth;
+  const float mexHeight = surface.material->mexHeight;
   for (unsigned i = 0; i < vertices; ++i) {
     const auto& vertex = surface.mesh[i];
+    float shiftS = 0.0f, shiftT = 0.0f;
+#if defined(SSPS2_UV_RECENTER)
+    // Keep each triangle near zero repeats. See RecenterRepeats in room_render.cpp.
+    const auto* first = &surface.mesh[i - i % 3];
+    shiftS = floorf(std::min({first[0].s, first[1].s, first[2].s}) / mexWidth) * mexWidth;
+    shiftT = floorf(std::min({first[0].t, first[1].t, first[2].t}) / mexHeight) * mexHeight;
+#endif
     packet[12 + 2 * i] = FloatQuad(vertex.point(1), vertex.point(2), vertex.point(3));
-    packet[13 + 2 * i] = FloatQuad(vertex.s, vertex.t, 0.0f);
+    packet[13 + 2 * i] = FloatQuad(vertex.s - shiftS, vertex.t - shiftT, 0.0f);
   }
   auto* gif = packet + 1 + dataQuads;
   // A second UNPACK writes the material state and a PACKED STQ/RGBA/XYZ2 tag.

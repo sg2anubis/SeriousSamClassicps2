@@ -277,6 +277,103 @@ bool PortalMightBeVisible(const RoomPortal& portal, const CameraTransform& camer
   return true;
 }
 
+// Returns the whole number of texture repeats to subtract from one polygon so
+// its coordinates start in [0, 1). REPEAT wrap makes the shift invisible. The
+// GS keeps only part of the S and T mantissa, so large repeat counts lose the
+// fractional precision it samples with. PCSX2 computes these in full floats.
+void RecenterRepeats(float* s, float* t, int stride, int count, float width, float height)
+{
+#if defined(SSPS2_UV_RECENTER)
+  float minS = s[0], minT = t[0];
+  for (int i = 1; i < count; ++i) {
+    minS = std::min(minS, s[i * stride]);
+    minT = std::min(minT, t[i * stride]);
+  }
+  const float shiftS = floorf(minS / width) * width;
+  const float shiftT = floorf(minT / height) * height;
+  for (int i = 0; i < count; ++i) {
+    s[i * stride] -= shiftS;
+    t[i * stride] -= shiftT;
+  }
+#else
+  (void)s; (void)t; (void)stride; (void)count; (void)width; (void)height;
+#endif
+}
+
+#if defined(SSPS2_UV_MAX_REPEATS)
+constexpr float MaxRepeatsPerTriangle = static_cast<float>(SSPS2_UV_MAX_REPEATS);
+#else
+constexpr float MaxRepeatsPerTriangle = 0.0f;
+#endif
+constexpr int MaxSubdivisionDepth = 10;
+
+// Splits a camera-space triangle along its longest edge in texture repeats
+// until no edge spans more than MaxRepeatsPerTriangle. The GS interpolates S,
+// T and Q with less precision than PCSX2. A long polygon that covers dozens of
+// repeats then samples the wrong texels toward its far end. Camera-space
+// midpoints are exact because position and mapping are both affine.
+template <typename Emit>
+void SubdivideByRepeats(const CameraVertex* corners, float width, float height, Emit& emit)
+{
+  struct Pending { CameraVertex v[3]; int depth; };
+  Pending stack[MaxSubdivisionDepth + 2];
+  int top = 0;
+  stack[top++] = {{corners[0], corners[1], corners[2]}, 0};
+  while (top) {
+    Pending item = stack[--top];
+    int longest = -1;
+    float span = MaxRepeatsPerTriangle;
+    if (MaxRepeatsPerTriangle > 0.0f && item.depth < MaxSubdivisionDepth) {
+      for (int edge = 0; edge < 3; ++edge) {
+        const auto& a = item.v[edge];
+        const auto& b = item.v[(edge + 1) % 3];
+        const float edgeSpan = std::max(fabsf(a.s - b.s) / width, fabsf(a.t - b.t) / height);
+        if (edgeSpan > span) {
+          span = edgeSpan;
+          longest = edge;
+        }
+      }
+    }
+    if (longest < 0) {
+      emit(item.v);
+      continue;
+    }
+    const int next = (longest + 1) % 3;
+    const int opposite = (longest + 2) % 3;
+    const auto middle = Interpolate(item.v[longest], item.v[next], 0.5f);
+    stack[top++] = {{item.v[longest], middle, item.v[opposite]}, item.depth + 1};
+    stack[top++] = {{middle, item.v[next], item.v[opposite]}, item.depth + 1};
+  }
+}
+
+void TraceRampRepeats(const DrawSurface& surface)
+{
+  static bool traced = false;
+  if (traced || surface.mesh.empty()) return;
+  traced = true;
+  const auto& material = *surface.material;
+  float minS = 1e30f, maxS = -1e30f, minT = 1e30f, maxT = -1e30f;
+  for (const auto& vertex : surface.mesh) {
+    minS = std::min(minS, vertex.s / material.mexWidth);
+    maxS = std::max(maxS, vertex.s / material.mexWidth);
+    minT = std::min(minT, vertex.t / material.mexHeight);
+    maxT = std::max(maxT, vertex.t / material.mexHeight);
+  }
+  // Repeats are printed in thousandths to avoid relying on float printf.
+  TraceRoom("SSPS2 RAMP UV: %ux%u mex=%dx%d s=[%d,%d] t=[%d,%d] milli-repeats, %u vertices, recenter=%d",
+            static_cast<unsigned>(material.texture.Width), static_cast<unsigned>(material.texture.Height),
+            static_cast<int>(material.mexWidth), static_cast<int>(material.mexHeight),
+            static_cast<int>(minS * 1000), static_cast<int>(maxS * 1000),
+            static_cast<int>(minT * 1000), static_cast<int>(maxT * 1000),
+            static_cast<unsigned>(surface.mesh.size()),
+#if defined(SSPS2_UV_RECENTER)
+            1
+#else
+            0
+#endif
+            );
+}
+
 bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* material)
 {
   for (const auto& mesh : meshes) {
@@ -478,9 +575,12 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
     (void)courtyardRamp;
 #endif
 #if defined(SSPS2_RAMP_XGKICK)
-    if (useCourtyard && courtyard_xgkick::state != courtyard_xgkick::State::Failed) {
+    // VU1 projects the stored mesh directly, so it cannot use subdivided triangles.
+    if (useCourtyard && MaxRepeatsPerTriangle <= 0.0f
+        && courtyard_xgkick::state != courtyard_xgkick::State::Failed) {
       BindRoomTexture(gs, material);
       bound = true;
+      TraceRampRepeats(surface);
       if (courtyard_xgkick::DrawMesh(gs, surface, camera, nearClip, depthBase, depthRange)
           == courtyard_xgkick::Projection::Drawn) {
         triangles += surface.mesh.size() / 3;
@@ -518,29 +618,34 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
                                      verticalHalfTangent, aperture, apertureCount);
       if (count < 3) continue;
       if (!material.texture.Width) DecodeTexture(material, material.texture.PSM == GS_PSM_CT32);
-      GSPRIMSTQPOINT projected[MaxClippedVertices];
-      for (int i = 0; i < count; ++i) {
-        const auto& v = vertices[i];
-        const float q = 1.0f / v.z;
-        const float x = gs->Width * 0.5f + camera.focal * v.x * q;
-        const float y = gs->Height * 0.5f - camera.focal * v.y * q;
-        const int depth = depthBase + static_cast<int>(Clamp(nearClip * q, 0.0f, 1.0f) * depthRange);
-        projected[i].xyz2 = vertex_to_XYZ2(gs, x, y, depth);
-        projected[i].rgbaq = color_to_RGBAQ(0x80, 0x80, 0x80, 0x80, q);
-        projected[i].stq = vertex_to_STQ(v.s * q / material.mexWidth, v.t * q / material.mexHeight);
-      }
-      for (int i = 1; i + 1 < count; ++i) {
-        if (output == RoomOutput::Immediate) {
-          batch[used++] = projected[0];
-          batch[used++] = projected[i];
-          batch[used++] = projected[i + 1];
-          if (used == VerticesPerBatch) submit();
-        } else {
-          surface.vertices.push_back(projected[0]);
-          surface.vertices.push_back(projected[i]);
-          surface.vertices.push_back(projected[i + 1]);
+      if (courtyardRamp) TraceRampRepeats(surface);
+      const auto emit = [&](CameraVertex* corners) {
+        RecenterRepeats(&corners[0].s, &corners[0].t, sizeof(CameraVertex) / sizeof(float), 3,
+                        material.mexWidth, material.mexHeight);
+        GSPRIMSTQPOINT projected[3];
+        for (int i = 0; i < 3; ++i) {
+          const auto& v = corners[i];
+          const float q = 1.0f / v.z;
+          const float x = gs->Width * 0.5f + camera.focal * v.x * q;
+          const float y = gs->Height * 0.5f - camera.focal * v.y * q;
+          const int depth = depthBase + static_cast<int>(Clamp(nearClip * q, 0.0f, 1.0f) * depthRange);
+          projected[i].xyz2 = vertex_to_XYZ2(gs, x, y, depth);
+          projected[i].rgbaq = color_to_RGBAQ(0x80, 0x80, 0x80, 0x80, q);
+          projected[i].stq = vertex_to_STQ(v.s * q / material.mexWidth, v.t * q / material.mexHeight);
         }
+        for (const auto& vertex : projected) {
+          if (output == RoomOutput::Immediate) {
+            batch[used++] = vertex;
+          } else {
+            surface.vertices.push_back(vertex);
+          }
+        }
+        if (output == RoomOutput::Immediate && used == VerticesPerBatch) submit();
         ++triangles;
+      };
+      for (int i = 1; i + 1 < count; ++i) {
+        CameraVertex corners[3] = {vertices[0], vertices[i], vertices[i + 1]};
+        SubdivideByRepeats(corners, material.mexWidth, material.mexHeight, emit);
       }
     }
     if (used != 0) submit();
