@@ -12,15 +12,20 @@
 #include <GameMP/Game.h>
 
 #include "runtime_render.h"
+#include "room_render.h"
 #include "pad_input.h"
 
 #include <debug.h>
 #include <malloc.h>
+#include <libmc.h>
 #include <loadfile.h>
 #include <sbv_patches.h>
 #include <sifrpc.h>
 #include <sio.h>
 #include <unistd.h>
+
+#include <cerrno>
+#include <cstdio>
 
 #include <algorithm>
 #include <cmath>
@@ -274,7 +279,28 @@ int main(int argc, char** argv)
     SifLoadModule("rom0:PADMAN", 0, nullptr);
     if (SifLoadModule("rom0:MCMAN", 0, nullptr) >= 0) {
       SifLoadModule("rom0:MCSERV", 0, nullptr);
-      mkdir("mc0:/SSAM", 0777);
+      // MCMAN refuses file access until a card's insertion has been seen.
+      // Two queries: the first reports the newly inserted card.
+      if (mcInit(MC_TYPE_MC) >= 0) {
+        int type = 0, freeKb = 0, format = 0, result = 0;
+        for (int query = 0; query < 2; ++query) {
+          mcGetInfo(0, 0, &type, &freeKb, &format);
+          mcSync(0, nullptr, &result);
+        }
+        char message[80];
+        snprintf(message, sizeof(message), "SSPS2 IOP: memory card 1 type %d formatted %d free %d KB, info %d",
+                 type, format, freeKb, result);
+        sio_puts(message);
+      }
+      const int made = mkdir("mc0:/SSAM", 0777);
+      if (made < 0) {
+        char message[64];
+        snprintf(message, sizeof(message), "SSPS2 IOP: mc0:/SSAM mkdir %d errno %d", made, errno);
+        sio_puts(message);
+      }
+      // Without PS2Link, the memory card is the only way to bring a log home.
+      SetTraceLogFile("mc0:/SSAM/SSPS2LOG.TXT");
+      TraceRoom("SSPS2 LOG: build " __DATE__ " " __TIME__);
     }
   }
   CTStream::EnableStreamHandling();
@@ -309,11 +335,13 @@ int main(int argc, char** argv)
       snprintf(message, sizeof(message), "SSPS2 IOP: ignored %u completions with no pending RPC", discarded);
       sio_puts(message);
     }
-    sio_puts("SSPS2 RUNTIME: PASS, engine startup and shutdown");
+    TraceRoom("SSPS2 RUNTIME: PASS, engine startup and shutdown");
+    FlushTraceLog();
     scr_printf("SSPS2 RUNTIME: PASS\n");
   } catch (const char* error) {
-    sio_puts("SSPS2 RUNTIME: FAIL");
-    sio_puts(error);
+    TraceRoom("SSPS2 RUNTIME: FAIL");
+    TraceRoom("%s", error);
+    FlushTraceLog();
     scr_printf("%s\n", error);
     return 1;
   }

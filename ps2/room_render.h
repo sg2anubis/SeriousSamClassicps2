@@ -74,6 +74,10 @@ enum class RoomOutput { Cached, Immediate };
 void CycleUvMode(int direction);
 const char* UvModeLabel();
 void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
+// Trace lines are also buffered in RAM. Once a path is set, FlushTraceLog
+// rewrites that file with the whole buffer; it blocks, so call it rarely.
+void SetTraceLogFile(const char* path);
+bool FlushTraceLog();
 RoomGraphics InitRoomGraphics(int oneshotBytes = GS_RENDER_QUEUE_OS_POOLSIZE,
                               int persistentBytes = GS_RENDER_QUEUE_PER_POOLSIZE);
 CameraTransform MakeRoomCamera(GSGLOBAL* gs, const FLOAT3D& eye, float heading, float pitch);

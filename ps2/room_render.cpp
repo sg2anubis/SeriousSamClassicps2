@@ -18,6 +18,9 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
 
 #include "indexed_courtyard.h"
 #if defined(SSPS2_RAMP_XGKICK)
@@ -426,6 +429,33 @@ const char* UvModeLabel()
   return UvModes[uvMode].label;
 }
 
+namespace {
+// Trace lines are kept in RAM and written to the memory card only on request,
+// because memory card writes block the game for a noticeable time.
+constexpr std::size_t TraceLogBytes = 48 * 1024;
+char traceLog[TraceLogBytes];
+std::size_t traceLogUsed = 0;
+bool traceLogDirty = false;
+const char* traceLogPath = nullptr;
+
+void AppendTraceLog(const char* line)
+{
+  const std::size_t length = std::min(std::strlen(line), TraceLogBytes / 4);
+  if (traceLogUsed + length + 1 > TraceLogBytes) {
+    // Drop the oldest half, cut at a line boundary.
+    const char* keep = traceLog + traceLogUsed / 2;
+    const void* newline = std::memchr(keep, '\n', traceLog + traceLogUsed - keep);
+    keep = newline ? static_cast<const char*>(newline) + 1 : traceLog + traceLogUsed;
+    traceLogUsed = static_cast<std::size_t>(traceLog + traceLogUsed - keep);
+    std::memmove(traceLog, keep, traceLogUsed);
+  }
+  std::memcpy(traceLog + traceLogUsed, line, length);
+  traceLogUsed += length;
+  traceLog[traceLogUsed++] = '\n';
+  traceLogDirty = true;
+}
+} // namespace
+
 void TraceRoom(const char* format, ...)
 {
   char line[256];
@@ -434,6 +464,30 @@ void TraceRoom(const char* format, ...)
   vsnprintf(line, sizeof(line), format, args);
   va_end(args);
   sio_puts(line);
+  AppendTraceLog(line);
+}
+
+void SetTraceLogFile(const char* path)
+{
+  traceLogPath = path;
+}
+
+bool FlushTraceLog()
+{
+  if (!traceLogPath || !traceLogDirty) return false;
+  FILE* const file = std::fopen(traceLogPath, "wb");
+  if (!file) {
+    char message[96];
+    snprintf(message, sizeof(message), "SSPS2 LOG: could not open %s (errno %d)", traceLogPath, errno);
+    sio_puts(message);
+    traceLogPath = nullptr;
+    return false;
+  }
+  const bool written = std::fwrite(traceLog, 1, traceLogUsed, file) == traceLogUsed;
+  const bool closed = std::fclose(file) == 0;
+  traceLogDirty = !(written && closed);
+  if (traceLogDirty) sio_puts("SSPS2 LOG: memory card write failed");
+  return !traceLogDirty;
 }
 
 RoomGraphics InitRoomGraphics(int oneshotBytes, int persistentBytes)

@@ -31,6 +31,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 The XGKICK mesh path ([courtyard_xgkick.h](courtyard_xgkick.h)) draws stored, unsplit vertices. It runs only in the two uncapped modes. Every 5 seconds the log prints `SSPS2 STATS: fps, worst ms, triangles, sector, mode, heap`. A one-time `SSPS2 RAMP UV:` line logs the ramp's repeat range.
 
+**Memory card log (.15):** the owner has no network adapter yet and boots through OPL, which owns the USB port, so the game can't write to a flash drive. Instead every `TraceRoom` line is kept in a 48 KB RAM buffer (oldest half dropped when full). When booted from disc, the buffer is written to `mc0:/SSAM/SSPS2LOG.TXT` on every UV mode change, every 60 s of play, when Start ends the session, and on PASS/FAIL. Each write rewrites the whole file and blocks briefly; the frame timer is reset after it so the write doesn't show up as a slow frame. The owner copies the file to USB with wLaunchELF. Startup now calls `mcInit`/`mcGetInfo` (libmc) before touching mc0, because MCMAN rejects file access until it has seen the card's insertion. The engine's own `mc0:/SSAM/SeriousSam.log` is written with fflush on every line; watch it as a possible source of hitches.
+
 **Disc history:**
 
 | Disc ID | What changed | Result |
@@ -39,11 +41,12 @@ The XGKICK mesh path ([courtyard_xgkick.h](courtyard_xgkick.h)) draws stored, un
 | SSAM_000.11 | VU1 projects and XGKICKs directly (PATH1) | PCSX2 good, hardware streaks |
 | SSAM_000.12 | .09 path with direct 16-bit courtyard textures | Owner said "same" (probably still streaks) |
 | SSAM_000.13 | b3aab19: split to ≤4 repeats + recenter | Not hardware-tested. About 8 FPS in PCSX2, so it was replaced |
-| SSAM_000.14 | feb7702: runtime UV sweep above. ISO sha256 `21bb008386f9299bfafade782398c1b4e3af0877efe1cd175f2bd76d0e3e4315` | **Waiting on the owner's hardware test** |
+| SSAM_000.14 | feb7702: runtime UV sweep above. ISO sha256 `21bb008386f9299bfafade782398c1b4e3af0877efe1cd175f2bd76d0e3e4315` | Superseded by .15 before testing |
+| SSAM_000.15 | .14 plus the memory card log. ISO sha256 `009ba9d637fe49194bbd2b1de7feb90761c0b53c8d0b092f077570bda12c7457` | **Waiting on the owner's hardware test and SSPS2LOG.TXT** |
 
 ## Next steps
 
-1. **Read the .14 hardware result.** For each mode, it should say whether the ramp streaks, whether there are seams, and the on-screen FPS. ORIGINAL must still streak, or the test view is wrong.
+1. **Read the .15 hardware result** and the owner's `SSPS2LOG.TXT` (FPS, worst frame and triangles per mode are in its STATS lines). For each mode the owner reports whether the ramp streaks and whether there are seams. ORIGINAL must still streak, or the test view is wrong.
    - If the capped modes are clean and WHOLE+SHIFT is not, the per-triangle span is the cause. Keep the cheapest clean cap.
    - If UV +-1920 is clean, make it the default (fewest extra triangles).
    - If a clean result depends on the cap (512 clean, 1920 not), the limit is lower than ±2,047. Note where it changes.
@@ -83,6 +86,7 @@ PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
 
 - The runner needs PCSX2, Xvfb, xauth, xdotool, xwd. The ISO packer needs genisoimage. On the VM, xdotool and genisoimage aren't installed system-wide; their .debs are in `~/codex-work/x11-tools` and `~/codex-work/ss-iso-rrK20q/iso-tools`. Extract them and set PATH/LD_LIBRARY_PATH.
 - Fixture (owner's private files, never commit): `~/codex-work/ps2-xgkick-clean-IxSbRa/extracted/Serious Sam PS2 XGKICK`, verified by its SHA256SUMS.txt. For a host run put the ELF beside the assets and omit `PCSX2_MEDIA`.
+- PCSX2 creates blank (unformatted) memory cards, so mc0 writes fail in a fresh headless profile. Copy a formatted card into `$profile/memcards/Mcd001.ps2` before launch; Codex's save tests left some under `~/codex-work/ss-iso-rrK20q/save-runs/`. `strings` on the card image shows the log text.
 - Fixed-camera PCSX2 baseline: 40 warm-up and 120 measured frames, whole scene about 30 FPS. Triangle counts are reliable in PCSX2; FPS is noisy.
 
 ## References
@@ -96,6 +100,7 @@ PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
 
 Newest first. One line per session: date, agent, what changed, commit.
 
+- 2026-12-10, Claude: SSAM_000.15, trace log saved to the memory card for OPL testing without a network adapter. Verified in PCSX2 from disc with a formatted card and a full D-pad sweep.
 - 2026-12-10, Claude: built SSAM_000.14 with the runtime UV sweep, HUD FPS label and STATS logging (feb7702). Turned this file into the shared handoff and added the hardware guide in docs/.
 - 2026-12-10, Claude: texel subdivision and recentering, SSAM_000.13 (b3aab19).
 - Before 2026-12-10, Codex: .09–.12 ramp experiments, VU1 readback and XGKICK paths, handoff (2a152cb).

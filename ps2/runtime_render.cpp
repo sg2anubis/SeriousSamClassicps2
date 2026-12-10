@@ -313,6 +313,12 @@ void PlayLoadedSession(CGame& game)
     const bool down = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2Down) != 0;
     if (up && !upHeld) CycleUvMode(1);
     if (down && !downHeld) CycleUvMode(-1);
+    // Save the log to the memory card when the mode changes, so each test
+    // leaves a record even if the console is switched off afterwards.
+    // Don't count the write against the next frame's time.
+    if (((up && !upHeld) || (down && !downHeld)) && FlushTraceLog()) {
+      lastFrame = _pTimer->GetHighPrecisionTimer();
+    }
     upHeld = up;
     downHeld = down;
     auto* const input = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
@@ -372,6 +378,7 @@ void PlayLoadedSession(CGame& game)
                     fps, worstFrameMs, triangles, static_cast<long>(sector ? sector->bsc_iInWorld : -1),
                     UvModeLabel(), static_cast<long>(mallinfo().uordblks));
         }
+        if (statsSeconds % 60 == 0 && FlushTraceLog()) lastFrame = _pTimer->GetHighPrecisionTimer();
         fpsFrames = 0;
         worstFrameMs = 0;
         fpsStart = now;
@@ -416,4 +423,5 @@ void PlayLoadedSession(CGame& game)
             static_cast<double>(lastView.pl_PositionVector(2)),
             static_cast<double>(lastView.pl_PositionVector(3)),
             static_cast<double>(lastView.pl_OrientationAngle(1)));
+  FlushTraceLog();
 }
