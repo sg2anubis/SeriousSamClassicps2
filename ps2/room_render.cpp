@@ -563,11 +563,33 @@ bool FlushTraceLog()
   return !traceLogDirty;
 }
 
+namespace {
+RoomVideoMode roomVideoMode = RoomVideoMode::Standard;
+}
+
+void SetRoomVideoMode(RoomVideoMode mode)
+{
+  roomVideoMode = mode;
+}
+
 RoomGraphics InitRoomGraphics(int oneshotBytes, int persistentBytes)
 {
   GSGLOBAL* const gs = gsKit_init_global_custom(oneshotBytes, persistentBytes);
   if (!gs) throw "could not allocate GS state";
   RoomGraphics context(gs, gsKit_deinit_global);
+  if (roomVideoMode == RoomVideoMode::HalfResolution) {
+    gs->Width /= 2;
+    gs->Height /= 2;
+  } else if (roomVideoMode == RoomVideoMode::Progressive480) {
+    gs->Mode = GS_MODE_DTV_480P;
+    gs->Interlace = GS_NONINTERLACED;
+    gs->Field = GS_FRAME;
+    gs->Width = 640;
+    gs->Height = 448;
+  }
+  TraceRoom("SSPS2 VIDEO: %ux%u framebuffer, %s output",
+            static_cast<unsigned>(gs->Width), static_cast<unsigned>(gs->Height),
+            gs->Mode == GS_MODE_DTV_480P ? "480p" : gs->Mode == GS_MODE_PAL ? "576i" : "480i");
   gs->PSM = GS_PSM_CT16;
   gs->PSMZ = GS_PSMZ_16;
   gs->ZBuffering = GS_SETTING_ON;
@@ -576,6 +598,16 @@ RoomGraphics InitRoomGraphics(int oneshotBytes, int persistentBytes)
               D_CTRL_STD_OFF, D_CTRL_RCYC_8, 1 << DMA_CHANNEL_GIF);
   dmaKit_chan_init(DMA_CHANNEL_GIF);
   gsKit_init_screen(gs);
+  if (roomVideoMode == RoomVideoMode::HalfResolution) {
+    // Match the standard display width. gsKit's integer magnification would
+    // otherwise make the half-width framebuffer fill more of the TV raster.
+    const int standardWidth = gs->Width * 2;
+    const int displayWidth = gs->DW / standardWidth * standardWidth;
+    gs->StartX += (gs->DW - displayWidth) / 2;
+    gs->DW = displayWidth;
+    gs->MagH = displayWidth / gs->Width - 1;
+    gsKit_set_display_offset(gs, 0, 0);
+  }
   gsKit_mode_switch(gs, GS_ONESHOT);
   gsKit_set_test(gs, GS_ATEST_OFF);
   gsKit_set_test(gs, GS_ZTEST_ON);

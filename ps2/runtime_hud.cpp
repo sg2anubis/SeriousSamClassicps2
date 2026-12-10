@@ -125,13 +125,19 @@ unsigned RuntimeHud::Draw(const RuntimeHudView& view)
   }
   DrawHUD(&player, &drawPort, FALSE);
   if (view.fps || view.diagnostic) {
-    CTString label;
-    label.PrintF("%u FPS  %u MS MAX  %u MS BUSY  %s%s", view.fps, view.worstFrameMs, view.busyMs,
+    CTString timing, video;
+    timing.PrintF("%u FPS  %u MS MAX  %u MS BUSY", view.fps, view.worstFrameMs, view.busyMs);
+    video.PrintF("%uX%u %s  %s%s", static_cast<unsigned>(graphics->Width),
+                 static_cast<unsigned>(graphics->Height),
+                 graphics->Mode == GS_MODE_DTV_480P ? "480P" : graphics->Mode == GS_MODE_PAL ? "576I" : "480I",
                  view.diagnostic ? view.diagnostic : "", view.vu1Projection ? "  VU1" : "");
     drawPort.SetFont(_pfdConsoleFont);
     drawPort.SetTextScaling(1.0f);
     drawPort.SetTextAspect(1.0f);
-    drawPort.PutText(label, 48, 34, C_WHITE | 0xff);
+    const int left = graphics->Width < 640 ? 24 : 48;
+    const int top = graphics->Height < 400 ? 20 : 34;
+    drawPort.PutText(timing, left, top, C_WHITE | 0xff);
+    drawPort.PutText(video, left, top + 12, C_WHITE | 0xff);
   }
   return context.triangles;
 }

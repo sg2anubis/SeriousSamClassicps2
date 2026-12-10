@@ -47,6 +47,22 @@ constexpr bool PlayByDefault = true;
 constexpr bool PlayByDefault = false;
 #endif
 
+RoomVideoMode ReadStartupVideoMode()
+{
+  scr_printf("Serious Sam PS2 video test\n"
+             "L1: half-res interlaced    R1: 480p (compatible input)\n"
+             "X or no button: standard interlaced\n");
+  TraceRoom("SSPS2 VIDEO: waiting for startup selection");
+  for (int i = 0; i < 100; ++i) {
+    const auto pad = PS2ReadPad(0);
+    if (pad.Pressed(PS2L1)) return RoomVideoMode::HalfResolution;
+    if (pad.Pressed(PS2R1)) return RoomVideoMode::Progressive480;
+    if (pad.Pressed(PS2Cross)) break;
+    usleep(30000);
+  }
+  return RoomVideoMode::Standard;
+}
+
 SessionMode ReadSessionMode()
 {
   const CTString path = _fnmApplicationPath + "runtime-session.txt";
@@ -314,6 +330,7 @@ int main(int argc, char** argv)
       throw "missing linked gameplay symbols";
     }
     sio_puts("SSPS2 RUNTIME: registered Player and GAME_Create");
+    if (PlayByDefault) SetRoomVideoMode(ReadStartupVideoMode());
     const SessionMode mode = ReadSessionMode();
     const CTFileName world = mode == SessionMode::Resume ? CTFileName() : ReadWorldName();
     if (mode != SessionMode::None) {
