@@ -1,0 +1,101 @@
+# Serious Sam PS2 handoff
+
+This is the shared handoff for every agent working on the port (Claude Code, Codex, or anyone else). Read it before starting. Update it before you stop: change **Current state** and **Next steps**, then add a line to **Log**. Keep it short and factual; put long research in [docs/](docs/).
+
+Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamClassicps2/tree/ps2-engine-bringup) of sg2anubis/SeriousSamClassicps2. [PORT_PLAN.md](PORT_PLAN.md) describes the original milestones.
+
+## Rules
+
+- Keep the Dreamcast repository (remote `dreamcast`) read-only.
+- Never commit game data, ISOs, BIOS dumps, or the owner's manuals, samples and SDK archives. ISOs go in `ps2/out/`, which is ignored. Those files stay in the owner's storage.
+- PCSX2 hides this bug and does not report real performance. A real PS2 is the acceptance test. Record the disc ID, commit, and ISO SHA-256 for every hardware build.
+- One hypothesis per hardware build, or a runtime switch that tests several on one disc, as in .14.
+- Commit as the existing author (`sg2anubis`); don't change global git config.
+
+## Current state (2026-12-10)
+
+**Bug:** perspective texture streaks on the first stone ramp in the Hatshepsut courtyard. They appear on a real PS2 but never in PCSX2, in both GIF submission paths, with indexed and direct 16-bit textures.
+
+**Leading hypothesis:** the texture coordinates are too large for the GS. The ramp floor (Floor1.tex, 128×128) spans about 76 repeats in S, roughly 5,500–9,600 texels. The GS truncates the low S/T/Q mantissa bits and, per the GS manual §3.4.4–3.4.5, only handles about ±2,047 texels. PCSX2 applies its truncation only to sprites and constant-Z draws, so a perspective floor looks correct there. **Not confirmed on hardware yet.**
+
+**Fix under test (feb7702, disc SSAM_000.14):** in [room_render.cpp](room_render.cpp), `SubdivideByRepeats` splits each clipped triangle along its longest edge until it fits a texel cap. `RecenterRepeats` then shifts each piece by whole repeats, which is invisible under REPEAT wrap. The cap is a runtime mode. **D-pad Up/Down** cycles it, and the label under the top-left HUD shows `FPS  worst-ms MAX  mode`:
+
+| Mode | Behaviour | Courtyard triangles (PCSX2) |
+|---|---|---|
+| UV 1920 (default) | Pieces within [0, 1920) texels | ~1,325 |
+| UV +-1920 | Centred on zero, needs negative coordinates to work | ~839 |
+| UV 1024 | Tighter cap | ~3,007 |
+| UV 512 | Tightest (same cost as .13) | ~10,327 |
+| UV WHOLE+SHIFT | No split, whole-repeat shift only | ~746 |
+| UV ORIGINAL | Old behaviour, should still streak | ~746 |
+
+The XGKICK mesh path ([courtyard_xgkick.h](courtyard_xgkick.h)) draws stored, unsplit vertices. It runs only in the two uncapped modes. Every 5 seconds the log prints `SSPS2 STATS: fps, worst ms, triangles, sector, mode, heap`. A one-time `SSPS2 RAMP UV:` line logs the ramp's repeat range.
+
+**Disc history:**
+
+| Disc ID | What changed | Result |
+|---|---|---|
+| SSAM_000.09 | VU1 transform, EE readback, PATH3 | PCSX2 good, hardware streaks |
+| SSAM_000.11 | VU1 projects and XGKICKs directly (PATH1) | PCSX2 good, hardware streaks |
+| SSAM_000.12 | .09 path with direct 16-bit courtyard textures | Owner said "same" (probably still streaks) |
+| SSAM_000.13 | b3aab19: split to ≤4 repeats + recenter | Not hardware-tested. About 8 FPS in PCSX2, so it was replaced |
+| SSAM_000.14 | feb7702: runtime UV sweep above. ISO sha256 `21bb008386f9299bfafade782398c1b4e3af0877efe1cd175f2bd76d0e3e4315` | **Waiting on the owner's hardware test** |
+
+## Next steps
+
+1. **Read the .14 hardware result.** For each mode, it should say whether the ramp streaks, whether there are seams, and the on-screen FPS. ORIGINAL must still streak, or the test view is wrong.
+   - If the capped modes are clean and WHOLE+SHIFT is not, the per-triangle span is the cause. Keep the cheapest clean cap.
+   - If UV +-1920 is clean, make it the default (fewest extra triangles).
+   - If a clean result depends on the cap (512 clean, 1920 not), the limit is lower than ±2,047. Note where it changes.
+   - If nothing fixes it, the cause isn't coordinate magnitude. Go back to TEX0/TEX1/CLAMP, TBW and the upload layout (old isolation list in git history of this file).
+2. **Bake the fix into the mesh cache.** Split and rebase static brush meshes once, when the cached mesh is built in [runtime_brushes.cpp](runtime_brushes.cpp), rather than every frame. Then the EE and VU1/XGKICK paths draw the same safe data, and the per-frame cost goes away.
+3. **Hardware profiling loop.** The owner's network adapter arrives the weekend of 2026-12-12. Set up PS2Link + ps2client so the ELF loads over Ethernet and `SSPS2 STATS` lines stream to the PC. Measure on the console before any big rewrite.
+4. **Performance, after measuring** (ranked in [docs/PS2_HARDWARE_GUIDE.md](docs/PS2_HARDWARE_GUIDE.md)): static world geometry as pre-built VIF packets run by a double-buffered VU1 program over PATH1 (librw-style). Then indexed T8/T4 textures, sorted by texture, with early uploads and mipmaps. Then remove `double` from hot paths (the EE emulates it in software) and keep DMA data cache-coherent (`SyncDCache`).
+
+## Source map
+
+- [room_render.cpp](room_render.cpp): texture decode, brush UVs, clipping, UV subdivision/recentering, projection, submission. `UvModes[]`, `CycleUvMode`, `UvModeLabel`.
+- [runtime_render.cpp](runtime_render.cpp): play loop. D-pad mode switch, worst-frame tracking, `SSPS2 STATS` logging.
+- [runtime_hud.cpp](runtime_hud.cpp) / [runtime_hud.h](runtime_hud.h): HUD and the FPS/mode label.
+- [runtime_brushes.cpp](runtime_brushes.cpp): ramp experiment is brush entity 14 in camera sector 54. Byte-bounded brush mesh cache.
+- [indexed_courtyard.h](indexed_courtyard.h): indexed courtyard textures and palette quantization.
+- [courtyard_vu1.h](courtyard_vu1.h)/[.dsm](courtyard_vu1.dsm): VU1 readback route. VU1 data at EE address 0x1100c000, microcode at 0x11008000.
+- [courtyard_xgkick.h](courtyard_xgkick.h)/[.dsm](courtyard_xgkick.dsm): VU1 XGKICK route. Regenerate headers with [regenerate-courtyard-vu.sh](regenerate-courtyard-vu.sh) after editing assembly.
+- [RuntimeBuild.cmake](RuntimeBuild.cmake): `SSPS2_RAMP_PATH` (ee / readback / xgkick, default xgkick) and `SSPS2_COURTYARD_DIRECT16`.
+
+## Build and test
+
+Toolchain on the VM: EE GCC 15.2.0, PS2SDK 50896537637a35f7df44585803bbbc5026e65b23, gsKit 8ef73d05f022d14b3ded7c70cba670fe333ed61a. Export PS2DEV, PS2SDK and GSKIT and put the EE tools on PATH. See [README.md](README.md) for native entity code generation and [build-vorbis.sh](build-vorbis.sh) for audio.
+
+~~~sh
+cmake -S ps2 -B ps2/build \
+  -DCMAKE_TOOLCHAIN_FILE="$PS2DEV/share/ps2dev.cmake" \
+  -DSSPS2_RAMP_PATH=ee \
+  -DPS2_VORBIS_PREFIX="$HOME/codex-work/ps2-vorbis-script-M9aU95/prefix"
+cmake --build ps2/build --target serioussam-ps2 --parallel
+ps2/pack-courtyard-iso.sh ps2/build/serioussam-ps2.elf "$FIXTURE" ps2/out/ssam-NEXT.iso SSAM_000.15 SSAM_LABEL
+PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
+  bash ps2/run-pcsx2-headless.sh "$BIOS" ps2/out/ssam-NEXT.iso /tmp/ssam-runs \
+  'SSPS2 RUNTIME: PASS' 'SSPS2 PLAY: first-person model rendered'
+~~~
+
+.14 was built with `SSPS2_RAMP_PATH=ee`. The xgkick configuration has not been rebuilt since feb7702.
+
+- The runner needs PCSX2, Xvfb, xauth, xdotool, xwd. The ISO packer needs genisoimage. On the VM, xdotool and genisoimage aren't installed system-wide; their .debs are in `~/codex-work/x11-tools` and `~/codex-work/ss-iso-rrK20q/iso-tools`. Extract them and set PATH/LD_LIBRARY_PATH.
+- Fixture (owner's private files, never commit): `~/codex-work/ps2-xgkick-clean-IxSbRa/extracted/Serious Sam PS2 XGKICK`, verified by its SHA256SUMS.txt. For a host run put the ELF beside the assets and omit `PCSX2_MEDIA`.
+- Fixed-camera PCSX2 baseline: 40 warm-up and 120 measured frames, whole scene about 30 FPS. Triangle counts are reliable in PCSX2; FPS is noisy.
+
+## References
+
+- [docs/PS2_HARDWARE_GUIDE.md](docs/PS2_HARDWARE_GUIDE.md): ranked hardware research with citations (GS precision, VU1 pipelines, DMA, caches, profiling).
+- [librw](https://github.com/aap/librw) (reviewed at 18532c2) for a RenderWare-style VU1 pipeline. Read-only reference.
+- The owner's PlayStation 2 folder in Drive has the EE, VU and GS manuals and the RenderWare PS2 guide. EE manual pp. 111–113 and VU manual pp. 52 and 196 cover GIF sync and XGKICK; EE manual p. 153 covers PACKED-mode Q.
+- Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
+
+## Log
+
+Newest first. One line per session: date, agent, what changed, commit.
+
+- 2026-12-10, Claude: built SSAM_000.14 with the runtime UV sweep, HUD FPS label and STATS logging (feb7702). Turned this file into the shared handoff and added the hardware guide in docs/.
+- 2026-12-10, Claude: texel subdivision and recentering, SSAM_000.13 (b3aab19).
+- Before 2026-12-10, Codex: .09–.12 ramp experiments, VU1 readback and XGKICK paths, handoff (2a152cb).
