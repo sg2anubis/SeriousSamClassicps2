@@ -39,7 +39,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 | UV WHOLE+SHIFT | No split, whole-repeat shift only | ~746 |
 | UV ORIGINAL | Old behaviour, should still streak | ~746 |
 
-**Cached ramp on VU1 (.17, ef4bebf):** The default UV +-1920 mode splits and centers the selected opaque Floor1.tex brush batch on cache insertion. The unchanged comparison modes still use the original mesh. The cached batch has 8 triangles (24 vertices), up from 4. When the batch fits the view frustum, VU1 projects it and submits through GIF Path 1 with XGKICK. The EE clips the same cached vertices when needed. PCSX2 confirmed the cached projection marker and a complete gameplay smoke test. The HUD moves inward and displays VU1 during frames with direct VU1 projection. Physical verification is pending. Every 5 seconds the log prints `SSPS2 STATS: fps, worst ms, triangles, sector, mode, heap`. A one-time `SSPS2 RAMP UV:` line logs the ramp's repeat range.
+**Cached ramp on VU1 (.17, ef4bebf):** The default UV +-1920 mode splits and centers the selected opaque Floor1.tex brush batch on cache insertion. The unchanged comparison modes still use the original mesh. The cached batch has 8 triangles (24 vertices), up from 4. When the batch fits the view frustum, VU1 projects it and submits through GIF Path 1 with XGKICK. The EE clips the same cached vertices when needed. PCSX2 confirmed the cached projection marker and a complete gameplay smoke test. The HUD moves inward and displays VU1 during frames with direct VU1 projection. The owner’s opening-platform photo on a physical PS2 shows UV +-1920 and VU1 active, with 20 FPS, about 39 ms BUSY, and 51 ms MAX. The ramp has no obvious long streaks in the still. The owner says the live TV image looks worse. The photo does not identify the disc or show the enemy encounter. Every 5 seconds the log prints `SSPS2 STATS: fps, worst ms, triangles, sector, mode, heap`. A one-time `SSPS2 RAMP UV:` line logs the ramp's repeat range.
 
 **Partial enemy models on the first ramp (.18, 95ea95a):** The owner reports missing bodies or whole enemies. A baseline PCSX2 climb spawned Rocketmen, registered damage, and logged the model triangle budget dropping their body and attachments. The new renderer allocates the existing budget to visible live enemies before effects and scenery models, selects a coarser complete model tree when needed, and stops drawing attachments if their parent submitted no geometry. The ISO playthrough logged a fitted 420-triangle tree and captured two Rocketman bodies on the ramp. Hardware verification is pending. Sector visibility and asset availability remain possible explanations for other missing enemies.
 
@@ -61,7 +61,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-1. **Test .17 on the physical PS2.** Match the .15/.16 view and check the ramp for streaks and split seams. Record the HUD's FPS, BUSY, worst frame and VU1 indicator. Look around or walk up the ramp to exercise both the direct projection and EE clipping paths.
+1. **Follow up on the physical PS2 report.** Confirm the disc ID and whether the worse live image is moving texture shimmer, persistent streaks, or frame pacing. Match the .16 view and compare BUSY and MAX. Look around or walk up the ramp to exercise both direct projection and EE clipping.
    - For .18, walk uphill into the first Rocketman fight and check that each attacking enemy has a visible body. Compare the same route on .17 if needed.
 2. **Profile before expanding batches.** The opening ramp's cached geometry has a working Path 1 route in PCSX2. Use the hardware result before extending the cache to other materials or moving more work to VU1. The memory-card log remains a lower priority. Compare the sky background with PCSX2 before calling it a hardware bug.
 3. **Hardware profiling loop.** The owner's network adapter arrives the weekend of 2026-12-12. Set up PS2Link + ps2client so the ELF loads over Ethernet and `SSPS2 STATS` lines stream to the PC. Measure on the console before any big rewrite.
@@ -112,6 +112,7 @@ PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
 
 Newest first. One line per session: date, agent, what changed, commit.
 
+- 2026-12-10, owner: opening-platform photo 1000004127.jpg shows UV +-1920 and VU1 active on hardware. Owner reports worse live appearance than in the photo. Disc ID and enemy visibility are unconfirmed.
 - 2026-12-10, Codex: traced ramp enemy rendering to the triangle budget and tested .18 model-budget sharing in PCSX2 (95ea95a).
 - 2026-12-10, Codex: .17 cached centered ramp UVs, confirmed 24-vertex cached VU1 projection in PCSX2 and moved the HUD inward (ef4bebf).
 - 2026-12-10, Claude: SSAM_000.16, UV +-1920 default and HUD BUSY time. PCSX2 disc run passes with all six modes.
