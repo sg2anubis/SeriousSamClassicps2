@@ -17,6 +17,7 @@ private:
   void AppendModel(CModelObject& model, const CPlacement3D& placement, INDEX mipIndex,
                    RoomScene& scene, INDEX& trianglesLeft);
   void AppendModelTree(CModelObject& model, const CPlacement3D& placement,
-                       RoomScene& scene, INDEX& trianglesLeft, unsigned depth, const FLOAT* mipFactor);
+                       RoomScene& scene, INDEX& trianglesLeft, unsigned depth, const FLOAT* mipFactor, INDEX coarser = 0,
+                       bool requireBody = false);
   std::vector<FLOAT3D> points;
 };

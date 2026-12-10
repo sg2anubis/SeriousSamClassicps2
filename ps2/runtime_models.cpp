@@ -44,6 +44,30 @@ std::vector<DrawSurface>* ModelSurfaces(RoomScene& scene, const CTFileName& name
   return &scene.models.back().surfaces;
 }
 
+INDEX ModelMip(CModelObject& model, const CModelData& data, const FLOAT* factor, INDEX coarser)
+{
+  const INDEX mip = factor ? model.GetMipModel(*factor) : 0;
+  if (!coarser || !model.IsAutoMipModeling() || mip < 0 || mip >= data.md_MipCt) return mip;
+  return Min(mip + coarser, data.md_MipCt - 1);
+}
+
+INDEX ModelTreeTriangles(CModelObject& model, FLOAT factor, INDEX coarser, unsigned depth = 0)
+{
+  const auto* data = model.GetData();
+  if (!data || data->md_MipCt < 1 || !model.IsModelVisible(factor)) return 0;
+  const INDEX mip = ModelMip(model, *data, &factor, coarser);
+  INDEX triangles = 0;
+  if (mip >= 0 && mip < data->md_MipCt) {
+    triangles = Max(INDEX(0), data->md_MipInfos[mip].mmpi_ctTriangles);
+  }
+  if (depth < 4) {
+    FOREACHINLIST(CAttachmentModelObject, amo_lnInMain, model.mo_lhAttachments, attachment) {
+      triangles += ModelTreeTriangles(attachment->amo_moModelObject, factor, coarser, depth + 1);
+    }
+  }
+  return triangles;
+}
+
 void ClearModelVertices(RoomScene& scene)
 {
   for (auto& mesh : scene.models) {
@@ -71,7 +95,15 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
   const float horizontal = gs->Width * 0.5f / camera.focal;
   const float vertical = gs->Height * 0.5f / camera.focal;
 
-  const auto appendEntity = [&](CEntity* entity) {
+  struct Candidate {
+    CModelObject* model;
+    CPlacement3D placement;
+    float factor;
+    float depth;
+    bool enemy;
+  };
+  std::vector<Candidate> candidates;
+  const auto collectEntity = [&](CEntity* entity) {
     if (entity == viewer || entity->GetRenderType() != CEntity::RT_MODEL
         || (entity->en_ulFlags & (ENF_BACKGROUND | ENF_DELETED | ENF_HIDDEN))) return;
     const CPlacement3D placement = entity->GetLerpedPlacement();
@@ -89,20 +121,62 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
 
     float factor = Log2(1024.0f * Max(center(3), 0.12f) / camera.focal);
     entity->AdjustMipFactor(factor);
-    AppendModelTree(*model, placement, scene, trianglesLeft, 0, &factor);
+    if (priorityActor) {
+      AppendModelTree(*model, placement, scene, trianglesLeft, 0, &factor);
+      return;
+    }
+    if (!model->IsModelVisible(factor)) return;
+    const bool enemy = (entity->en_ulFlags & ENF_ALIVE) && IsDerivedFromClass(entity, "Enemy Base");
+    candidates.push_back({model, placement, factor, center(3), enemy});
   };
   if (priorityActor) {
     FOREACHDSTOFSRC(sector.bsc_rsEntities, CEntity, en_rdSectors, entity)
       if (entity == priorityActor) {
-        appendEntity(entity);
+        collectEntity(entity);
         break;
       }
     ENDFOR
   }
   FOREACHDSTOFSRC(sector.bsc_rsEntities, CEntity, en_rdSectors, entity)
     if (trianglesLeft == 0) break;
-    if (entity != priorityActor) appendEntity(entity);
+    if (entity != priorityActor) collectEntity(entity);
   ENDFOR
+
+  std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
+    if (a.enemy != b.enemy) return a.enemy;
+    return a.enemy && a.depth < b.depth;
+  });
+  INDEX enemiesLeft = std::count_if(candidates.begin(), candidates.end(), [](const Candidate& item) {
+    return item.enemy;
+  });
+  for (const auto& item : candidates) {
+    if (trianglesLeft == 0) break;
+    if (!item.enemy) {
+      AppendModelTree(*item.model, item.placement, scene, trianglesLeft, 0, &item.factor);
+      continue;
+    }
+
+    // Split the remaining enemy budget before decorations draw. Choose a LOD
+    // for the whole model tree, so a small attachment can't outlive its body.
+    INDEX share = trianglesLeft / enemiesLeft--;
+    for (INDEX coarser = 0; coarser < MAX_MODELMIPS; ++coarser) {
+      const INDEX needed = ModelTreeTriangles(*item.model, item.factor, coarser);
+      if (needed <= 0) break;
+      if (needed > share) continue;
+      const INDEX available = share;
+      AppendModelTree(*item.model, item.placement, scene, share, 0, &item.factor, coarser, true);
+      trianglesLeft -= available - share;
+      if (coarser && available != share) {
+        static bool traced = false;
+        if (!traced) {
+          TraceRoom("SSPS2 ENEMY LOD: fitted full model tree at +%ld mip levels (%ld triangles budgeted)",
+                    static_cast<long>(coarser), static_cast<long>(needed));
+          traced = true;
+        }
+      }
+      break;
+    }
+  }
   return ProjectModelSurfaces(gs, camera, scene, RoomDepth::World, 0.12f);
 }
 
@@ -172,16 +246,19 @@ void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placeme
 }
 
 void RuntimeModels::AppendModelTree(CModelObject& model, const CPlacement3D& placement,
-                                    RoomScene& scene, INDEX& trianglesLeft, unsigned depth, const FLOAT* mipFactor)
+                                    RoomScene& scene, INDEX& trianglesLeft, unsigned depth, const FLOAT* mipFactor,
+                                    INDEX coarser, bool requireBody)
 {
   const auto* data = model.GetData();
   if (!data || data->md_MipCt < 1 || (mipFactor && !model.IsModelVisible(*mipFactor))) return;
-  AppendModel(model, placement, mipFactor ? model.GetMipModel(*mipFactor) : 0, scene, trianglesLeft);
-  if (depth == 4 || trianglesLeft == 0) return;
+  const INDEX previous = trianglesLeft;
+  AppendModel(model, placement, ModelMip(model, *data, mipFactor, coarser), scene, trianglesLeft);
+  if (depth == 4 || trianglesLeft == 0 || (requireBody && trianglesLeft == previous)) return;
   FOREACHINLIST(CAttachmentModelObject, amo_lnInMain, model.mo_lhAttachments, attachment) {
     auto attached = model.GetAttachmentPlacement(*attachment);
     attached.RelativeToAbsoluteSmooth(placement);
-    AppendModelTree(attachment->amo_moModelObject, attached, scene, trianglesLeft, depth + 1, mipFactor);
+    AppendModelTree(attachment->amo_moModelObject, attached, scene, trianglesLeft, depth + 1, mipFactor,
+                    coarser, requireBody);
   }
 }
 
