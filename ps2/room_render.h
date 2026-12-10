@@ -70,6 +70,9 @@ using RoomTextureName = const CTFileName* (*)(const CBrushPolygonTexture&);
 enum class RoomDepth { Background, World, ViewModel };
 enum class RoomOutput { Cached, Immediate };
 
+// Cycles the texture-coordinate hardware diagnostic and names the active mode.
+void CycleUvMode(int direction);
+const char* UvModeLabel();
 void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
 RoomGraphics InitRoomGraphics(int oneshotBytes = GS_RENDER_QUEUE_OS_POOLSIZE,
                               int persistentBytes = GS_RENDER_QUEUE_PER_POOLSIZE);

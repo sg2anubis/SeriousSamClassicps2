@@ -124,13 +124,14 @@ unsigned RuntimeHud::Draw(const RuntimeHudView& view)
     static_cast<CPlayerWeapons&>(*player.m_penWeapons).RenderCrosshair(projection, &drawPort, placement);
   }
   DrawHUD(&player, &drawPort, FALSE);
-  if (view.fps) {
+  if (view.fps || view.diagnostic) {
     CTString label;
-    label.PrintF("%u FPS", view.fps);
+    label.PrintF("%u FPS  %u MS MAX  %s", view.fps, view.worstFrameMs,
+                 view.diagnostic ? view.diagnostic : "");
     drawPort.SetFont(_pfdConsoleFont);
     drawPort.SetTextScaling(1.0f);
     drawPort.SetTextAspect(1.0f);
-    drawPort.PutText(label, 16, 14, C_WHITE | 0xff);
+    drawPort.PutText(label, 16, 34, C_WHITE | 0xff);
   }
   return context.triangles;
 }

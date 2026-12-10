@@ -281,39 +281,73 @@ bool PortalMightBeVisible(const RoomPortal& portal, const CameraTransform& camer
 // its coordinates start in [0, 1). REPEAT wrap makes the shift invisible. The
 // GS keeps only part of the S and T mantissa, so large repeat counts lose the
 // fractional precision it samples with. PCSX2 computes these in full floats.
+struct UvMode {
+  unsigned texelCap;  // largest |coordinate| in texels; 0 leaves triangles whole
+  bool recenter;
+  bool centered;      // shift toward the middle so coordinates can go negative
+  const char* label;
+};
+
+// Hardware A/B sweep, cycled with the D-pad. Mode 0 is the default. Sony
+// documents a GS texel range of about +/-2047 for STQ coordinates, so 1920
+// stays inside it. Smaller caps split far more triangles: 512 raises the
+// courtyard from about 750 to 10,000 triangles on the EE path.
+constexpr UvMode UvModes[] = {
+  {1920, true, false, "UV 1920"},
+  {1920, true, true, "UV +-1920"},
+  {1024, true, false, "UV 1024"},
+  {512, true, false, "UV 512"},
+  {0, true, false, "UV WHOLE+SHIFT"},
+  {0, false, false, "UV ORIGINAL"},
+};
+constexpr int UvModeCount = sizeof(UvModes) / sizeof(UvModes[0]);
+int uvMode = 0;
+
 void RecenterRepeats(float* s, float* t, int stride, int count, float width, float height)
 {
-#if defined(SSPS2_UV_RECENTER)
-  float minS = s[0], minT = t[0];
+  const auto& mode = UvModes[uvMode];
+  if (!mode.recenter) return;
+  float minS = s[0], minT = t[0], maxS = s[0], maxT = t[0];
   for (int i = 1; i < count; ++i) {
     minS = std::min(minS, s[i * stride]);
     minT = std::min(minT, t[i * stride]);
+    maxS = std::max(maxS, s[i * stride]);
+    maxT = std::max(maxT, t[i * stride]);
   }
-  const float shiftS = floorf(minS / width) * width;
-  const float shiftT = floorf(minT / height) * height;
+  const float shiftS = mode.centered ? floorf((minS + maxS) * 0.5f / width + 0.5f) * width
+                                     : floorf(minS / width) * width;
+  const float shiftT = mode.centered ? floorf((minT + maxT) * 0.5f / height + 0.5f) * height
+                                     : floorf(minT / height) * height;
   for (int i = 0; i < count; ++i) {
     s[i * stride] -= shiftS;
     t[i * stride] -= shiftT;
   }
-#else
-  (void)s; (void)t; (void)stride; (void)count; (void)width; (void)height;
-#endif
 }
 
-#if defined(SSPS2_UV_MAX_REPEATS)
-constexpr float MaxRepeatsPerTriangle = static_cast<float>(SSPS2_UV_MAX_REPEATS);
-#else
-constexpr float MaxRepeatsPerTriangle = 0.0f;
-#endif
+// Largest edge span, in repeats, that keeps a recentered piece under the
+// mode's texel cap. Recentering leaves up to one repeat of offset.
+// Edge spans bound the triangle's extent, since a triangle's range in s or t
+// is the largest difference between two of its corners.
+float MaxRepeatsFor(const GSTEXTURE& texture)
+{
+  const auto& mode = UvModes[uvMode];
+  if (!mode.texelCap) return 0.0f;
+  const unsigned side = std::max(texture.Width, texture.Height);
+  // A centered piece reaches half its span plus half a repeat on each side.
+  const float reach = static_cast<float>(mode.texelCap) / side;
+  return std::max(1.0f, mode.centered ? 2.0f * reach - 1.0f : reach - 1.0f);
+}
+
 constexpr int MaxSubdivisionDepth = 10;
 
 // Splits a camera-space triangle along its longest edge in texture repeats
-// until no edge spans more than MaxRepeatsPerTriangle. The GS interpolates S,
+// until no edge spans more than maxRepeats. The GS interpolates S,
 // T and Q with less precision than PCSX2. A long polygon that covers dozens of
 // repeats then samples the wrong texels toward its far end. Camera-space
 // midpoints are exact because position and mapping are both affine.
 template <typename Emit>
-void SubdivideByRepeats(const CameraVertex* corners, float width, float height, Emit& emit)
+void SubdivideByRepeats(const CameraVertex* corners, float width, float height, float maxRepeats,
+                        Emit& emit)
 {
   struct Pending { CameraVertex v[3]; int depth; };
   Pending stack[MaxSubdivisionDepth + 2];
@@ -322,8 +356,8 @@ void SubdivideByRepeats(const CameraVertex* corners, float width, float height, 
   while (top) {
     Pending item = stack[--top];
     int longest = -1;
-    float span = MaxRepeatsPerTriangle;
-    if (MaxRepeatsPerTriangle > 0.0f && item.depth < MaxSubdivisionDepth) {
+    float span = maxRepeats;
+    if (maxRepeats > 0.0f && item.depth < MaxSubdivisionDepth) {
       for (int edge = 0; edge < 3; ++edge) {
         const auto& a = item.v[edge];
         const auto& b = item.v[(edge + 1) % 3];
@@ -366,12 +400,7 @@ void TraceRampRepeats(const DrawSurface& surface)
             static_cast<int>(minS * 1000), static_cast<int>(maxS * 1000),
             static_cast<int>(minT * 1000), static_cast<int>(maxT * 1000),
             static_cast<unsigned>(surface.mesh.size()),
-#if defined(SSPS2_UV_RECENTER)
-            1
-#else
-            0
-#endif
-            );
+            UvModes[uvMode].recenter ? 1 : 0);
 }
 
 bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* material)
@@ -385,6 +414,17 @@ bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* materia
 }
 
 } // namespace
+
+void CycleUvMode(int direction)
+{
+  uvMode = (uvMode + direction + UvModeCount) % UvModeCount;
+  TraceRoom("SSPS2 UV MODE: %s", UvModes[uvMode].label);
+}
+
+const char* UvModeLabel()
+{
+  return UvModes[uvMode].label;
+}
 
 void TraceRoom(const char* format, ...)
 {
@@ -576,7 +616,7 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
 #endif
 #if defined(SSPS2_RAMP_XGKICK)
     // VU1 projects the stored mesh directly, so it cannot use subdivided triangles.
-    if (useCourtyard && MaxRepeatsPerTriangle <= 0.0f
+    if (useCourtyard && UvModes[uvMode].texelCap == 0
         && courtyard_xgkick::state != courtyard_xgkick::State::Failed) {
       BindRoomTexture(gs, material);
       bound = true;
@@ -643,9 +683,10 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
         if (output == RoomOutput::Immediate && used == VerticesPerBatch) submit();
         ++triangles;
       };
+      const float maxRepeats = MaxRepeatsFor(material.texture);
       for (int i = 1; i + 1 < count; ++i) {
         CameraVertex corners[3] = {vertices[0], vertices[i], vertices[i + 1]};
-        SubdivideByRepeats(corners, material.mexWidth, material.mexHeight, emit);
+        SubdivideByRepeats(corners, material.mexWidth, material.mexHeight, maxRepeats, emit);
       }
     }
     if (used != 0) submit();

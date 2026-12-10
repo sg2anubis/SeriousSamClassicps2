@@ -10,6 +10,8 @@ struct RuntimeHudView {
   const CPlacement3D& placement;
   float focal;
   unsigned fps;
+  unsigned worstFrameMs = 0;
+  const char* diagnostic = nullptr;
 };
 
 class RuntimeHud {

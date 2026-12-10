@@ -275,6 +275,11 @@ void PlayLoadedSession(CGame& game)
   CTimerValue fpsStart = _pTimer->GetHighPrecisionTimer();
   unsigned fpsFrames = 0;
   unsigned fps = 0;
+  CTimerValue lastFrame = fpsStart;
+  unsigned worstFrameMs = 0;
+  unsigned worstFrameMsShown = 0;
+  unsigned statsSeconds = 0;
+  bool upHeld = false, downHeld = false;
   long health = 0;
   long kills = 0;
   INDEX previousSector = -1;
@@ -303,6 +308,13 @@ void PlayLoadedSession(CGame& game)
       TraceRoom("SSPS2 PLAY: checkpoint loaded");
     }
     if (_pInput->GetButtonState(FIRST_JOYBUTTON + PS2Start)) break;
+    // D-pad up and down step through the texture-coordinate hardware diagnostic.
+    const bool up = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2Up) != 0;
+    const bool down = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2Down) != 0;
+    if (up && !upHeld) CycleUvMode(1);
+    if (down && !downHeld) CycleUvMode(-1);
+    upHeld = up;
+    downHeld = down;
     auto* const input = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
     auto* const player = input ? static_cast<CPlayer*>(_pNetwork->GetLocalPlayerEntity(input)) : nullptr;
     if (!player || (frames == 0 && game.GetLivePlayersCount() != 1)) {
@@ -340,20 +352,34 @@ void PlayLoadedSession(CGame& game)
     }
     const unsigned viewTriangles = renderer.ProjectViewModel(*player);
     const CTimerValue now = _pTimer->GetHighPrecisionTimer();
+    const auto frameMs = static_cast<unsigned>((now - lastFrame).GetSeconds() * 1000.0 + 0.5);
+    lastFrame = now;
     if (loadCheckpoint || player->m_penCamera != nullptr) {
       fpsStart = now;
       fpsFrames = 0;
       fps = 0;
+      worstFrameMs = 0;
     } else {
       ++fpsFrames;
+      worstFrameMs = std::max(worstFrameMs, frameMs);
       const double elapsed = (now - fpsStart).GetSeconds();
       if (elapsed >= 1.0) {
         fps = static_cast<unsigned>(fpsFrames / elapsed + 0.5);
+        worstFrameMsShown = worstFrameMs;
+        // One line every 5 seconds for hardware logs (serial today, PS2Link later).
+        if (++statsSeconds % 5 == 0) {
+          TraceRoom("SSPS2 STATS: %u fps, worst %u ms, %u triangles, sector %ld, %s, heap %ld B",
+                    fps, worstFrameMs, triangles, static_cast<long>(sector ? sector->bsc_iInWorld : -1),
+                    UvModeLabel(), static_cast<long>(mallinfo().uordblks));
+        }
         fpsFrames = 0;
+        worstFrameMs = 0;
         fpsStart = now;
       }
     }
-    const RuntimeHudView hudView{*player, view, focal, fps};
+    RuntimeHudView hudView{*player, view, focal, fps};
+    hudView.worstFrameMs = worstFrameMsShown;
+    hudView.diagnostic = UvModeLabel();
     const unsigned hudTriangles = renderer.EndFrame(player->m_penCamera == nullptr ? &hudView : nullptr);
     health = static_cast<long>(player->GetHealth());
     kills = static_cast<long>(player->m_psLevelStats.ps_iKills);
