@@ -4,6 +4,7 @@
 #undef DECL_DLL
 
 #include <Engine/Graphics/Gfx_wrapper.h>
+#include <Engine/Graphics/Font.h>
 #include <Engine/Graphics/Raster.h>
 #include <Engine/Math/Projection.h>
 
@@ -123,5 +124,13 @@ unsigned RuntimeHud::Draw(const RuntimeHudView& view)
     static_cast<CPlayerWeapons&>(*player.m_penWeapons).RenderCrosshair(projection, &drawPort, placement);
   }
   DrawHUD(&player, &drawPort, FALSE);
+  if (view.fps) {
+    CTString label;
+    label.PrintF("%u FPS", view.fps);
+    drawPort.SetFont(_pfdConsoleFont);
+    drawPort.SetTextScaling(1.0f);
+    drawPort.SetTextAspect(1.0f);
+    drawPort.PutText(label, 16, 14, C_WHITE | 0xff);
+  }
   return context.triangles;
 }

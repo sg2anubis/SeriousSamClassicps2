@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Make a bootable PS2 CD image from an ELF and a user-owned Hatshepsut fixture.
+set -euo pipefail
+
+if (( $# != 5 )); then
+    printf 'Usage: %s ELF FIXTURE_DIR OUTPUT_ISO SSAM_000.NN VOLUME_LABEL\n' "$0" >&2
+    exit 2
+fi
+
+elf=$(realpath -e -- "$1")
+fixture=$(realpath -e -- "$2")
+iso=$(realpath -m -- "$3")
+disc_id=$4
+volume=$5
+if [[ ! $disc_id =~ ^SSAM_000\.[0-9]{2}$ || ! $volume =~ ^[A-Z0-9_]{1,32}$ ]]; then
+    printf 'Use an SSAM_000.NN disc ID and a 1-32 character uppercase volume label.\n' >&2
+    exit 2
+fi
+if [[ -e $iso ]]; then
+    printf 'Output already exists: %s\n' "$iso" >&2
+    exit 2
+fi
+
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+ln -s -- "$elf" "$stage/$disc_id"
+for pair in '1_00c.gro GAME.GRO' '1_00_music.gro MUSIC.GRO' '1_00c_scripts.gro SCRIPTS.GRO' 'audsrv.irx AUDSRV.IRX'; do
+    read -r source destination <<< "$pair"
+    ln -s -- "$(realpath -e -- "$fixture/$source")" "$stage/$destination"
+done
+if [[ -f $fixture/runtime-world.txt ]]; then
+    ln -s -- "$fixture/runtime-world.txt" "$stage/WORLD.TXT"
+fi
+
+python3 - "$fixture" "$stage" <<'PY'
+from pathlib import Path
+import sys
+from zipfile import ZIP_DEFLATED, ZipFile
+
+fixture, stage = map(Path, sys.argv[1:])
+level = 'Levels/01_Hatshepsut.wld'
+with ZipFile(stage / 'LEVELS.GRO', 'w', compression=ZIP_DEFLATED, compresslevel=9) as archive:
+    archive.write(fixture / level, level)
+PY
+printf 'BOOT2 = cdrom0:\\%s;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n' "$disc_id" > "$stage/SYSTEM.CNF"
+image_tool=$(command -v genisoimage || command -v mkisofs)
+"$image_tool" -quiet -f -iso-level 1 -udf -V "$volume" -o "$iso" "$stage"
+sha256sum -- "$iso"

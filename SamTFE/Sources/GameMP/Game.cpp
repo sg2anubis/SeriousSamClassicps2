@@ -3091,6 +3091,11 @@ CTFileName CGame::GetQuickSaveName(BOOL bSave)
 
 CTFileName CGame::GetQuickSaveName(BOOL bSave, BOOL bSinglePlayer)
 {
+#ifdef PLATFORM_PS2
+  if (strncmp(_fnmApplicationPath, "cdrom0:", 7) == 0) {
+    return CTFILENAME("SaveGame.sav");
+  }
+#endif
   // find out base directory
   CTFileName fnmDir;
   if (bSinglePlayer || GetSP()->sp_ctMaxPlayers==1) {

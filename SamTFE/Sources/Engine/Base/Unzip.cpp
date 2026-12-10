@@ -275,6 +275,9 @@ void ReadZIPDirectory_t(CTFileName *pfnmZip)
   if (f==NULL) {
     ThrowF_t(TRANS("%s: Cannot open file (%s)"), (const char *) (CTString&)*pfnmZip, strerror(errno));
   }
+#ifdef PLATFORM_PS2
+  if (strncmp(*pfnmZip, "cdrom0:", 7) == 0) setvbuf(f, NULL, _IOFBF, 32 * 1024);
+#endif
   // start at the end of file, minus expected minimum overhead
   fseek(f, 0, SEEK_END);
   int iPos = ftell(f)-sizeof(SLONG)-sizeof(EndOfDir)+2;
@@ -691,6 +694,11 @@ INDEX UNZIPOpen_t(const CTFileName &fnm)
     ThrowF_t(TRANS("Cannot open '%s': %s"), (const char *) (const CTString&)*pze->ze_pfnmArchive,
       strerror(errno));
   }
+#ifdef PLATFORM_PS2
+  if (strncmp(*pze->ze_pfnmArchive, "cdrom0:", 7) == 0) {
+    setvbuf(zh.zh_fFile, NULL, _IOFBF, 16 * 1024);
+  }
+#endif
   // seek to the local header of the entry
   fseek(zh.zh_fFile, zh.zh_zeEntry.ze_slDataOffset, SEEK_SET);
   // read the sig

@@ -685,6 +685,9 @@ ENGINE_API void SE_InitEngine(CTString strGameID)
   char buf[MAX_PATH];
   _pFileSystem->GetUserDirectory(buf, sizeof (buf));
   _fnmUserDir = CTString(buf);
+#ifdef PLATFORM_PS2
+  if (strncmp(strDirPath, "cdrom0:", 7) == 0) _fnmUserDir = CTString("mc0:/SSAM/");
+#endif
 #endif
   try {
     _fnmApplicationExe.RemoveApplicationPath_t();
@@ -704,7 +707,9 @@ ENGINE_API void SE_InitEngine(CTString strGameID)
     _strLogFile = CTFileName(CTString(strExePath)).FileName();
 #endif
   }
-#ifdef PLATFORM_UNIX
+#if defined(PLATFORM_PS2)
+  _pConsole->Initialize(_fnmUserDir + _strLogFile + ".log", 90, 512);
+#elif defined(PLATFORM_UNIX)
   if (_bPortableVersion == FALSE) {
     _pConsole->Initialize(_fnmUserDir+_strLogFile+".log", 90, 512);
   } else {

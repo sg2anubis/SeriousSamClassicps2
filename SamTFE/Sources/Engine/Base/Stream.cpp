@@ -223,6 +223,15 @@ void InitStreams(void)
   CDynamicArray<CTString> *files = NULL;
 
   // for each group file in base directory
+#ifdef PLATFORM_PS2
+  if (strncmp(_fnmApplicationPath, "cdrom0:", 7) == 0) {
+    files = new CDynamicArray<CTString>;
+    *files->New() = CTString("GAME.GRO;1");
+    *files->New() = CTString("SCRIPTS.GRO;1");
+    *files->New() = CTString("MUSIC.GRO;1");
+    *files->New() = CTString("LEVELS.GRO;1");
+  } else
+#endif
   files = _pFileSystem->FindFiles(_fnmApplicationPath, "*.gro");
   int max = files->Count();
   int i;
@@ -230,6 +239,12 @@ void InitStreams(void)
   // for each .gro file in the directory
   for (i = 0; i < max; i++) {
     // add it to active set
+#ifdef PLATFORM_PS2
+    if (strncmp(_fnmApplicationPath, "cdrom0:", 7) == 0) {
+      UNZIPAddArchive(CTString("cdrom0:\\") + (*files)[i]);
+      continue;
+    }
+#endif
     UNZIPAddArchive( _fnmApplicationPath+((*files)[i]) );
   }
   delete files;
@@ -1908,6 +1923,12 @@ INDEX ExpandFilePath(ULONG ulType, const CTFileName &fnmFile, CTFileName &fnmExp
 //#######################################################################################################################
 #endif
   // if writing
+#ifdef PLATFORM_PS2
+  if (strncmp(_fnmApplicationPath, "cdrom0:", 7) == 0
+      && ((ulType & EFP_WRITE) || _savegame == 0)) {
+    _fnmApplicationPathTMP = _fnmUserDir;
+  }
+#endif
   if (ulType&EFP_WRITE) {
     // if should write to mod dir
     if (_fnmMod!="" && (!FileMatchesList(_afnmBaseWriteInc, fnmFileAbsolute) || FileMatchesList(_afnmBaseWriteExc, fnmFileAbsolute))) {

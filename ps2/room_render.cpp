@@ -19,6 +19,13 @@
 #include <cstdarg>
 #include <cstdint>
 
+#include "indexed_courtyard.h"
+#if defined(SSPS2_RAMP_XGKICK)
+#include "courtyard_xgkick.h"
+#elif defined(SSPS2_RAMP_READBACK)
+#include "courtyard_vu1.h"
+#endif
+
 namespace {
 
 struct CameraVertex {
@@ -64,9 +71,9 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
   material.mexHeight = info.height;
   texture.Width = Min(width, MaxTextureSide);
   texture.Height = Min(height, MaxTextureSide);
-  texture.PSM = preserveAlpha ? GS_PSM_CT32 : GS_PSM_CT16;
+  const bool indexed = texture.PSM == GS_PSM_T8;
   texture.Filter = GS_FILTER_LINEAR;
-  const auto bytes = gsKit_texture_size(texture.Width, texture.Height, texture.PSM);
+  const auto bytes = gsKit_texture_size(texture.Width, texture.Height, indexed ? GS_PSM_CT16 : texture.PSM);
   material.pixels.reset(static_cast<u32*>(memalign(128, bytes)));
   if (!material.pixels) throw "could not allocate decoded room texture";
   texture.Mem = material.pixels.get();
@@ -97,6 +104,24 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
     if (stepY > 1 && y + 1 < texture.Height) {
       source.Seek_t((stepY - 1) * width * sourcePixelBytes, CTStream::SD_CUR);
     }
+  }
+  if (indexed) {
+    texture.ClutPSM = GS_PSM_CT32;
+    const unsigned texBytes = gsKit_texture_size(texture.Width, texture.Height, texture.PSM);
+    const unsigned clutBytes = gsKit_texture_size(16, 16, texture.ClutPSM);
+    std::unique_ptr<u32, decltype(&free)> indexedPixels(
+        static_cast<u32*>(memalign(128, texBytes + clutBytes)), free);
+    if (!indexedPixels) throw "could not allocate indexed courtyard texture";
+    std::memset(indexedPixels.get(), 0, texBytes + clutBytes);
+    auto* const indices = reinterpret_cast<u8*>(indexedPixels.get());
+    auto* const palette = reinterpret_cast<u32*>(indices + texBytes);
+    courtyard::Quantize(reinterpret_cast<const u16*>(material.pixels.get()),
+                        texture.Width * texture.Height, indices, palette);
+    material.pixels = std::move(indexedPixels);
+    texture.Mem = material.pixels.get();
+    texture.Clut = palette;
+    TraceRoom("COURTYARD CLUT: %s vram=%u direct=%u", static_cast<const char*>(material.filename),
+              texBytes + clutBytes, gsKit_texture_size(texture.Width, texture.Height, GS_PSM_CT16));
   }
   TraceRoom("SSPS2 ROOM: texture %s %ux%u", static_cast<const char*>(material.filename),
         static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height));
@@ -312,7 +337,15 @@ namespace {
 RoomTexture* FindRoomTexture(const CTFileName& name,
                              std::vector<std::unique_ptr<RoomTexture>>& materials, bool preserveAlpha)
 {
+#if defined(SSPS2_COURTYARD_DIRECT16)
   const auto format = preserveAlpha ? GS_PSM_CT32 : GS_PSM_CT16;
+  if (stricmp(name, "Textures/Levels/Hatshepsut/Floor1.tex") == 0) {
+    TraceRoom("SSPS2 TEXTURE DIAGNOSTIC: ramp uses direct 16-bit color");
+  }
+#else
+  const auto format = preserveAlpha ? GS_PSM_CT32 :
+      (courtyard::UsesPalette(name) ? GS_PSM_T8 : GS_PSM_CT16);
+#endif
   const auto existing = std::find_if(materials.begin(), materials.end(),
       [&](const std::unique_ptr<RoomTexture>& m) { return m->filename == name && m->texture.PSM == format; });
   if (existing != materials.end()) return existing->get();
@@ -416,9 +449,9 @@ void SubmitRoomVertices(GSGLOBAL* gs, GSTEXTURE& texture, int count,
 
 } // namespace
 
-unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
+static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
                      const CameraPlane* aperture, int apertureCount,
-                     RoomDepth layer, float nearClip, RoomOutput output)
+                     RoomDepth layer, float nearClip, RoomOutput output, bool courtyardRamp)
 {
   const float horizontalHalfTangent = (gs->Width * 0.5f) / camera.focal;
   const float verticalHalfTangent = (gs->Height * 0.5f) / camera.focal;
@@ -438,20 +471,47 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
     RoomTexture& material = *surface.material;
     int used = 0;
     bool bound = false;
+#if defined(SSPS2_RAMP_XGKICK) || defined(SSPS2_RAMP_READBACK)
+    const bool useCourtyard = courtyardRamp && !surface.alphaTest
+      && stricmp(material.filename, "Textures/Levels/Hatshepsut/Floor1.tex") == 0;
+#else
+    (void)courtyardRamp;
+#endif
+#if defined(SSPS2_RAMP_XGKICK)
+    if (useCourtyard && courtyard_xgkick::state != courtyard_xgkick::State::Failed) {
+      BindRoomTexture(gs, material);
+      bound = true;
+      if (courtyard_xgkick::DrawMesh(gs, surface, camera, nearClip, depthBase, depthRange)
+          == courtyard_xgkick::Projection::Drawn) {
+        triangles += surface.mesh.size() / 3;
+        continue;
+      }
+    }
+#elif defined(SSPS2_RAMP_READBACK)
+    FLOAT3D transformed[courtyard_vu1::MaxVertices];
+    const bool useVu = useCourtyard && courtyard_vu1::Transform(surface, camera, transformed);
+#endif
     const auto submit = [&]() {
       if (!bound) {
         BindRoomTexture(gs, material);
         if (surface.alphaTest) SetSurfaceAlphaTest(gs, true);
         bound = true;
       }
-      SubmitRoomVertices(gs, material.texture, used, batch);
+#if defined(SSPS2_RAMP_XGKICK)
+      if (!useCourtyard || !courtyard_xgkick::Draw(gs, material.texture, used, batch))
+#endif
+        SubmitRoomVertices(gs, material.texture, used, batch);
       used = 0;
     };
     for (size_t element = 0; element < surface.mesh.size(); element += 3) {
       CameraVertex vertices[MaxClippedVertices];
       for (int i = 0; i < 3; ++i) {
         const auto& vertex = surface.mesh[element + i];
+#if defined(SSPS2_RAMP_READBACK)
+        const FLOAT3D v = useVu ? transformed[element + i] : camera.ToCamera(vertex.point - camera.eye);
+#else
         const FLOAT3D v = camera.ToCamera(vertex.point - camera.eye);
+#endif
         vertices[i] = {v(1), v(2), v(3), vertex.s, vertex.t};
       }
       const int count = ClipTriangle(vertices, nearClip, horizontalHalfTangent,
@@ -487,6 +547,19 @@ unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<Dr
     if (bound && surface.alphaTest) SetSurfaceAlphaTest(gs, false);
   }
   return triangles;
+}
+
+unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
+                     const CameraPlane* aperture, int apertureCount,
+                     RoomDepth layer, float nearClip, RoomOutput output)
+{
+  return ProjectRoomImpl(gs, camera, surfaces, aperture, apertureCount, layer, nearClip, output, false);
+}
+
+unsigned ProjectCourtyardRamp(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces)
+{
+  return ProjectRoomImpl(gs, camera, surfaces, nullptr, 0, RoomDepth::World, 0.12f,
+                         RoomOutput::Immediate, true);
 }
 
 unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces)
@@ -526,6 +599,7 @@ void ReleaseUploadedRoomTextures(RoomScene& scene)
       waited = true;
     }
     material->texture.Mem = nullptr;
+    material->texture.Clut = nullptr;
     material->pixels.reset();
   }
 }

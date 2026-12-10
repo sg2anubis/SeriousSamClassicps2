@@ -94,7 +94,11 @@ limit=$6
 play_smoke=$7
 play_cycles=$8
 
-timeout --kill-after=3s "${limit}s" "$exe" -nogui -elf "$elf" -logfile "$run/emu.log" > "$run/host.log" 2>&1 &
+boot=(-elf "$elf")
+if [[ ${PCSX2_MEDIA:-elf} == disc ]]; then boot=(-fastboot "$elf"); fi
+speed=()
+if [[ ${PCSX2_FAST_SMOKE:-0} == 1 ]]; then speed=(-unlimited); fi
+timeout --kill-after=3s "${limit}s" "$exe" -nogui "${speed[@]}" "${boot[@]}" -logfile "$run/emu.log" > "$run/host.log" 2>&1 &
 pid=$!
 driver=
 cleanup() {
@@ -178,7 +182,7 @@ stress_combat() {
         hold_key d 0.65
         hold_key a 0.65
         if (( cycle < play_cycles )); then
-            reload_checkpoint
+            if [[ ${PCSX2_FAST_SMOKE:-0} != 1 ]]; then reload_checkpoint; fi
             sleep 0.6
         fi
         printf 'Completed Hatshepsut combat pass %s of %s\n' "$cycle" "$play_cycles"
@@ -188,7 +192,10 @@ stress_combat() {
 drive_play() {
     wait_marker "SSPS2 PLAY: input ready"
     local window
-    window=$(xdotool search --onlyvisible --name "$(basename "$elf" .elf)" | tail -1)
+    local title
+    title=$(basename "$elf" .elf)
+    if [[ ${PCSX2_MEDIA:-elf} == disc ]]; then title='SeriousSam|SSAM|PCSX2'; fi
+    window=$(xdotool search --onlyvisible --name "$title" | tail -1)
     xdotool windowfocus --sync "$window"
     if [[ $play_smoke == hatshepsut-stress ]]; then
         stress_combat
@@ -203,7 +210,7 @@ drive_play() {
     hold_key d 0.65
     hold_key f 0.5
     if [[ $play_smoke == hatshepsut ]]; then
-        reload_checkpoint
+        if [[ ${PCSX2_FAST_SMOKE:-0} != 1 ]]; then reload_checkpoint; fi
         sleep 0.5
         skip_intro
         hold_key w 0.9

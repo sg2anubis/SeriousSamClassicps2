@@ -9,6 +9,7 @@
 #include "runtime_render.h"
 #include "runtime_models.h"
 #include "runtime_hud.h"
+#include "DataPath.h"
 #include "runtime_brushes.h"
 #include "room_render.h"
 #include "pad_input.h"
@@ -98,7 +99,7 @@ public:
 
   unsigned Project(const CameraTransform& camera, CEntity* viewer,
                    unsigned& throughPortal, unsigned& background, unsigned& modelTriangles,
-                   unsigned& brushTriangles)
+                   unsigned& brushTriangles, CEntity* priorityActor = nullptr)
   {
     throughPortal = 0;
     background = 0;
@@ -120,7 +121,7 @@ public:
         usePortals ? RoomOutput::Immediate : RoomOutput::Cached);
     if (usePortals) {
       brushTriangles = brushes.Project(*current, camera, EngineTextureName);
-      modelTriangles = models.Project(graphics.get(), camera, *current, viewer, scene);
+      modelTriangles = models.Project(graphics.get(), camera, *current, viewer, scene, priorityActor);
     }
     return triangles;
   }
@@ -271,6 +272,9 @@ void PlayLoadedSession(CGame& game)
   unsigned viewModelFrames = 0;
   unsigned hudFrames = 0;
   unsigned reloads = 0;
+  CTimerValue fpsStart = _pTimer->GetHighPrecisionTimer();
+  unsigned fpsFrames = 0;
+  unsigned fps = 0;
   long health = 0;
   long kills = 0;
   INDEX previousSector = -1;
@@ -280,7 +284,13 @@ void PlayLoadedSession(CGame& game)
 
   while (game.gm_bGameOn) {
     _pTimer->HandleTimerHandlers();
-    const bool loadCheckpoint = _pShell->GetINDEX("gam_bQuickLoad") != 0;
+    bool loadCheckpoint = _pShell->GetINDEX("gam_bQuickLoad") != 0;
+    if (loadCheckpoint && PS2IsDiscPath(_fnmApplicationPath)
+        && !FileExists(game.GetQuickSaveName(FALSE))) {
+      _pShell->SetINDEX("gam_bQuickLoad", 0);
+      loadCheckpoint = false;
+      TraceRoom("SSPS2 PLAY: no checkpoint on memory card");
+    }
     if (loadCheckpoint) {
       renderer.ResetWorld();
       previousSector = -1;
@@ -323,12 +333,27 @@ void PlayLoadedSession(CGame& game)
     renderer.BeginFrame(world.wo_colBackground);
     unsigned throughPortal, background, modelTriangles, brushTriangles;
     const unsigned triangles = renderer.Project(camera, viewer, throughPortal, background,
-                                                modelTriangles, brushTriangles);
+                                                modelTriangles, brushTriangles,
+                                                player->m_penCamera ? player : nullptr);
     if (brushTriangles > 0 && brushFrames++ == 0) {
       TraceRoom("SSPS2 PLAY: first detail brush frame rendered %u triangles", brushTriangles);
     }
     const unsigned viewTriangles = renderer.ProjectViewModel(*player);
-    const RuntimeHudView hudView{*player, view, focal};
+    const CTimerValue now = _pTimer->GetHighPrecisionTimer();
+    if (loadCheckpoint || player->m_penCamera != nullptr) {
+      fpsStart = now;
+      fpsFrames = 0;
+      fps = 0;
+    } else {
+      ++fpsFrames;
+      const double elapsed = (now - fpsStart).GetSeconds();
+      if (elapsed >= 1.0) {
+        fps = static_cast<unsigned>(fpsFrames / elapsed + 0.5);
+        fpsFrames = 0;
+        fpsStart = now;
+      }
+    }
+    const RuntimeHudView hudView{*player, view, focal, fps};
     const unsigned hudTriangles = renderer.EndFrame(player->m_penCamera == nullptr ? &hudView : nullptr);
     health = static_cast<long>(player->GetHealth());
     kills = static_cast<long>(player->m_psLevelStats.ps_iKills);

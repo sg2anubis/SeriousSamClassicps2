@@ -20,4 +20,5 @@ private:
   GSGLOBAL* graphics;
   std::vector<std::unique_ptr<RoomTexture>> materials;
   std::vector<Brush> brushes;
+  std::size_t cachedMeshBytes = 0;
 };

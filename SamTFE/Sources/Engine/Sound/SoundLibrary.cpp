@@ -174,7 +174,8 @@ static BOOL StartUp_SDLaudio(CSoundLibrary &sl, BOOL report = TRUE)
   const int frequency = sl.sl_SwfeFormat.nSamplesPerSec;
   if (!ps2Audio) {
     try {
-      const CTString module = _fnmApplicationPath + "audsrv.irx";
+      const CTString module = strncmp(_fnmApplicationPath, "cdrom0:", 7) == 0
+        ? CTString("cdrom0:\\AUDSRV.IRX;1") : _fnmApplicationPath + "audsrv.irx";
       ps2Audio = std::make_unique<PS2AudioOutput>(module, frequency, 2);
     } catch (const char* error) {
       CPrintF("SPU2 audio: %s\n", error);

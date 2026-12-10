@@ -3,6 +3,7 @@
 #include <Engine/Brushes/Brush.h>
 #include <Engine/Entities/Entity.h>
 #include <Engine/Math/Geometry.h>
+#include <Engine/World/World.h>
 
 #include "runtime_brushes.h"
 
@@ -11,6 +12,9 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+
+unsigned ProjectCourtyardRamp(GSGLOBAL* gs, const CameraTransform& camera,
+                              std::vector<DrawSurface>& surfaces);
 
 RuntimeBrushes::~RuntimeBrushes()
 {
@@ -25,12 +29,16 @@ void RuntimeBrushes::Reset()
     gsKit_TexManager_free(graphics, &material->texture);
   }
   materials.clear();
+  cachedMeshBytes = 0;
 }
 
 unsigned RuntimeBrushes::Project(CBrushSector& sector, const CameraTransform& camera,
                                  RoomTextureName textureName)
 {
-  constexpr std::size_t maxBrushes = 12;
+  constexpr std::size_t maxCachedMeshBytes = 512 * 1024;
+  FLOATmatrix3D identity;
+  MakeRotationMatrixFast(identity, ANGLE3D(0, 0, 0));
+  const RoomBrushTransform local{FLOAT3D(0, 0, 0), identity};
   const float horizontal = graphics->Width * 0.5f / camera.focal;
   const float vertical = graphics->Height * 0.5f / camera.focal;
   unsigned triangles = 0;
@@ -50,34 +58,47 @@ unsigned RuntimeBrushes::Project(CBrushSector& sector, const CameraTransform& ca
     const auto center = entity->en_boxSpatialClassification.Center() * rotation + placement.pl_PositionVector;
     const auto point = camera.ToCamera(center - camera.eye);
     const float farDepth = point(3) + radius;
-    if (farDepth <= 0.1f || point(3) - radius > 80.0f
+    // A distant static brush can be a large section of the level, such as a ramp.
+    const bool distantMover = (entity->en_ulPhysicsFlags & EPF_MOVABLE) && point(3) - radius > 80.0f;
+    if (farDepth <= 0.1f || distantMover
         || std::fabs(point(1)) > farDepth * horizontal + radius
         || std::fabs(point(2)) > farDepth * vertical + radius) continue;
 
     auto cached = std::find_if(brushes.begin(), brushes.end(), [&](const Brush& item) {
       return item.entityId == entity->en_ulID && item.mip == mip;
     });
+    std::vector<DrawSurface> transientSurfaces;
     if (cached == brushes.end()) {
-      if (brushes.size() == maxBrushes) continue;
-      FLOATmatrix3D identity;
-      MakeRotationMatrixFast(identity, ANGLE3D(0, 0, 0));
-      const RoomBrushTransform local{FLOAT3D(0, 0, 0), identity};
-      std::vector<DrawSurface> surfaces;
       for (INDEX i = 0; i < mip->bm_abscSectors.Count(); ++i) {
-        auto batch = LoadSurfaces(mip->bm_abscSectors[i], local, materials, textureName);
-        surfaces.insert(surfaces.end(), std::make_move_iterator(batch.begin()),
+        auto batch = LoadSurfaces(mip->bm_abscSectors[i], local, materials, textureName, true);
+        transientSurfaces.insert(transientSurfaces.end(), std::make_move_iterator(batch.begin()),
                         std::make_move_iterator(batch.end()));
       }
-      brushes.push_back({entity->en_ulID, mip, std::move(surfaces)});
-      cached = brushes.end() - 1;
     }
 
     const auto inverse = !rotation;
     const CameraTransform localCamera{(camera.eye - placement.pl_PositionVector) * inverse,
                                       camera.right * inverse, camera.up * inverse,
                                       camera.forward * inverse, camera.focal};
-    triangles += ProjectRoom(graphics, localCamera, cached->surfaces, nullptr, 0,
-                             RoomDepth::World, 0.12f, RoomOutput::Immediate);
+    auto& surfaces = cached == brushes.end() ? transientSurfaces : cached->surfaces;
+    const bool courtyardRamp = entity->en_ulID == 14 && sector.bsc_iInWorld == 54
+      && stricmp(entity->GetWorld()->wo_fnmFileName, "Levels/01_Hatshepsut.wld") == 0;
+    const unsigned projected = courtyardRamp ? ProjectCourtyardRamp(graphics, localCamera, surfaces)
+      : ProjectRoom(graphics, localCamera, surfaces, nullptr, 0,
+                                           RoomDepth::World, 0.12f, RoomOutput::Immediate);
+    triangles += projected;
+    if (cached == brushes.end()) {
+      std::size_t meshBytes = sizeof(Brush) + transientSurfaces.capacity() * sizeof(DrawSurface);
+      for (const auto& surface : transientSurfaces) {
+        meshBytes += surface.mesh.capacity() * sizeof(RoomVertex);
+      }
+      if (meshBytes <= maxCachedMeshBytes - cachedMeshBytes) {
+        brushes.push_back({entity->en_ulID, mip, std::move(transientSurfaces)});
+        cachedMeshBytes += meshBytes;
+      }
+      // The sector owns the texture data until Reset(), including textures for
+      // uncached meshes. Reading those textures again each frame stalls on I/O.
+    }
   ENDFOR
   return triangles;
 }

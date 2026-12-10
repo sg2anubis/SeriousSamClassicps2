@@ -1,0 +1,90 @@
+.vu
+.align 4
+  nop                  ilw.x vi01, 0(vi00)
+  nop                  iaddiu vi02, vi00, 2
+  nop                  nop
+  nop                  xgkick vi02
+  nop                  isw.x vi01, 1(vi00)
+  nop[E]               nop
+  nop                  nop
+
+; Entry 8. The first program occupies seven instructions and one alignment slot.
+.align 4
+  nop                     ilw.x vi03, 0(vi00)
+  nop                     ilw.y vi04, 0(vi00)
+  nop                     ilw.z vi10, 0(vi00)
+  nop                     ilw.w vi11, 0(vi00)
+  nop                     iaddiu vi02, vi00, 11
+  nop                     iaddiu vi05, vi00, 100
+  nop                     lq.xyz vf01, 2(vi00)
+  nop                     lq.xyz vf02, 3(vi00)
+  nop                     lq.xyz vf03, 4(vi00)
+  nop                     lq.xyz vf06, 5(vi00)
+  nop                     lq.xyz vf08, 6(vi00)
+  nop                     lq.xyz vf09, 7(vi00)
+  nop                     lq.xyz vf10, 8(vi00)
+  nop                     lq.xyz vf11, 9(vi00)
+  nop                     lq vf15, 10(vi00)
+vertex:
+  nop                     lq.xyz vf04, 0(vi02)
+  nop                     lq.xy vf05, 1(vi02)
+  nop                     iaddiu vi02, vi02, 2
+  nop                     iaddiu vi04, vi04, -1
+  sub.xyz vf04, vf04, vf06 nop
+  addw.z vf05, vf00, vf00w nop
+  nop                     nop
+  nop                     nop
+  mulax.xyz ACC, vf01, vf04x nop
+  madday.xyz ACC, vf02, vf04y nop
+  maddz.xyz vf07, vf03, vf04z nop
+  nop                     nop
+  nop                     nop
+  nop                     nop
+  mul.xy vf14, vf07, vf10 div Q, vf00w, vf07z
+  addz.w vf14, vf00, vf07z nop
+  addz.z vf14, vf00, vf10z nop
+  mul.xy vf12, vf07, vf09 nop
+  addz.z vf12, vf00, vf09z nop
+  nop                     nop
+  clipw.xyz vf14xyz, vf14w nop
+  nop                     waitq
+  mulq.xyz vf05, vf05, Q  nop
+  mulq.xyz vf12, vf12, Q  nop
+  nop                     fcand vi01, 63
+  nop                     ibne vi01, vi00, reject
+  nop                     nop
+  mul.xy vf05, vf05, vf11 nop
+  mul.z vf12, vf12, vf11  nop
+  nop                     sq vf15, 1(vi05)
+  nop                     nop
+  nop                     sq.xyz vf05, 0(vi05)
+  add.xyz vf12, vf12, vf08 nop
+  nop                     nop
+  nop                     nop
+  nop                     nop
+  ftoi4.xy vf12, vf12     nop
+  ftoi0.z vf12, vf12      nop
+  nop                     nop
+  nop                     nop
+  nop                     mtir vi08, vf12x
+  nop                     mtir vi09, vf12y
+  nop                     sq.xyz vf12, 2(vi05)
+  nop                     iadd vi08, vi08, vi10
+  nop                     iadd vi09, vi09, vi11
+  nop                     isw.x vi08, 2(vi05)
+  nop                     isw.y vi09, 2(vi05)
+  nop                     isw.w vi00, 2(vi05)
+  nop                     ibne vi04, vi00, vertex
+  nop                     iaddiu vi05, vi05, 3
+  nop                     iaddiu vi02, vi00, 96
+  nop                     iaddiu vi07, vi00, 1
+  nop                     xgkick vi02
+  nop                     isw.y vi07, 1(vi00)
+  nop                     isw.x vi03, 1(vi00)
+  nop[E]                  nop
+  nop                     nop
+reject:
+  nop                     isw.x vi03, 1(vi00)
+  nop[E]                  nop
+  nop                     nop
+.align 4

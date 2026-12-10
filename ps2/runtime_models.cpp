@@ -18,6 +18,7 @@ namespace {
 
 constexpr std::size_t MaxModelTextures = 8;
 constexpr INDEX MaxModelTriangles = 1800;
+constexpr INDEX MaxCutsceneModelTriangles = 2600;
 constexpr std::size_t ModelVerticesPerBatch = 192;
 
 bool VisibleSurface(const MappingSurface& surface, ULONG colorMask)
@@ -63,36 +64,44 @@ unsigned ProjectModelSurfaces(GSGLOBAL* gs, const CameraTransform& camera, RoomS
 } // namespace
 
 unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBrushSector& sector,
-                                CEntity* viewer, RoomScene& scene)
+                                CEntity* viewer, RoomScene& scene, CEntity* priorityActor)
 {
   ClearModelVertices(scene);
-  INDEX trianglesLeft = MaxModelTriangles;
+  INDEX trianglesLeft = priorityActor ? MaxCutsceneModelTriangles : MaxModelTriangles;
   const float horizontal = gs->Width * 0.5f / camera.focal;
   const float vertical = gs->Height * 0.5f / camera.focal;
 
-  FOREACHDSTOFSRC(sector.bsc_rsEntities, CEntity, en_rdSectors, entity)
-    if (trianglesLeft == 0) break;
+  const auto appendEntity = [&](CEntity* entity) {
     if (entity == viewer || entity->GetRenderType() != CEntity::RT_MODEL
-        || (entity->en_ulFlags & (ENF_BACKGROUND | ENF_DELETED | ENF_HIDDEN))) continue;
+        || (entity->en_ulFlags & (ENF_BACKGROUND | ENF_DELETED | ENF_HIDDEN))) return;
     const CPlacement3D placement = entity->GetLerpedPlacement();
     const auto center = camera.ToCamera(placement.pl_PositionVector - camera.eye);
     const float radius = Max(entity->en_fSpatialClassificationRadius, 0.2f);
     const float farDepth = center(3) + radius;
     if (farDepth <= 0.1f || center(3) > 70.0f
         || std::fabs(center(1)) > farDepth * horizontal + radius
-        || std::fabs(center(2)) > farDepth * vertical + radius) continue;
+        || std::fabs(center(2)) > farDepth * vertical + radius) return;
 
     CModelObject* const model = entity->GetModelForRendering();
     const CModelData* const data = model ? model->GetData() : nullptr;
     if (!data || data->md_MipCt < 1 || data->md_FramesCt < 1
-        || (data->md_Flags & (MF_FACE_FORWARD | MF_HALF_FACE_FORWARD))) continue;
+        || (data->md_Flags & (MF_FACE_FORWARD | MF_HALF_FACE_FORWARD))) return;
 
     float factor = Log2(1024.0f * Max(center(3), 0.12f) / camera.focal);
     entity->AdjustMipFactor(factor);
-    if (!model->IsModelVisible(factor)) continue;
-    const INDEX mipIndex = model->GetMipModel(factor);
-    if (mipIndex < 0 || mipIndex >= data->md_MipCt) continue;
-    AppendModel(*model, placement, mipIndex, scene, trianglesLeft);
+    AppendModelTree(*model, placement, scene, trianglesLeft, 0, &factor);
+  };
+  if (priorityActor) {
+    FOREACHDSTOFSRC(sector.bsc_rsEntities, CEntity, en_rdSectors, entity)
+      if (entity == priorityActor) {
+        appendEntity(entity);
+        break;
+      }
+    ENDFOR
+  }
+  FOREACHDSTOFSRC(sector.bsc_rsEntities, CEntity, en_rdSectors, entity)
+    if (trianglesLeft == 0) break;
+    if (entity != priorityActor) appendEntity(entity);
   ENDFOR
   return ProjectModelSurfaces(gs, camera, scene, RoomDepth::World, 0.12f);
 }
@@ -162,15 +171,17 @@ void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placeme
   }
 }
 
-void RuntimeModels::AppendViewModel(CModelObject& model, const CPlacement3D& placement,
-                                    RoomScene& scene, INDEX& trianglesLeft, unsigned depth)
+void RuntimeModels::AppendModelTree(CModelObject& model, const CPlacement3D& placement,
+                                    RoomScene& scene, INDEX& trianglesLeft, unsigned depth, const FLOAT* mipFactor)
 {
-  AppendModel(model, placement, 0, scene, trianglesLeft);
+  const auto* data = model.GetData();
+  if (!data || data->md_MipCt < 1 || (mipFactor && !model.IsModelVisible(*mipFactor))) return;
+  AppendModel(model, placement, mipFactor ? model.GetMipModel(*mipFactor) : 0, scene, trianglesLeft);
   if (depth == 4 || trianglesLeft == 0) return;
   FOREACHINLIST(CAttachmentModelObject, amo_lnInMain, model.mo_lhAttachments, attachment) {
     auto attached = model.GetAttachmentPlacement(*attachment);
     attached.RelativeToAbsoluteSmooth(placement);
-    AppendViewModel(attachment->amo_moModelObject, attached, scene, trianglesLeft, depth + 1);
+    AppendModelTree(attachment->amo_moModelObject, attached, scene, trianglesLeft, depth + 1, mipFactor);
   }
 }
 
@@ -193,11 +204,11 @@ unsigned RuntimeModels::ProjectViewModel(GSGLOBAL* gs, CPlayer& player, RoomScen
   weapons.ControlFlareAttachment();
   if (activeWeapon == WEAPON_MINIGUN) weapons.RotateMinigun();
   INDEX trianglesLeft = MaxModelTriangles;
-  AppendViewModel(weapons.m_moWeapon, placement, scene, trianglesLeft, 0);
+  AppendModelTree(weapons.m_moWeapon, placement, scene, trianglesLeft, 0, nullptr);
   CPlacement3D second;
   FLOAT secondFov, secondClip;
   if (weapons.GetFirstPersonModelPlacement(TRUE, second, secondFov, secondClip)) {
-    AppendViewModel(weapons.m_moWeaponSecond, second, scene, trianglesLeft, 0);
+    AppendModelTree(weapons.m_moWeaponSecond, second, scene, trianglesLeft, 0, nullptr);
   }
 
   const float tangent = std::tan(Clamp(fov, 1.0f, 160.0f) * 3.14159265f / 360.0f);

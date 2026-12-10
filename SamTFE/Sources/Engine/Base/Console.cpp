@@ -90,6 +90,9 @@ void CConsole::Initialize(const CTFileName &fnmLog, INDEX ctCharsPerLine, INDEX 
   con_fLog = fopen(fnmLog, "wt");
 
   if (con_fLog==NULL) {
+#ifdef PLATFORM_PS2
+    if (strncmp(fnmLog, "mc0:", 4) == 0) return;
+#endif
     FatalError("%s", strerror(errno));
   }
 

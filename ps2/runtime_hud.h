@@ -9,6 +9,7 @@ struct RuntimeHudView {
   CPlayer& player;
   const CPlacement3D& placement;
   float focal;
+  unsigned fps;
 };
 
 class RuntimeHud {

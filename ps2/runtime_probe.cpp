@@ -1,3 +1,5 @@
+#include "DataPath.h"
+#include <sys/stat.h>
 #include <Engine/Engine.h>
 #include <Engine/Base/DynamicLoader.h>
 #include <Engine/Base/FileName.h>
@@ -14,6 +16,7 @@
 
 #include <debug.h>
 #include <malloc.h>
+#include <loadfile.h>
 #include <sbv_patches.h>
 #include <sifrpc.h>
 #include <sio.h>
@@ -56,6 +59,7 @@ SessionMode ReadSessionMode()
 
 CTFileName ReadWorldName()
 {
+  if (PS2IsDiscPath(_fnmApplicationPath)) return CTFILENAME("Levels\\01_Hatshepsut.wld");
   const CTString path = _fnmApplicationPath + "runtime-world.txt";
   FILE* file = fopen(path, "r");
   if (!file) return CTFILENAME("Levels\\TechTest.wld");
@@ -265,6 +269,14 @@ int main(int argc, char** argv)
   init_scr();
   sio_init(115200, 0, 0, 0, 0);
   if (sbv_patch_fileio() == 0) sio_puts("SSPS2 IOP: applied the PS2SDK FILEIO patch");
+  if (argc > 0 && PS2IsDiscPath(argv[0])) {
+    SifLoadModule("rom0:SIO2MAN", 0, nullptr);
+    SifLoadModule("rom0:PADMAN", 0, nullptr);
+    if (SifLoadModule("rom0:MCMAN", 0, nullptr) >= 0) {
+      SifLoadModule("rom0:MCSERV", 0, nullptr);
+      mkdir("mc0:/SSAM", 0777);
+    }
+  }
   CTStream::EnableStreamHandling();
   sio_puts("SSPS2 RUNTIME: entering SE_InitEngine");
   try {
