@@ -296,8 +296,9 @@ struct UvMode {
 // stays inside it. Smaller caps split far more triangles: 512 raises the
 // courtyard from about 750 to 10,000 triangles on the EE path.
 constexpr UvMode UvModes[] = {
-  {1920, true, false, "UV 1920"},
+  // +-1920 is the default: clean on a real PS2 and the fewest extra triangles.
   {1920, true, true, "UV +-1920"},
+  {1920, true, false, "UV 1920"},
   {1024, true, false, "UV 1024"},
   {512, true, false, "UV 512"},
   {0, true, false, "UV WHOLE+SHIFT"},

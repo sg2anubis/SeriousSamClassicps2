@@ -126,7 +126,7 @@ unsigned RuntimeHud::Draw(const RuntimeHudView& view)
   DrawHUD(&player, &drawPort, FALSE);
   if (view.fps || view.diagnostic) {
     CTString label;
-    label.PrintF("%u FPS  %u MS MAX  %s", view.fps, view.worstFrameMs,
+    label.PrintF("%u FPS  %u MS MAX  %u MS BUSY  %s", view.fps, view.worstFrameMs, view.busyMs,
                  view.diagnostic ? view.diagnostic : "");
     drawPort.SetFont(_pfdConsoleFont);
     drawPort.SetTextScaling(1.0f);

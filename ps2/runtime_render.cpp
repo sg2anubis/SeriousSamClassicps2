@@ -145,6 +145,15 @@ public:
     EndFrame();
   }
 
+  // Time spent waiting for vertical blank since the last call. Frame time
+  // minus this is the time the frame actually needed.
+  double TakeVsyncWait()
+  {
+    const double seconds = vsyncWaitSeconds;
+    vsyncWaitSeconds = 0;
+    return seconds;
+  }
+
   unsigned EndFrame(const RuntimeHudView* hudView = nullptr)
   {
     GSGLOBAL* const gs = graphics.get();
@@ -152,7 +161,9 @@ public:
     const unsigned hudTriangles = hudView ? hud.Draw(*hudView) : 0;
     EnsureRoomQueueSpace(gs, 0);
     gsKit_queue_exec(gs);
+    const CTimerValue waitStart = _pTimer->GetHighPrecisionTimer();
     gsKit_sync_flip(gs);
+    vsyncWaitSeconds += (_pTimer->GetHighPrecisionTimer() - waitStart).GetSeconds();
     if (usePortals) ReleaseUploadedRoomTextures(scene);
     gsKit_TexManager_nextFrame(gs);
     return hudTriangles;
@@ -188,6 +199,7 @@ private:
 
   RoomGraphics graphics = InitRoomGraphics(256 * 1024, 64 * 1024);
   bool usePortals;
+  double vsyncWaitSeconds = 0;
   CTFileName worldName;
   CEntity* backgroundViewer = nullptr;
   CBrushSector* current = nullptr;
@@ -278,6 +290,8 @@ void PlayLoadedSession(CGame& game)
   CTimerValue lastFrame = fpsStart;
   unsigned worstFrameMs = 0;
   unsigned worstFrameMsShown = 0;
+  double vsyncWait = 0;
+  unsigned busyMs = 0;
   unsigned statsSeconds = 0;
   bool upHeld = false, downHeld = false;
   long health = 0;
@@ -325,6 +339,7 @@ void PlayLoadedSession(CGame& game)
     auto* const player = input ? static_cast<CPlayer*>(_pNetwork->GetLocalPlayerEntity(input)) : nullptr;
     if (!player || (frames == 0 && game.GetLivePlayersCount() != 1)) {
       renderer.Present(C_BLACK);
+      renderer.TakeVsyncWait();
       continue;
     }
 
@@ -365,17 +380,20 @@ void PlayLoadedSession(CGame& game)
       fpsFrames = 0;
       fps = 0;
       worstFrameMs = 0;
+      vsyncWait = 0;
     } else {
       ++fpsFrames;
       worstFrameMs = std::max(worstFrameMs, frameMs);
       const double elapsed = (now - fpsStart).GetSeconds();
       if (elapsed >= 1.0) {
         fps = static_cast<unsigned>(fpsFrames / elapsed + 0.5);
+        busyMs = static_cast<unsigned>(std::max(0.0, elapsed - vsyncWait) * 1000.0 / fpsFrames + 0.5);
+        vsyncWait = 0;
         worstFrameMsShown = worstFrameMs;
         // One line every 5 seconds for hardware logs (serial today, PS2Link later).
         if (++statsSeconds % 5 == 0) {
-          TraceRoom("SSPS2 STATS: %u fps, worst %u ms, %u triangles, sector %ld, %s, heap %ld B",
-                    fps, worstFrameMs, triangles, static_cast<long>(sector ? sector->bsc_iInWorld : -1),
+          TraceRoom("SSPS2 STATS: %u fps, worst %u ms, busy %u ms, %u triangles, sector %ld, %s, heap %ld B",
+                    fps, worstFrameMs, busyMs, triangles, static_cast<long>(sector ? sector->bsc_iInWorld : -1),
                     UvModeLabel(), static_cast<long>(mallinfo().uordblks));
         }
         if (statsSeconds % 60 == 0 && FlushTraceLog()) lastFrame = _pTimer->GetHighPrecisionTimer();
@@ -386,8 +404,10 @@ void PlayLoadedSession(CGame& game)
     }
     RuntimeHudView hudView{*player, view, focal, fps};
     hudView.worstFrameMs = worstFrameMsShown;
+    hudView.busyMs = busyMs;
     hudView.diagnostic = UvModeLabel();
     const unsigned hudTriangles = renderer.EndFrame(player->m_penCamera == nullptr ? &hudView : nullptr);
+    vsyncWait += renderer.TakeVsyncWait();
     health = static_cast<long>(player->GetHealth());
     kills = static_cast<long>(player->m_psLevelStats.ps_iKills);
     if (hudTriangles > 0 && hudFrames++ == 0) {

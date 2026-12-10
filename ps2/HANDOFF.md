@@ -32,8 +32,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 | Mode | Behaviour | Courtyard triangles (PCSX2) |
 |---|---|---|
-| UV 1920 (default) | Pieces within [0, 1920) texels | ~1,325 |
-| UV +-1920 | Centred on zero, needs negative coordinates to work | ~839 |
+| UV 1920 | Pieces within [0, 1920) texels | ~1,325 |
+| UV +-1920 (default since .16) | Centred on zero; negative coordinates work on hardware | ~839 |
 | UV 1024 | Tighter cap | ~3,007 |
 | UV 512 | Tightest (same cost as .13) | ~10,327 |
 | UV WHOLE+SHIFT | No split, whole-repeat shift only | ~746 |
@@ -52,6 +52,7 @@ The XGKICK mesh path ([courtyard_xgkick.h](courtyard_xgkick.h)) draws stored, un
 | SSAM_000.12 | .09 path with direct 16-bit courtyard textures | Owner said "same" (probably still streaks) |
 | SSAM_000.13 | b3aab19: split to ≤4 repeats + recenter | Not hardware-tested. About 8 FPS in PCSX2, so it was replaced |
 | SSAM_000.14 | feb7702: runtime UV sweep above. ISO sha256 `21bb008386f9299bfafade782398c1b4e3af0877efe1cd175f2bd76d0e3e4315` | Superseded by .15 before testing |
+| SSAM_000.16 | UV +-1920 default, BUSY ms on HUD and in STATS. ISO sha256 `f7c83484b35e8d97741bc16284050aff4253eb54916255172d31385479be80b3` | **Waiting on the owner's BUSY reading** |
 | SSAM_000.15 | .14 plus the memory card log. ISO sha256 `009ba9d637fe49194bbd2b1de7feb90761c0b53c8d0b092f077570bda12c7457` | **UV 1920 fixes the streaks on hardware.** The memory card log was not produced on hardware (cause unknown; works in PCSX2 from disc) |
 
 ## Next steps
@@ -61,7 +62,8 @@ The XGKICK mesh path ([courtyard_xgkick.h](courtyard_xgkick.h)) draws stored, un
    - The sky/background above the courtyard shows large flat pinkish polygons and a jagged dark diagonal line. Compare with PCSX2 before treating it as a new hardware bug.
    - Thin dark lines follow the floor tile grid; they are probably the texture's own grout lines, not split seams, but check against UV ORIGINAL.
    - Find out why `mc0:/SSAM/SSPS2LOG.TXT` isn't written under OPL (check `PS2IsDiscPath(argv[0])` under OPL, and whether OPL's IOP modules conflict with loading rom0:MCMAN/MCSERV). Low priority; the owner is fine without it for now.
-   - Make UV +-1920 the default (first entry in `UvModes[]`); it is clean on hardware and the cheapest. Not done yet; waiting on the owner's go-ahead.
+   - UV +-1920 is the default from .16.
+   - .16 adds `BUSY` to the HUD and STATS: average ms per frame excluding the `gsKit_sync_flip` vblank wait. The game presents on vblank, so FPS only reads 60/30/20/15; BUSY shows how far a frame is from the 16.7 ms (60 FPS) and 33.3 ms (30 FPS) budgets. PCSX2 reads about 28 ms in the opening courtyard. Get the hardware figure from the owner at the same ramp view.
    - If the capped modes are clean and WHOLE+SHIFT is not, the per-triangle span is the cause. Keep the cheapest clean cap.
    - If UV +-1920 is clean, make it the default (fewest extra triangles).
    - If a clean result depends on the cap (512 clean, 1920 not), the limit is lower than ±2,047. Note where it changes.
@@ -115,6 +117,7 @@ PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
 
 Newest first. One line per session: date, agent, what changed, commit.
 
+- 2026-12-10, Claude: SSAM_000.16, UV +-1920 default and HUD BUSY time. PCSX2 disc run passes with all six modes.
 - 2026-12-10, owner: .15 sweep photos. +-1920, 1024 and 512 clean; WHOLE+SHIFT streaks. +-1920 runs 30 FPS.
 - 2026-12-10, owner: SSAM_000.15 on a real PS2 via OPL, UV 1920 removes the ramp streaks. Memory card log not produced.
 - 2026-12-10, Claude: SSAM_000.15, trace log saved to the memory card for OPL testing without a network adapter. Verified in PCSX2 from disc with a formatted card and a full D-pad sweep.

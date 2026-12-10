@@ -11,6 +11,7 @@ struct RuntimeHudView {
   float focal;
   unsigned fps;
   unsigned worstFrameMs = 0;
+  unsigned busyMs = 0;
   const char* diagnostic = nullptr;
 };
 
