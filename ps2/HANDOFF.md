@@ -16,7 +16,17 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 **Bug:** perspective texture streaks on the first stone ramp in the Hatshepsut courtyard. They appear on a real PS2 but never in PCSX2, in both GIF submission paths, with indexed and direct 16-bit textures.
 
-**Leading hypothesis:** the texture coordinates are too large for the GS. The ramp floor (Floor1.tex, 128×128) spans about 76 repeats in S, roughly 5,500–9,600 texels. The GS truncates the low S/T/Q mantissa bits and, per the GS manual §3.4.4–3.4.5, only handles about ±2,047 texels. PCSX2 applies its truncation only to sprites and constant-Z draws, so a perspective floor looks correct there. **Confirmed on hardware 2026-12-10:** on SSAM_000.15 in the default UV 1920 mode the ramp floor is clean (owner's photo, booted through OPL). The other modes were not reported individually.
+**Leading hypothesis:** the texture coordinates are too large for the GS. The ramp floor (Floor1.tex, 128×128) spans about 76 repeats in S, roughly 5,500–9,600 texels. The GS truncates the low S/T/Q mantissa bits and, per the GS manual §3.4.4–3.4.5, only handles about ±2,047 texels. PCSX2 applies its truncation only to sprites and constant-Z draws, so a perspective floor looks correct there. **Confirmed on hardware 2026-12-10:** on SSAM_000.15 in the default UV 1920 mode the ramp floor is clean (owner's photo, booted through OPL). Full sweep on hardware, same view up the ramp (HUD numbers from the owner's photos):
+
+| Mode | Ramp on real PS2 | FPS / worst frame |
+|---|---|---|
+| UV 1920 | Clean | FPS cut off / 39 ms |
+| UV +-1920 | Clean | 30 / 50 ms |
+| UV 1024 | Clean | 20 / 51 ms |
+| UV 512 | Clean | 4 / 769 ms |
+| UV WHOLE+SHIFT | **Streaks** (moiré fan up the ramp) | 30 / 39 ms |
+
+So the per-triangle texel span is the cause; shifting whole triangles toward zero is not enough. Negative coordinates work on hardware, and keeping each piece within about ±1,920 texels of zero is enough, consistent with the ±2,047 limit. UV +-1920 costs nothing measurable against the unsplit mode (both 30 FPS, which is likely the vsync cap). UV ORIGINAL wasn't photographed this round; .09–.12 already showed it streaking.
 
 **Fix under test (feb7702, disc SSAM_000.14):** in [room_render.cpp](room_render.cpp), `SubdivideByRepeats` splits each clipped triangle along its longest edge until it fits a texel cap. `RecenterRepeats` then shifts each piece by whole repeats, which is invisible under REPEAT wrap. The cap is a runtime mode. **D-pad Up/Down** cycles it, and the label under the top-left HUD shows `FPS  worst-ms MAX  mode`:
 
@@ -51,7 +61,7 @@ The XGKICK mesh path ([courtyard_xgkick.h](courtyard_xgkick.h)) draws stored, un
    - The sky/background above the courtyard shows large flat pinkish polygons and a jagged dark diagonal line. Compare with PCSX2 before treating it as a new hardware bug.
    - Thin dark lines follow the floor tile grid; they are probably the texture's own grout lines, not split seams, but check against UV ORIGINAL.
    - Find out why `mc0:/SSAM/SSPS2LOG.TXT` isn't written under OPL (check `PS2IsDiscPath(argv[0])` under OPL, and whether OPL's IOP modules conflict with loading rom0:MCMAN/MCSERV). Low priority; the owner is fine without it for now.
-   - Ask whether UV +-1920 (fewer triangles) is also clean, if the owner tries it.
+   - Make UV +-1920 the default (first entry in `UvModes[]`); it is clean on hardware and the cheapest. Not done yet; waiting on the owner's go-ahead.
    - If the capped modes are clean and WHOLE+SHIFT is not, the per-triangle span is the cause. Keep the cheapest clean cap.
    - If UV +-1920 is clean, make it the default (fewest extra triangles).
    - If a clean result depends on the cap (512 clean, 1920 not), the limit is lower than ±2,047. Note where it changes.
@@ -105,6 +115,7 @@ PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
 
 Newest first. One line per session: date, agent, what changed, commit.
 
+- 2026-12-10, owner: .15 sweep photos. +-1920, 1024 and 512 clean; WHOLE+SHIFT streaks. +-1920 runs 30 FPS.
 - 2026-12-10, owner: SSAM_000.15 on a real PS2 via OPL, UV 1920 removes the ramp streaks. Memory card log not produced.
 - 2026-12-10, Claude: SSAM_000.15, trace log saved to the memory card for OPL testing without a network adapter. Verified in PCSX2 from disc with a formatted card and a full D-pad sweep.
 - 2026-12-10, Claude: built SSAM_000.14 with the runtime UV sweep, HUD FPS label and STATS logging (feb7702). Turned this file into the shared handoff and added the hardware guide in docs/.
