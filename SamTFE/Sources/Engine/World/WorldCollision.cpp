@@ -100,6 +100,13 @@ inline void CClipMove::GetPositionsOfEntity(
   _pfPhysicsProfile.StopTimer(CPhysicsProfile::PTI_GETPOSITIONSOFENTITY);
 }
 
+#ifdef PLATFORM_PS2
+// Retain a runtime switch for matched save-state comparisons.
+bool ps2ReuseStaticBrushProjection = true;
+unsigned ps2BrushProjections = 0;
+unsigned ps2BrushProjectionReuses = 0;
+#endif
+
 /*
  * Constructor.
  */
@@ -107,8 +114,10 @@ CClipMove::CClipMove(CMovableEntity *penEntity)
 {
   _pfPhysicsProfile.StartTimer(CPhysicsProfile::PTI_PREPARECLIPMOVE);
 
-#ifdef PLATFORM_DREAMCAST
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
   cm_penProjectedBrush = NULL;
+#endif
+#ifdef PLATFORM_DREAMCAST
   cm_bNearSectorsRead = FALSE;
 #endif
   // clear last-hit statistics
@@ -725,8 +734,8 @@ void CClipMove::PrepareProjectionsAndSpheres(void)
  // Formula: C=AxB --> Cij=Sum(s=1..k)(Ais*Bsj)
 
   _pfPhysicsProfile.StartTimer(CPhysicsProfile::PTI_PREPAREPROJECTIONSANDSPHERES);
-#ifdef PLATFORM_DREAMCAST
-  // any new projection: ClipMoveToBrushes marks it again if it may be reused
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
+  // Any new projection invalidates reuse until the current brush is recorded.
   cm_penProjectedBrush = NULL;
 #endif
   // make projections for converting from A space to B space
@@ -1161,8 +1170,10 @@ void CClipMove::ClipMoveToBrushes(void)
   _pfPhysicsProfile.StartTimer(CPhysicsProfile::PTI_CLIPMOVETOBRUSHES);
 #ifdef PLATFORM_DREAMCAST
   DCPhaseScope dcBrushes(DC_PHASE_CLIP_BRUSHES);
-  cm_penProjectedBrush = NULL;
   cm_bNearSectorsRead = FALSE;
+#endif
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
+  cm_penProjectedBrush = NULL;
 #endif
   _pfPhysicsProfile.IncrementTimerAveragingCounter(CPhysicsProfile::PTI_CLIPMOVETOBRUSHES, 1);
 
@@ -1245,24 +1256,31 @@ void CClipMove::ClipMoveToBrushes(void)
     cm_penTested = penBrush;
     // moving model is A and still brush is B
     cm_penB = penBrush;
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
 #ifdef PLATFORM_DREAMCAST
-    // "reusebrushclip": the last projection was made for this same brush in
-    // this clip and nothing has projected since (PrepareProjectionsAndSpheres
-    // clears the mark). A non-movable brush can't move during the clip (pass
-    // events are queued), so its positions and the projections would come out
-    // bit-identical. Movable brushes always take the full path: their
-    // GetPositionsOfEntity can add movers.
-    if (penBrush != cm_penProjectedBrush) {
+    const bool reuseProjection = dc_bOptReuseBrushClip;
+#else
+    const bool reuseProjection = ps2ReuseStaticBrushProjection;
 #endif
-    GetPositionsOfEntity(cm_penB, cm_vB0, cm_mB0, cm_vB1, cm_mB1);
-
-    // prepare new projections and spheres
-    PrepareProjectionsAndSpheres();
-#ifdef PLATFORM_DREAMCAST
-      if (dc_bOptReuseBrushClip && !(penBrush->en_ulPhysicsFlags&EPF_MOVABLE)) {
+    // A static brush has the same transform across its sectors. A movable
+    // brush must still call GetPositionsOfEntity because it can add movers.
+    if (!reuseProjection || penBrush != cm_penProjectedBrush) {
+#endif
+      GetPositionsOfEntity(cm_penB, cm_vB0, cm_mB0, cm_vB1, cm_mB1);
+      PrepareProjectionsAndSpheres();
+#ifdef PLATFORM_PS2
+      ++ps2BrushProjections;
+#endif
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
+      if (reuseProjection && !(penBrush->en_ulPhysicsFlags&EPF_MOVABLE)) {
         cm_penProjectedBrush = penBrush;
       }
     }
+#ifdef PLATFORM_PS2
+    else {
+      ++ps2BrushProjectionReuses;
+    }
+#endif
 #endif
 
     // clip movement to the sector

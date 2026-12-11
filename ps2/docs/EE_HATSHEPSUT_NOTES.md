@@ -285,3 +285,20 @@ The texture pack was byte-identical to 001.56. Two eligible headless PCSX2 repla
 001.56 repeatedly logged Pillar02 loading through the fallback path despite its format being in the pack. It also logged ZIP memory recovery at the same transition. 001.57's two slowest pool frames had zero fallback texture time and 245–253 ms in game update work. The corridor windows still sampled 6–7 FPS. Those readings motivate profiling the game loop and collision path independently. The 001.56 first-use sound loads for Jump, Land and Weapon were 163, 55 and 165 ms. Prewarming them was outside this comparison.
 
 SSAM_001.57 ISO SHA-256 `220f1f7e5ef1b0f1408c4603e4e7129a0681b38ae62258baf1aefebae2623a75`. The ps2-usbhdl host parser verified the 138,198-sector CD plan. Physical PS2, OPL and full-level completion remain pending.
+
+## Static brush projection reuse 001.58
+
+Adapted static-brush projection reuse from the shared engine to PS2. It reuses results across sectors of the same static brush within one clip and invalidates the remembered brush when projections rebuild. Moving-brush collision, sphere and vertex storage, and simulation pacing keep their existing behavior.
+
+The four confirmed headless PCSX2 passes restored the same 001.58 save state, used a fixed corridor camera, and changed the reuse flag in emulator memory. The harness restored health once per pass. Preliminary passes were excluded from the comparison. All four confirmed passes exited cleanly. Full-level behavior and real-hardware timing are pending.
+
+| Mode | Windows | Sampled FPS | Median world clip time per call | Projections |
+| --- | ---: | ---: | ---: | ---: |
+| Reuse off | 8 | 6–7 | about 0.73 ms | 206,254 built |
+| Reuse on | 8 | 6–7 | about 0.73 ms | 201,294 built, 983 reused |
+
+Reuse skipped about 0.49% of attempted projections with no measurable FPS gain in this corridor. The experiment remains on its own branch. Count authoritative ticks, prediction ticks, mover passes, and collision candidates before changing simulation pacing.
+
+Audit v2 items verified in source include the four-QW librw input, the Path 3 finish wait used by the courtyard path, per-draw palette loads on the XGKICK path, runtime texture quantizer allocations, compressed LEVELS.GRO and double accumulators in render profiling. The level archive change targets startup. VU1/GS synchronization and CLUT changes need a real-hardware comparison. The 001.57 zone changes already remove extra texture copies. Rushed-door async reads can still overlap synchronous fallbacks, including other archive consumers. The risk needs a dedicated guard and real PS2/OPL validation.
+
+SSAM_001.58 SHA-256 `b5307d44c22b53c44410095b7e3a6012f74d1f03b7788a66953c5008d94c150c`. The ps2-usbhdl host parser verified all 138,198 sectors.

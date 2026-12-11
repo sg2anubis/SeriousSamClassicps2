@@ -77,12 +77,13 @@ public:
   // Most models fit inline. Keep larger sets local to the current clip operation.
   CProjectedMovingSphere cm_amsProjected[8];
   CStaticArray<CProjectedMovingSphere> cm_amsProjectedOverflow;
-  // "reusebrushclip" (DCOPTS.TXT): the static brush whose projections are
-  // current, so ClipMoveToBrushes doesn't redo them for each of its sectors
-  CEntity *cm_penProjectedBrush;
   // "reusebrushclip": the near-polygon sector list (WorldCollision.cpp) was
   // filled by this clip
   BOOL cm_bNearSectorsRead;
+#endif
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
+  // Static brush whose projections are current within this clip.
+  CEntity *cm_penProjectedBrush;
 #endif
 
   CProjectedMovingSphere *ProjectedASpheres(void)

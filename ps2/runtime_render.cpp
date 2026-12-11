@@ -40,6 +40,10 @@ extern CTimerValue ps2MoverTime;
 extern CTimerValue ps2WorldClipTime;
 extern unsigned ps2WorldClipCalls;
 
+extern bool ps2ReuseStaticBrushProjection;
+extern unsigned ps2BrushProjections;
+extern unsigned ps2BrushProjectionReuses;
+
 namespace {
 
 // Keep the worst frame from each route section in RAM. Trace output itself
@@ -705,6 +709,8 @@ void PlayLoadedSession(CGame& game)
   bool poolPrefetchEnabled = false;
   bool poolPrefetchSync = false;
   if (profileHatshepsut) renderer.ReservePool();
+  ps2BrushProjections = 0;
+  ps2BrushProjectionReuses = 0;
   constexpr const char* sections[] = {"courtyard", "doorway", "pool", "final chamber"};
 
   while (game.gm_bGameOn) {
@@ -881,6 +887,8 @@ void PlayLoadedSession(CGame& game)
       ps2MoverTime.Clear();
       ps2WorldClipTime.Clear();
       ps2WorldClipCalls = 0;
+      ps2BrushProjections = 0;
+      ps2BrushProjectionReuses = 0;
     } else {
       ++fpsFrames;
       particleTrianglesPerWindow += particleTriangles;
@@ -914,6 +922,9 @@ void PlayLoadedSession(CGame& game)
                     static_cast<unsigned>(ps2MoverTime.GetSeconds() * 1000000.0 / fpsFrames),
                     static_cast<unsigned>(ps2WorldClipTime.GetSeconds() * 1000000.0 / fpsFrames),
                     ps2WorldClipCalls, fpsFrames);
+          TraceRoom("SSPS2 BRUSH PROJECTIONS: %u built, %u reused in %u frames, mode %s",
+                    ps2BrushProjections, ps2BrushProjectionReuses, fpsFrames,
+                    ps2ReuseStaticBrushProjection ? "on" : "off");
           TraceRoom("SSPS2 TICK HANDLERS: %u us per frame",
                     static_cast<unsigned>(tickHandlerSeconds * 1000000.0 / fpsFrames));
           TraceRoom("SSPS2 FX PROFILE: %s, %u particle triangles per frame",
@@ -927,6 +938,8 @@ void PlayLoadedSession(CGame& game)
         ps2MoverTime.Clear();
         ps2WorldClipTime.Clear();
         ps2WorldClipCalls = 0;
+        ps2BrushProjections = 0;
+        ps2BrushProjectionReuses = 0;
         roomSeconds = particleSeconds = gameSeconds = soundSeconds = tickHandlerSeconds = 0;
         decodesAtWindowStart = RoomTextureDecodes();
         packReadsAtWindowStart = RoomTexturePackReads();
