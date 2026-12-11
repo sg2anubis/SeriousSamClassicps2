@@ -48,6 +48,22 @@ typedef unsigned char Byte;  // !!! FIXME:  not sure why I suddenly needed this 
 #endif
 extern CTCriticalSection zip_csLock; // critical section for access to zlib functions
 
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+#include <Engine/Sound/SoundData.h>
+#include <sio.h>
+
+static voidpf AllocateZipMemoryPS2(voidpf, uInt items, uInt size)
+{
+  void* memory = calloc(items, size);
+  if (memory) return memory;
+  // An inactive PCM cache entry is still holding a heap allocation.
+  // Let the original zlib caller handle failure if a retry cannot fit.
+  if (CSoundData::ReleaseIdlePS2PCM() == 0) return nullptr;
+  sio_puts("SSPS2 ZIP MEMORY: released idle PCM buffers before retrying");
+  return calloc(items, size);
+}
+#endif
+
 #pragma pack(1)
 
 // before each file in the zip
@@ -756,7 +772,11 @@ INDEX UNZIPOpen_t(const CTFileName &fnm)
   zh.zh_zstream.avail_out = 0;
   zh.zh_zstream.next_in   = NULL;
   zh.zh_zstream.avail_in  = 0;
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+  zh.zh_zstream.zalloc = AllocateZipMemoryPS2;
+#else
   zh.zh_zstream.zalloc = (alloc_func)Z_NULL;
+#endif
   zh.zh_zstream.zfree = (free_func)Z_NULL;
   int err = inflateInit2(&zh.zh_zstream, -15);  // 32k windows
   // if failed

@@ -208,6 +208,18 @@ static BOOL DCReadEncodedSound_t(CTStream *inFile, DCAicaSample &sample, int &iU
 #endif
 
 #ifdef PLATFORM_PS2
+SLONG CSoundData::ReleaseIdlePS2PCM(void)
+{
+  if (!_pSound || !ps2PCMCacheBytes) return 0;
+  const SLONG bytesBefore = ps2PCMCacheBytes;
+  // Playback and game I/O run on the EE thread. A linked voice may still
+  // need its PCM, including a paused voice awaiting the next mix.
+  FOREACHINLIST(CSoundData, sd_Node, _pSound->sl_ClhAwareList, sound) {
+    if (sound->sd_ClhLinkList.IsEmpty()) sound->ClearBuffer();
+  }
+  return bytesBefore - ps2PCMCacheBytes;
+}
+
 BOOL CSoundData::LoadPS2PCM(void)
 {
   if (sd_pswBuffer) return TRUE;

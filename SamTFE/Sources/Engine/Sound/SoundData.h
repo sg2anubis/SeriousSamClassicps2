@@ -71,6 +71,9 @@ public:
 public:
   // Constructor
   CSoundData();
+#ifdef PLATFORM_PS2
+  static SLONG ReleaseIdlePS2PCM(void);
+#endif
   // Destructor
   ~CSoundData();
   // get sound length in seconds
