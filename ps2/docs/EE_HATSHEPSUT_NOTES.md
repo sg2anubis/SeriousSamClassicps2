@@ -302,3 +302,20 @@ Reuse skipped about 0.49% of attempted projections with no measurable FPS gain i
 Audit v2 items verified in source include the four-QW librw input, the Path 3 finish wait used by the courtyard path, per-draw palette loads on the XGKICK path, runtime texture quantizer allocations, compressed LEVELS.GRO and double accumulators in render profiling. The level archive change targets startup. VU1/GS synchronization and CLUT changes need a real-hardware comparison. The 001.57 zone changes already remove extra texture copies. Rushed-door async reads can still overlap synchronous fallbacks, including other archive consumers. The risk needs a dedicated guard and real PS2/OPL validation.
 
 SSAM_001.58 SHA-256 `b5307d44c22b53c44410095b7e3a6012f74d1f03b7788a66953c5008d94c150c`. The ps2-usbhdl host parser verified all 138,198 sectors.
+
+## Collision audit comparison 001.59
+
+One headless PCSX2 disc and six restores of the same assisted checkpoint in sector 33. The player walked toward the doorway with controller input between the fixed-camera sector 33 and 24 samples. The harness restored health when low. The two collision switches selected independently were plane rejection with a 0.01 world-unit margin and the toolchain's library sqrtf at the two discriminant sites. Replays used the order baseline, plane, sqrtf, sqrtf, plane, baseline. The first possibly mixed window at each checkpoint and door entry was excluded from steady-state metrics. Frame steps, input handling, and sync acknowledgements kept their existing behavior.
+
+| Sector | Mode | Windows | Median FPS | Median busy ms | Median clip ms/frame | Median clip us/call | Worst sampled frame |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 33 | Baseline | 18 | 10 | 90 | 14.69 | 834.7 | 210 ms |
+| 33 | Plane | 18 | 11 | 80 | 10.56 | 692.4 | 217 ms |
+| 33 | sqrtf | 17 | 10 | 90 | 14.69 | 834.7 | 210 ms |
+| 24 | Baseline | 12 | 13 | 68 | 9.99 | 464.2 | 264 ms |
+| 24 | Plane | 12 | 13 | 71 | 11.26 | 434.9 | 215 ms |
+| 24 | sqrtf | 12 | 13 | 69 | 11.36 | 482.0 | 252 ms |
+
+Plane rejection skipped 44.6% of eligible polygon sweep edge and vertex passes in sector 33. Its 28% lower clip time per frame accompanied a 17% reduction per clip call. The player approached the doorway to z = -318.25 in all six runs before the sampling position was applied. The observed doorway-entry hitch still reached 1.25 s, with 15 packed reads and two decodes. Authoritative ticks averaged 1.65–1.80 per frame and prediction processed zero ticks in these windows. In the linked ELF, sqrtf calls the software __ieee754_sqrtf implementation. The default stays with the original collision math. The playable ramp rendered through librw and one opening frame showed two VU1 triangles and 54 sent to EE clipping. The audit's XGKICK branch scheduling patch targets a separate build path.
+
+Headless shutdown passed. SSAM_001.59 SHA-256 `8ee49789bad079b98cf760935d41d78a735f301a3af7403cf152079465a04147`. ps2-usbhdl accepted the 138,199-sector CD install plan. Physical PS2 timing and full-level collision validation are pending.

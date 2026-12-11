@@ -105,6 +105,10 @@ inline void CClipMove::GetPositionsOfEntity(
 bool ps2ReuseStaticBrushProjection = true;
 unsigned ps2BrushProjections = 0;
 unsigned ps2BrushProjectionReuses = 0;
+bool ps2RejectSweepsOutsidePolygonPlane = false;
+bool ps2UseFloatCollisionSqrt = false;
+unsigned ps2BrushPolygonSweeps = 0;
+unsigned ps2BrushPlaneRejectCandidates = 0;
 #endif
 
 /*
@@ -228,7 +232,11 @@ inline void CClipMove::ClipMovingPointToSphere(
     return;
   }
   // calculate intersection parameters
+#ifdef PLATFORM_PS2
+  const FLOAT fSqrtD = ps2UseFloatCollisionSqrt ? sqrtf(fD) : sqrt(fD);
+#else
   const FLOAT fSqrtD = sqrt(fD);
+#endif
   const FLOAT fLambda1 = -fP+fSqrtD;
   const FLOAT fLambda2 = -fP-fSqrtD;
   // use lower one
@@ -286,7 +294,11 @@ inline void CClipMove::ClipMovingPointToCylinder(
     return;
   }
   // calculate intersection parameters
+#ifdef PLATFORM_PS2
+  const FLOAT fSqrtD = ps2UseFloatCollisionSqrt ? sqrtf(fD) : sqrt(fD);
+#else
   const FLOAT fSqrtD = sqrt(fD);
+#endif
   const FLOAT fLambda1 = -fP+fSqrtD;
   const FLOAT fLambda2 = -fP-fSqrtD;
   // use lower one
@@ -349,6 +361,18 @@ void CClipMove::ClipMovingSphereToBrushPolygon(const CProjectedMovingSphere &msM
   // calculate point distances from polygon plane
   FLOAT fDistance0 = plPolygon.PointDistance(msMoving.ms_vRelativeCenter0)-msMoving.ms_fR;
   FLOAT fDistance1 = plPolygon.PointDistance(msMoving.ms_vRelativeCenter1)-msMoving.ms_fR;
+
+#ifdef PLATFORM_PS2
+  ++ps2BrushPolygonSweeps;
+  // Keep a margin for grazing contacts and non-exact polygon coordinates.
+  constexpr FLOAT planeMargin = 0.01f;
+  const FLOAT backLimit = -2.0f * msMoving.ms_fR - planeMargin;
+  if ((fDistance0 > planeMargin && fDistance1 > planeMargin)
+      || (fDistance0 < backLimit && fDistance1 < backLimit)) {
+    ++ps2BrushPlaneRejectCandidates;
+    if (ps2RejectSweepsOutsidePolygonPlane) return;
+  }
+#endif
 
   // if first point is in front and second point is behind
   if (fDistance0>=0 && fDistance1<0) {

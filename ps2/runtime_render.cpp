@@ -43,6 +43,12 @@ extern unsigned ps2WorldClipCalls;
 extern bool ps2ReuseStaticBrushProjection;
 extern unsigned ps2BrushProjections;
 extern unsigned ps2BrushProjectionReuses;
+extern bool ps2RejectSweepsOutsidePolygonPlane;
+extern bool ps2UseFloatCollisionSqrt;
+extern unsigned ps2BrushPolygonSweeps;
+extern unsigned ps2BrushPlaneRejectCandidates;
+extern unsigned ps2AuthoritativeTicks;
+extern unsigned ps2PredictedTicks;
 
 namespace {
 
@@ -711,6 +717,10 @@ void PlayLoadedSession(CGame& game)
   if (profileHatshepsut) renderer.ReservePool();
   ps2BrushProjections = 0;
   ps2BrushProjectionReuses = 0;
+  ps2BrushPolygonSweeps = 0;
+  ps2BrushPlaneRejectCandidates = 0;
+  ps2AuthoritativeTicks = 0;
+  ps2PredictedTicks = 0;
   constexpr const char* sections[] = {"courtyard", "doorway", "pool", "final chamber"};
 
   while (game.gm_bGameOn) {
@@ -889,6 +899,10 @@ void PlayLoadedSession(CGame& game)
       ps2WorldClipCalls = 0;
       ps2BrushProjections = 0;
       ps2BrushProjectionReuses = 0;
+      ps2BrushPolygonSweeps = 0;
+      ps2BrushPlaneRejectCandidates = 0;
+      ps2AuthoritativeTicks = 0;
+      ps2PredictedTicks = 0;
     } else {
       ++fpsFrames;
       particleTrianglesPerWindow += particleTriangles;
@@ -925,6 +939,12 @@ void PlayLoadedSession(CGame& game)
           TraceRoom("SSPS2 BRUSH PROJECTIONS: %u built, %u reused in %u frames, mode %s",
                     ps2BrushProjections, ps2BrushProjectionReuses, fpsFrames,
                     ps2ReuseStaticBrushProjection ? "on" : "off");
+          TraceRoom("SSPS2 COLLISION AUDIT: %u polygon sweeps, %u plane rejects possible, plane %s, sqrtf %s",
+                    ps2BrushPolygonSweeps, ps2BrushPlaneRejectCandidates,
+                    ps2RejectSweepsOutsidePolygonPlane ? "on" : "off",
+                    ps2UseFloatCollisionSqrt ? "on" : "off");
+          TraceRoom("SSPS2 SIMULATION: %u authoritative ticks, %u predicted ticks in %u frames",
+                    ps2AuthoritativeTicks, ps2PredictedTicks, fpsFrames);
           TraceRoom("SSPS2 TICK HANDLERS: %u us per frame",
                     static_cast<unsigned>(tickHandlerSeconds * 1000000.0 / fpsFrames));
           TraceRoom("SSPS2 FX PROFILE: %s, %u particle triangles per frame",
@@ -940,6 +960,10 @@ void PlayLoadedSession(CGame& game)
         ps2WorldClipCalls = 0;
         ps2BrushProjections = 0;
         ps2BrushProjectionReuses = 0;
+        ps2BrushPolygonSweeps = 0;
+        ps2BrushPlaneRejectCandidates = 0;
+        ps2AuthoritativeTicks = 0;
+        ps2PredictedTicks = 0;
         roomSeconds = particleSeconds = gameSeconds = soundSeconds = tickHandlerSeconds = 0;
         decodesAtWindowStart = RoomTextureDecodes();
         packReadsAtWindowStart = RoomTexturePackReads();

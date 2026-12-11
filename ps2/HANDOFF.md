@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Collision audit test 001.59.** VM branch `ps2-hatshepsut-001.59-collision-audit` ran two headless PCSX2 replays per mode. Plane rejection cut sector 33 world clipping from 14.69 to 10.56 ms/frame, taking its median from 10 to 11 FPS. Sector 24 stayed at 13 FPS. Library sqrtf gave no comparable improvement. The sampled local sessions ran 1.65–1.80 authoritative ticks/frame and zero predicted ticks. Both collision options default off. [Results and disc hash](docs/EE_HATSHEPSUT_NOTES.md#collision-audit-comparison-00159)
+
 **Static brush projection experiment 001.58.** The VM branch `ps2-hatshepsut-001.58-brush-projection` tested reuse of projections across sectors of the same static brush. Two same-disc PCSX2 pairs sampled 6–7 FPS in the torch corridor in both modes. Reuse skipped about 0.49% of projections and world clips stayed near 0.73 ms per call. Keep this experiment separate from 001.57. [Results](docs/EE_HATSHEPSUT_NOTES.md#static-brush-projection-reuse-00158)
 
 **Resident pool texture binding 001.57.** VM branch `ps2-hatshepsut-001.57-zone-resident` binds completed zone texels from the reserved buffer. In two comparable headless PCSX2 replays the slowest pool frame fell from 567 ms to 317–334 ms, with zero fallback decodes. Both used the same 001.54 texture pack. Fixed-view pool captures retained the room textures. Physical PS2 and OPL timing are pending. [Test details and hash](docs/EE_HATSHEPSUT_NOTES.md#resident-pool-texture-binding-00157)
@@ -102,7 +104,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Validate the 001.56 async mode on a physical PS2 with the owner’s intended storage path and audio enabled. Test an earlier trigger or resident fallback mips for fast doorway entry. Count authoritative and prediction ticks, mover passes and world clips per rendered frame in the torch corridor and final wave before testing a tick cap. Audit shared synchronous disc reads before enabling async prefetch on hardware. Test a small prewarm for Jump, Land and Weapon WAVs separately, and repeat the route through the final exit to verify completion. Physical validation should also use the v4 hardware checklist.
+Validate the 001.56 async mode on a physical PS2 with the owner’s intended storage path and audio enabled. Test an earlier trigger or resident fallback mips for fast doorway entry. Repeat the 001.59 plane rejection test on hardware and profile authoritative ticks, mover passes and world clips during the final wave. Keep stream acknowledgements intact during any simulation pacing experiments. Audit shared synchronous disc reads before enabling async prefetch on hardware. Test a small prewarm for Jump, Land and Weapon WAVs separately, and repeat the route through the final exit to verify completion. Physical validation should also use the v4 hardware checklist.
 
 Compare 001.48 against 001.44 on hardware using the same courtyard view. Profile submission over several static brush batches before extending the cache.
 
@@ -169,6 +171,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Tested plane rejection and library sqrtf separately and counted authoritative and prediction ticks in the 001.59 replay.
 
 - Codex. Reviewed the v1/v2 audits and ran the isolated static-brush projection reuse comparison.
 - Codex. Bound pool textures from the resident zone directly and verified the 001.57 replay before publishing its branch.

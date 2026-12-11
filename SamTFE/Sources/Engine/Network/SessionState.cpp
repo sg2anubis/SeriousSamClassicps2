@@ -925,9 +925,17 @@ void ClearDumpStream(void)
  * Process a game tick.
  */
 
+#ifdef PLATFORM_PS2
+unsigned ps2AuthoritativeTicks = 0;
+unsigned ps2PredictedTicks = 0;
+#endif
+
 extern INDEX cli_bEmulateDesync;
 void CSessionState::ProcessGameTick(CNetworkMessage &nmMessage, TIME tmCurrentTick)
 {
+#ifdef PLATFORM_PS2
+  ++ps2AuthoritativeTicks;
+#endif
   ses_tmLastPredictionProcessed = -1;
 
   _pfPhysicsProfile.StartTimer(CPhysicsProfile::PTI_PROCESSGAMETICK);
@@ -1051,6 +1059,9 @@ void CSessionState::ProcessGameTick(CNetworkMessage &nmMessage, TIME tmCurrentTi
 /* Process a predicted game tick. */
 void CSessionState::ProcessPredictedGameTick(INDEX iPredictionStep, FLOAT fFactor, TIME tmCurrentTick)
 {
+#ifdef PLATFORM_PS2
+  ++ps2PredictedTicks;
+#endif
   _pfPhysicsProfile.StartTimer(CPhysicsProfile::PTI_PROCESSGAMETICK);
   ASSERT(this!=NULL);
 
