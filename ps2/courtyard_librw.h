@@ -85,6 +85,55 @@ Quad Unpack(unsigned address, unsigned quads)
   return {{0, 0, 0, 0x6c000000u | (quads << 16) | address}};
 }
 
+void PackVertex(Quad* output, const RoomVertex& vertex, float recipWidth, float recipHeight, u32 color)
+{
+  output[0] = Floats(vertex.point(1), vertex.point(2), vertex.point(3), 0);
+  output[1] = Floats(vertex.s * recipWidth, vertex.t * recipHeight, 0, 0);
+  output[2] = {{color & 0xff, (color >> 8) & 0xff, (color >> 16) & 0xff, color >> 24}};
+  output[3] = {}; // Unlit geometry still has the normal slot in librw's layout.
+}
+
+#ifdef SSPS2_VU1_BUFFER_TEST
+Quad DmaTag(unsigned id, unsigned quads, const void* data = nullptr)
+{
+  return {{(id << 28) | quads, reinterpret_cast<u32>(data) & 0x7fffffffu, 0, 0}};
+}
+
+bool PrepareRampInput(DrawSurface& surface, const RoomTexture& material)
+{
+  static_assert(sizeof(RoomVifVertex) == sizeof(Quad) * InputSize);
+  const auto& mesh = surface.centeredMesh;
+  const auto paddedCount = (mesh.size() + 3) & ~std::size_t(3);
+  auto& input = surface.packedRamp;
+  if (input.size() == paddedCount
+      && surface.packedRampWidth == material.mexWidth && surface.packedRampHeight == material.mexHeight) {
+    return true;
+  }
+
+  input.assign(paddedCount, {});
+  if (reinterpret_cast<std::uintptr_t>(input.data()) & 15u) {
+    input.clear();
+    return false;
+  }
+  const float recipWidth = 1.0f / material.mexWidth;
+  const float recipHeight = 1.0f / material.mexHeight;
+  for (std::size_t i = 0; i < mesh.size(); ++i) {
+    Quad value[InputSize];
+    // librw applies colorScale after the empty light list. Integer one
+    // lets the live GS modulation travel in the constants, outside REF.
+    PackVertex(value, mesh[i], recipWidth, recipHeight, 0x01010101u);
+    std::memcpy(&input[i], value, sizeof(value));
+  }
+  // REF data is outside the DMA chain and needs its own cache writeback.
+  SyncDCache(input.data(), input.data() + input.size());
+  surface.packedRampWidth = material.mexWidth;
+  surface.packedRampHeight = material.mexHeight;
+  TraceRoom("SSPS2 VU1 REF: cached %u vertices (%u B)",
+            static_cast<unsigned>(mesh.size()), static_cast<unsigned>(input.size() * sizeof(RoomVifVertex)));
+  return true;
+}
+#endif
+
 bool InView(const CameraTransform& camera, const RoomVertex& vertex,
             float nearClip, float halfX, float halfY)
 {
@@ -93,10 +142,11 @@ bool InView(const CameraTransform& camera, const RoomVertex& vertex,
                              && fabsf(point(2)) < point(3) * halfY;
 }
 
-unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomVertex>& mesh,
+unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, DrawSurface& surface,
               const CameraTransform& camera, float nearClip, float halfX, float halfY,
               float depthBase, float depthRange, u32 modulation, TriangleMask& drawn)
 {
+  const auto& mesh = surface.centeredMesh;
   const unsigned triangles = mesh.size() / 3;
   if (triangles == 0 || triangles > MaxTriangles || state == State::Failed) return 0;
 
@@ -120,9 +170,21 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomV
   const bool stress = probeDraw && probeStep == 2 && pressureVram != GSKIT_ALLOC_ERROR
       && !(previousGifMode & GIF_SET_MODE(1, 0));
   bool path3Active = false;
+
+  static unsigned compareDraw = 0;
+  static CTimerValue packTime[2]{CTimerValue(static_cast<__int64>(0)), CTimerValue(static_cast<__int64>(0))};
+  static CTimerValue sendTime[2]{CTimerValue(static_cast<__int64>(0)), CTimerValue(static_cast<__int64>(0))};
+  constexpr unsigned SamplesPerPath = 16;
+  const bool compare = alternating && probeStep >= 3 && eligible.count() == triangles;
+  const bool useRef = compare && (compareDraw % 2 || compareDraw >= 2 * SamplesPerPath)
+      && PrepareRampInput(surface, material);
+  const auto packStart = _pTimer->GetHighPrecisionTimer();
+#else
+  constexpr bool useRef = false;
 #endif
 
   auto* write = packet;
+  auto* dmaTag = useRef ? write++ : nullptr;
   // Set the VIF input base. Upload the selected texture to the current GS
   // context through Path 2 before the microprogram emits Path 1 vertices.
 #ifdef SSPS2_VU1_BUFFER_TEST
@@ -154,7 +216,9 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomV
   const u64 vertexTag = GIF_TAG(0, 1, 1, courtyard_xgkick::TriangleState(*gs),
                                GSKIT_GIF_FLG_PACKED, 3);
   *write++ = GifQuad(vertexTag, 0x512);
-  *write++ = Floats(1, 1, 1, 1);
+  *write++ = useRef ? Floats(modulation & 0xffu, (modulation >> 8) & 0xffu,
+                             (modulation >> 16) & 0xffu, modulation >> 24)
+                    : Floats(1, 1, 1, 1);
   *write++ = {};
   *write++ = Unpack(0x3ff, 1);
 #ifdef SSPS2_VU1_BUFFER_TEST
@@ -176,49 +240,70 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomV
   unsigned lastChunk = 0;
   unsigned chunkCount = 0;
   unsigned expectedTags[2]{};
-  const float recipWidth = 1.0f / material.mexWidth;
-  const float recipHeight = 1.0f / material.mexHeight;
-  for (unsigned i = 0; i < triangles; ++i) {
-    if (!eligible.test(i)) continue;
-    if (chunkVertices == 0) {
-      if (!offset) {
-        *write++ = Unpack(OutputAddress, 1);
-        *write++ = {};
-      }
-      header = write++;
-    }
-    for (unsigned corner = 0; corner < 3; ++corner) {
-      const auto& vertex = mesh[3 * i + corner];
-      *write++ = Floats(vertex.point(1), vertex.point(2), vertex.point(3), 0);
-      *write++ = Floats(vertex.s * recipWidth, vertex.t * recipHeight, 0, 0);
-      *write++ = {{modulation & 0xff, (modulation >> 8) & 0xff, (modulation >> 16) & 0xff, modulation >> 24}};
-      *write++ = {}; // Unlit geometry still has the normal slot in librw's layout.
-    }
-    chunkVertices += 3;
-    ++sent;
-    if (chunkVertices == VerticesPerKick || sent == selected) {
-      const unsigned padded = (chunkVertices + 3) & ~3u;
-      *header = Unpack(offset ? 0x8000 : 0, padded * InputSize);
-      for (unsigned j = chunkVertices; j < padded; ++j) {
-        for (unsigned slot = 0; slot < InputSize; ++slot) *write++ = {};
-      }
-      const bool last = sent == selected;
-      const u32 kick = offset ? (chunkCount ? 0x17000000 : 0x14000000) : 0x15000000;
-      *write++ = {{0x04000000 | chunkVertices, kick, (!offset || last) ? 0x13000000u : 0, 0}};
-      expectedTags[offset ? chunkCount % 2 : 0] = chunkVertices;
+#ifdef SSPS2_VU1_BUFFER_TEST
+  if (useRef) {
+    const auto& input = surface.packedRamp;
+    for (unsigned first = 0; first < mesh.size(); first += VerticesPerKick) {
+      const unsigned vertices = std::min(VerticesPerKick, static_cast<unsigned>(mesh.size()) - first);
+      const unsigned quads = ((vertices + 3) & ~3u) * InputSize;
+      *write++ = Unpack(0x8000, quads);
+      *dmaTag = DmaTag(1, write - dmaTag - 1); // CNT carries the VIF commands.
+      *write++ = DmaTag(3, quads, &input[first]); // REF carries the immutable vertex payload.
+      dmaTag = write++;
+      const bool last = first + vertices == mesh.size();
+      *write++ = {{0x04000000 | vertices, chunkCount ? 0x17000000u : 0x14000000u,
+                   last ? 0x13000000u : 0, 0}};
+      expectedTags[chunkCount % 2] = vertices;
       ++chunkCount;
-      lastChunk = chunkVertices;
-      chunkVertices = 0;
+    }
+    *dmaTag = DmaTag(7, write - dmaTag - 1); // END includes the final FLUSHA.
+    sent = triangles;
+  } else
+#endif
+  {
+    const float recipWidth = 1.0f / material.mexWidth;
+    const float recipHeight = 1.0f / material.mexHeight;
+    for (unsigned i = 0; i < triangles; ++i) {
+      if (!eligible.test(i)) continue;
+      if (chunkVertices == 0) {
+        if (!offset) {
+          *write++ = Unpack(OutputAddress, 1);
+          *write++ = {};
+        }
+        header = write++;
+      }
+      for (unsigned corner = 0; corner < 3; ++corner) {
+        const auto& vertex = mesh[3 * i + corner];
+        PackVertex(write, vertex, recipWidth, recipHeight, modulation);
+        write += InputSize;
+      }
+      chunkVertices += 3;
+      ++sent;
+      if (chunkVertices == VerticesPerKick || sent == selected) {
+        const unsigned padded = (chunkVertices + 3) & ~3u;
+        *header = Unpack(offset ? 0x8000 : 0, padded * InputSize);
+        for (unsigned j = chunkVertices; j < padded; ++j) {
+          for (unsigned slot = 0; slot < InputSize; ++slot) *write++ = {};
+        }
+        const bool last = sent == selected;
+        const u32 kick = offset ? (chunkCount ? 0x17000000 : 0x14000000) : 0x15000000;
+        *write++ = {{0x04000000 | chunkVertices, kick, (!offset || last) ? 0x13000000u : 0, 0}};
+        expectedTags[offset ? chunkCount % 2 : 0] = chunkVertices;
+        ++chunkCount;
+        lastChunk = chunkVertices;
+        chunkVertices = 0;
+      }
     }
   }
 #ifdef SSPS2_VU1_BUFFER_TEST
+  const auto packed = _pTimer->GetHighPrecisionTimer() - packStart;
   if (stress) {
     GIF_REG_MODE = previousGifMode | GIF_SET_MODE(0, 1);
     path3Active = QueuePressureUpload(gs);
   }
   const auto start = _pTimer->GetHighPrecisionTimer();
 #endif
-  const bool complete = courtyard_xgkick::SendPacket(packet, write - packet);
+  const bool complete = courtyard_xgkick::SendPacket(packet, write - packet, useRef);
 #ifdef SSPS2_VU1_BUFFER_TEST
   auto elapsed = _pTimer->GetHighPrecisionTimer() - start;
   if (stress) GIF_REG_MODE = previousGifMode;
@@ -246,6 +331,20 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomV
               chunkCount, tagA, tagB, path3Active,
               static_cast<unsigned>(elapsed.GetSeconds() * 1000000.0));
     ++probeStep;
+  } else if (compare && compareDraw < 2 * SamplesPerPath) {
+    const unsigned path = useRef ? 1 : 0;
+    const unsigned sample = compareDraw / 2;
+    packTime[path] += packed;
+    sendTime[path] += elapsed;
+    if (sample == 0 || sample + 1 == SamplesPerPath) {
+      unsigned count = sample + 1;
+      TraceRoom("SSPS2 VU1 REF: %s, %u samples, %u kicks, tags %u/%u, rebuilt %u B, build %.1f us, send/wait %.1f us",
+                useRef ? "reference" : "inline", count, chunkCount, tagA, tagB,
+                static_cast<unsigned>((write - packet) * sizeof(Quad)),
+                packTime[path].GetSeconds() * 1000000.0 / count,
+                sendTime[path].GetSeconds() * 1000000.0 / count);
+    }
+    ++compareDraw;
   }
 #endif
   drawn = eligible;

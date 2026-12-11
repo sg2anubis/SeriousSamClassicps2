@@ -48,14 +48,15 @@ bool Disable(const char* reason)
   return false;
 }
 
-bool SendPacket(Quad* data, unsigned quads)
+bool SendPacket(Quad* data, unsigned quads, bool chain = false)
 {
-  auto& address = *reinterpret_cast<volatile u32*>(0x10009010);
+  const unsigned addressRegister = chain ? 0x10009030 : 0x10009010;
+  auto& address = *reinterpret_cast<volatile u32*>(addressRegister);
   auto& count = *reinterpret_cast<volatile u32*>(0x10009020);
   SyncDCache(data, data + quads);
   address = reinterpret_cast<u32>(data);
-  count = quads;
-  DmaControl() = 0x101; // Normal DMAC transfer to VIF1.
+  count = chain ? 0 : quads;
+  DmaControl() = chain ? 0x105 : 0x101; // TTE off in both modes.
   asm volatile("sync" ::: "memory");
   for (unsigned i = 0; i != WaitPolls; ++i) {
     if ((DmaControl() & 0x100) == 0) return WaitIdle();

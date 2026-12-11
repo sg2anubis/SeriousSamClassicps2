@@ -1204,7 +1204,7 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
       BindRoomTexture(gs, material);
       bound = true;
       TraceRampRepeats(surface);
-      const unsigned count = courtyard_librw::Draw(gs, material, mesh, camera,
+      const unsigned count = courtyard_librw::Draw(gs, material, surface, camera,
           nearClip, horizontalHalfTangent, verticalHalfTangent, depthBase, depthRange, modulation, librwDrawn);
       if (count) {
         roomUsedVu1Projection = true;

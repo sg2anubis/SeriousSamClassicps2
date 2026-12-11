@@ -57,6 +57,12 @@ struct BrushMaterialStyle {
   }
 };
 
+#ifdef SSPS2_VU1_BUFFER_TEST
+struct alignas(16) RoomVifVertex {
+  u32 words[16];
+};
+#endif
+
 struct DrawSurface {
   RoomTexture* material;
   std::vector<RoomVertex> mesh;
@@ -64,6 +70,11 @@ struct DrawSurface {
   bool alphaTest = false;
   std::vector<RoomVertex> centeredMesh;
   BrushMaterialStyle style;
+#ifdef SSPS2_VU1_BUFFER_TEST
+  std::vector<RoomVifVertex> packedRamp;
+  float packedRampWidth = 0;
+  float packedRampHeight = 0;
+#endif
 };
 
 struct PortalEdge {
