@@ -45,3 +45,16 @@ The PC reference shows stars, a blue daylight sky with clouds, a transition to a
 - Prior to bounding the lightning work, a combat sample spent about 36 ms in the particle stage. Afterward the comparable busy samples were about 8–10 ms. The timings include the engine's particle generation and GS packet submission. The effect stage also still runs during the authored intro. The runtime reports room and model submission, model transform, world particles, simulation, sound and texture decodes.
 - Keep emulator frame timing and console frame timing separate. The disc boot exercises a different I/O path from HostFS. On the console use the same video mode and the same route as .96, and capture the FPS, worst frame, and busy-time readings when facing up the ramp and during the first encounter.
 - Remaining graphics differences include full brush lightmaps, per-model lighting, lens flare, and some blend modes. A larger VU1 effort should target reusable material batches and overlapping VIF/GIF transfer. Use a bounded batch with a stable UV range and measure the GIF wait before expanding it.
+
+### Native texture pack comparison for .99
+
+Build .99 uses the same lods, geometry and effects as .98. Its optional ROOMTEX.PAK contains 105 native GS textures captured through the port's existing decoder. These textures occupy 3,256,320 bytes including the index and alignment. When the pack is present, the renderer reads the staged texels and CLUTs directly. Unlisted textures and loose-file setups without the pack use the ordinary .tex decoder. The asset capture and packing workflow is private to the user-owned game data.
+
+| PCSX2 software-renderer disc trial | Input-ready to first playable frame | Worst sampled frame |
+| --- | ---: | ---: |
+| Pack absent, trial 1 | 3.45 s | 945 ms |
+| Pack absent, trial 2 | 3.74 s | 949 ms |
+| Pack present, trial 1 | 2.27 s | 772 ms |
+| Pack present, trial 2 | 2.53 s | 252 ms |
+
+Both discs used the same executable and the same route. With the pack, the input-ready interval averaged 2.40 seconds across the two runs, compared with 3.60 seconds without it. Warm performance overlapped. The short tests show a repeatable improvement in this interval and variable peak frame times. The exact .99 ISO also passed the full intro and a two-kill combat route in the software renderer. The installer dry run verified all 137,988 sectors. Console timing is still pending.

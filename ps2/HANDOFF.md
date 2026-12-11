@@ -16,6 +16,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 **Playable Hatshepsut .98.** The Ubuntu VM's `ps2-librw-experiment` branch contains code commit `7fbb64e`. It keeps the .96 librw VU1 ramp and restores the sky, storm materials, temple facade, lightning, player materialization, intro framing, and enemies around the ramp. The exact SSAM_000.98 image passed a full intro and two-kill combat route with PCSX2's software renderer. The HostFS stress run completed three combat passes and restarted after death. The ps2-usbhdl parser verified the 136,396-sector CD install plan. The .98 ISO SHA-256 is `f7e21abe8445e44370cbcf4d69d09c9840cc5a15feb1fe2ca96717711d48c945`. The console run is pending. See [the Emotion Engine research and timing notes](docs/EE_HATSHEPSUT_NOTES.md).
 
+**Texture pack .99.** Code commit `575b417` is on the Ubuntu VM's `ps2-preconverted-textures` branch. .99 uses the same scene and renderer with 105 GS textures in an optional pack. Two paired PCSX2 disc comparisons reduced the interval from input-ready to the first playable frame from 3.45–3.74 seconds to 2.27–2.53 seconds. The full intro and combat run passed with the software renderer. ps2-usbhdl accepted the 137,988-sector CD plan. SSAM_000.99 ISO SHA-256 `421f58afd5153d7f0f665b820d8bf0770817c1c79d5446c847ea5511a8ffae41`. Compare .98 and .99 on the same physical console and storage source.
+
 ### Original renderer and video tests
 
 **Bug:** perspective texture streaks on the first stone ramp in the Hatshepsut courtyard. They appear on a real PS2 but never in PCSX2, in both GIF submission paths, with indexed and direct 16-bit textures.
