@@ -17,6 +17,27 @@ The `.96` hardware comparison selected the librw VU1 program for the opening ram
 | SIF, IOP and SPU2 | SIF carries EE↔IOP DMA and command/RPC traffic. The IOP mediates devices and modules such as pads, CDs, USB, and audio. SPU2 is a separate sound processor. | Batch audio and file transfers to limit blocking RPC during rendering. Profile with the same storage source. Track IOP and SPU2 storage separately from EE heap usage. |
 | INTC, timers, and COP0 counters | The EE uses interrupts for device events and has hardware timers, a CP0 cycle counter and two event counters with a fixed event selection per counter. | Time gameplay, room/model submission, particles and presentation before tuning instructions. Use hardware event counters on fixed inner loops to separate stalls from instruction count. Compare worst frame time as well as FPS. |
 
+The graphics and I/O paths share main memory and the DMA controller. Each unit has its own work and transfer timing.
+
+```mermaid
+flowchart LR
+    Core["R5900, COP1 and MMI"] --> Ram["EE main memory"]
+    Core <-->|"COP2 macro mode"| Vu0["VU0"]
+    Ram <-->|"DMA channels"| Dmac["EE DMAC"]
+    Dmac <-->|"scratchpad channels"| Spr["16 KiB scratchpad"]
+    Dmac -->|"VIF0"| Vu0
+    Dmac -->|"VIF1 UNPACK"| Vu1["VU1"]
+    Vu1 -->|"Path 1 XGKICK"| Gif["GIF"]
+    Dmac -->|"Path 2 VIF1 DIRECT"| Gif
+    Dmac -->|"Path 3 GIF DMA"| Gif
+    Gif --> Gs["GS and local video memory"]
+    Dmac <-->|"IPU input and output"| Ipu["IPU"]
+    Dmac <-->|"SIF channels"| Iop["IOP and device modules"]
+    Iop --> Spu["SPU2"]
+```
+
+In the playable port, the EE runs the game and gathers the BSP sectors, gsKit submits most world and model packets through Path 3, and the librw ramp program emits Path 1 packets from VU1. The ramp submits its texture state through Path 2 with explicit ordering. The texture pack supplies the same native texels and CLUTs directly, with the existing VIF input, GIF packets and GS shading.
+
 Sony's hardware documentation and training used here include *EE Overview Manual* sections 1–2, *EE Core User's Manual* section 7, *EE User's Manual* DMAC/VIF/GIF/IPU chapters, *VU User's Manual* sections 1 and 3, the DMA/GIF/IPU/IOP Starting Guides, and DevCon presentations *EE Optimization and PS2 CPU Performance*, *Maximizing VU1 Memory Performance*, *Data Design for Optimized Pipelines*, and *The Performance Analyzer – A Case Study*. Public references are the [Toshiba/Sony Emotion Engine paper](https://past.date-conference.com/proceedings-archive/2001/DATE01/PDFFILES/09E_1.PDF), [Sony PS2 programming optimization slides](https://lukasz.dk/files/PS2Optimisations.pdf), and [PS2tek hardware register reference](https://israpps.github.io/ps2tek/).
 
 ## How production teams used the units
