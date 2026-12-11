@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Hatshepsut performance comparison 001.25.** Code commit `fe05ed2` is on the VM branch `ps2-hatshepsut-001.25`. FX LITE defaults to a sparser rain field and half the blood and slime particle samples. D-pad Left selects FX FULL and Right selects FX LITE. Up and Down still choose the UV diagnostic. Same-camera PCSX2 software replay at 640×448 gave 20 FPS in both modes, 48 to 47 ms median busy time and 11 to 2 particle triangles per frame. Lite rendered gameplay lightning, recorded two kills and exited cleanly. The ps2-usbhdl parser verified all 137,732 sectors. ISO SHA-256 `afe3a03bd3b578fda17af156123cc69d960593c29caaae98c17f90be1cd0eb40`. Physical performance is pending.
+
 **Playable Hatshepsut 001.24.** Code commit `6c0f192` is on the Ubuntu VM branch `ps2-hatshepsut-001.24`. A smaller gsKit queue allocation returns 304 KiB to the EE heap. The engine retries failed allocations when it can reclaim idle PCM buffers. The exact CD passed the unskipped intro, first fight, nine combat passes with two restarts, all three display modes, the TechTest/audio probes, and the virtual-card log. The ps2-usbhdl parser checked all 137,732 CD sectors. A separate practical test installed this ISO from a virtual FAT32 USB device using ps2-usbhdl, launched it from the OPL HDD menu, played the first encounter, and exited cleanly. ISO SHA-256 `baef772424a017cb6a66cbb96ae22218af3fa2c0378c9cf895f10a2a02717e9c`. Physical console testing and full-level completion are pending.
 
 **Playable Hatshepsut 001.21.** The Ubuntu VM branch `ps2-hatshepsut-001.21` contains code commit `29cc80d`. The disc includes the 001.13 renderer and texture path plus block reads and 2:1 downsampling for 16-bit PCM. The PCSX2 diagnostic measured first rain at about 0.38 seconds, down from 1.20 seconds. The exact disc passed the full intro and first fight with two kills. The combat run passed nine scripted cycles, including two death restarts, and reached sector 21 beyond the first ramp. All three video modes and the virtual memory-card log passed. A separate exact-disc capture shows the blue materialization, purple gameplay lightning and complete Rocketman bodies. The ps2-usbhdl parser checked all 137,731 sectors. ISO SHA-256 `0ee217242dc0c06374c967e09d9ab70a099d8eaa2c1b4f8fb957bae2cd9e8519`. Physical testing and full-level completion are pending. See [the Emotion Engine research and timing notes](docs/EE_HATSHEPSUT_NOTES.md).
@@ -80,6 +82,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Compare FX FULL and FX LITE on the same physical PS2 with OPL HDD, first at 640×448 and then with the half-resolution startup selection. The 30 FPS budget is 33.3 ms. Also test the final exit after the shotgun wave. In a separate 001.24 PCSX2 run the player reached the exit after an emulator-assisted fight, but collision stopped movement around z = −446.25 and the finish flag stayed clear. The final chamber entry recorded a 2.37 s worst frame with 12 packed reads and six texture decodes in its sample window. Keep the door trigger and streaming investigations separate.
+
 Boot 001.24 with the same console display mode and storage source as .96. Let the intro play through the daylight and storm, then walk up the ramp to the first Rocketmen. Record the FPS and MAX frame time while facing the ramp and during the fight. The game writes its log to `mc0:/SSAM/SSPS2LOG.TXT` when available. Compare three positions in the same run before choosing more VU1 work. The opening courtyard is the current verification route.
 
 ### Earlier hardware comparisons
@@ -135,6 +139,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- 2026-12-11, Codex. Added and verified the 001.25 reversible FX comparison in PCSX2 (fe05ed2).
 
 - 2026-12-11, Codex. 001.24 reclaims EE allocation headroom and passes exact CD and virtual OPL HDD gameplay (6c0f192).
 - 2026-12-11, Codex. 001.21 reduces first-play rain audio time and verifies both enemy materialization and purple bolts on the exact disc (29cc80d).
