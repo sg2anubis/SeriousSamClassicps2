@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Playable Hatshepsut 001.21.** The Ubuntu VM branch `ps2-hatshepsut-001.21` contains code commit `29cc80d`. The disc includes the 001.13 renderer and texture path plus block reads and 2:1 downsampling for 16-bit PCM. The PCSX2 diagnostic measured first rain at about 0.38 seconds, down from 1.20 seconds. The exact disc passed the full intro and first fight with two kills. The combat run passed nine scripted cycles, including two death restarts, and reached sector 21 beyond the first ramp. All three video modes and the virtual memory-card log passed. A separate exact-disc capture shows the blue materialization, purple gameplay lightning and complete Rocketman bodies. The ps2-usbhdl parser checked all 137,731 sectors. ISO SHA-256 `0ee217242dc0c06374c967e09d9ab70a099d8eaa2c1b4f8fb957bae2cd9e8519`. Physical testing and full-level completion are pending. See [the Emotion Engine research and timing notes](docs/EE_HATSHEPSUT_NOTES.md).
+
 **Playable Hatshepsut .98.** The Ubuntu VM's `ps2-librw-experiment` branch contains code commit `7fbb64e`. It keeps the .96 librw VU1 ramp and restores the sky, storm materials, temple facade, lightning, player materialization, intro framing, and enemies around the ramp. The exact SSAM_000.98 image passed a full intro and two-kill combat route with PCSX2's software renderer. The HostFS stress run completed three combat passes and restarted after death. The ps2-usbhdl parser verified the 136,396-sector CD install plan. The .98 ISO SHA-256 is `f7e21abe8445e44370cbcf4d69d09c9840cc5a15feb1fe2ca96717711d48c945`. The console run is pending. See [the Emotion Engine research and timing notes](docs/EE_HATSHEPSUT_NOTES.md).
 
 **Texture pack .99.** Code commit `575b417` is on the Ubuntu VM's `ps2-preconverted-textures` branch. .99 uses the same scene and renderer with 105 GS textures in an optional pack. Two paired PCSX2 disc comparisons reduced the interval from input-ready to the first playable frame from 3.45–3.74 seconds to 2.27–2.53 seconds. The full intro and combat run passed with the software renderer. ps2-usbhdl accepted the 137,988-sector CD plan. SSAM_000.99 ISO SHA-256 `421f58afd5153d7f0f665b820d8bf0770817c1c79d5446c847ea5511a8ffae41`. Compare .98 and .99 on the same physical console and storage source.
@@ -76,7 +78,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Boot 001.13 with the same console display mode and storage source as .96. Let the intro play through the daylight and storm, then walk up the ramp to the first Rocketmen. Record the FPS and MAX frame time while facing the ramp and during the fight. The game writes its log to `mc0:/SSAM/SSPS2LOG.TXT` when available. Compare three positions in the same run before choosing more VU1 work. The opening courtyard is the current verification route.
+Boot 001.21 with the same console display mode and storage source as .96. Let the intro play through the daylight and storm, then walk up the ramp to the first Rocketmen. Record the FPS and MAX frame time while facing the ramp and during the fight. The game writes its log to `mc0:/SSAM/SSPS2LOG.TXT` when available. Compare three positions in the same run before choosing more VU1 work. The opening courtyard is the current verification route.
 
 ### Earlier hardware comparisons
 
@@ -132,6 +134,7 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 
 ## Log
 
+- 2026-12-11, Codex. 001.21 reduces first-play rain audio time and verifies both enemy materialization and purple bolts on the exact disc (29cc80d).
 - 2026-12-11, Codex. 001.13 uses direct texture payload reads and passed the full intro, combat restarts, video modes and virtual memory-card log (254220b).
 - 2026-12-11, Codex. 001.07 restored authored sky flares and camera-facing effects, verified cinematic and gameplay lightning, expanded the native texture pack, and stress-tested Hatshepsut on the VM (3df4f4d).
 - 2026-12-11 – Codex restored Hatshepsut sky, materialization, lightning and visible enemies in .98. Verified the ISO in PCSX2 and added the EE research notes.
