@@ -74,7 +74,6 @@ class RoomTexturePack {
 public:
   RoomTexturePack()
   {
-    constexpr u32 version = 1;
     constexpr u32 maxEntries = 512;
     char path[512];
     const char* executable = _fnmApplicationPath;
@@ -84,8 +83,10 @@ public:
     if (descriptor < 0) return;
     u32 header[3];
     if (!ReadAll(header, sizeof(header)) || header[0] != 0x31584554u
-        || header[1] != version || !header[2] || header[2] > maxEntries) return;
+        || (header[1] != 1 && header[1] != 2) || !header[2] || header[2] > maxEntries) return;
+    if (header[1] == 2 && !ReadAll(zoneRange, sizeof(zoneRange))) return;
     entries.resize(header[2]);
+    poolRequests.resize(header[2]);
     if (!ReadAll(entries.data(), sizeof(PackedRoomTexture) * entries.size())
         || (bytes = lseek(descriptor, 0, SEEK_END)) < 0) {
       entries.clear();
@@ -99,42 +100,34 @@ public:
     if (descriptor >= 0) close(descriptor);
   }
 
-  bool Consume(RoomTexture& material)
+  unsigned WarmZone()
   {
-    auto cached = std::find_if(warmed.begin(), warmed.end(), [&](const RoomTexture& candidate) {
-      return candidate.texture.PSM == material.texture.PSM && stricmp(candidate.filename, material.filename) == 0;
-    });
-    if (cached == warmed.end()) return false;
-    material.texture = cached->texture;
-    material.pixels = std::move(cached->pixels);
-    material.pixelBytes = cached->pixelBytes;
-    material.mexWidth = cached->mexWidth;
-    material.mexHeight = cached->mexHeight;
-    residentBytes -= cached->pixelBytes;
-    warmed.erase(cached);
-    return true;
-  }
-
-  bool Warm(const RoomTexture& material)
-  {
-    constexpr unsigned limit = 384 * 1024;
-    if (residentBytes + 66 * 1024 > limit) return false;
-    RoomTexture candidate;
-    candidate.filename = material.filename;
-    candidate.texture.PSM = material.texture.PSM;
-    if (!Load(candidate)) return false;
-    residentBytes += candidate.pixelBytes;
-    warmed.push_back(std::move(candidate));
-    return true;
+    constexpr unsigned limit = 1024 * 1024;
+    const unsigned size = zoneRange[1];
+    if (entries.empty() || !size || size > limit || zoneRange[0] > static_cast<unsigned>(bytes)
+        || size > static_cast<unsigned>(bytes) - zoneRange[0]) return 0;
+    std::unique_ptr<u32, decltype(&free)> data(static_cast<u32*>(memalign(128, size)), free);
+    if (!data || lseek(descriptor, zoneRange[0], SEEK_SET) < 0 || !ReadAll(data.get(), size)) return 0;
+    zone = std::move(data);
+    return size;
   }
 
   void ClearWarm()
   {
-    warmed.clear();
-    residentBytes = 0;
+    zone.reset();
   }
 
-  bool Load(RoomTexture& material)
+  void TracePoolRequests() const
+  {
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      if (poolRequests[i]) TraceRoom("SSPS2 POOL ASSET: %u %s", entries[i].psm, entries[i].name);
+    }
+  }
+
+  bool capturePool = false;
+  unsigned poolHits = 0;
+
+  bool Load(RoomTexture& material, bool& fromZone)
   {
     GSTEXTURE& texture = material.texture;
     const auto entry = std::find_if(entries.begin(), entries.end(), [&](const PackedRoomTexture& item) {
@@ -154,8 +147,16 @@ public:
     std::unique_ptr<u32, decltype(&free)> pixels(static_cast<u32*>(memalign(128, size)), free);
     // Pack payloads begin on disc sectors and the upload buffer is aligned.
     // Ask the IOP to read the whole range instead of using small stdio fills.
-    if (!pixels || lseek(descriptor, entry->offset, SEEK_SET) < 0
-        || !ReadAll(pixels.get(), size)) return false;
+    if (!pixels) return false;
+    const unsigned relative = entry->offset - zoneRange[0];
+    fromZone = zone && relative <= zoneRange[1] && size <= zoneRange[1] - relative;
+    if (fromZone) {
+      std::memcpy(pixels.get(), reinterpret_cast<const u8*>(zone.get()) + relative, size);
+      ++poolHits;
+    } else if (lseek(descriptor, entry->offset, SEEK_SET) < 0 || !ReadAll(pixels.get(), size)) {
+      return false;
+    }
+    if (capturePool) poolRequests[entry - entries.begin()] = true;
 
     material.pixels = std::move(pixels);
     material.pixelBytes = size;
@@ -188,8 +189,9 @@ private:
   int descriptor = -1;
   std::vector<PackedRoomTexture> entries;
   long bytes = 0;
-  unsigned residentBytes = 0;
-  std::vector<RoomTexture> warmed;
+  unsigned zoneRange[2]{};
+  std::unique_ptr<u32, decltype(&free)> zone{nullptr, free};
+  std::vector<bool> poolRequests;
 };
 
 RoomTexturePack& GetRoomTexturePack()
@@ -223,9 +225,9 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
   const bool firstDecode = material.texture.Width == 0;
 #ifdef SSPS2_USE_ROOM_TEXTURE_PACK
   auto& pack = GetRoomTexturePack();
-  if (pack.Consume(material)) return;
-  if (pack.Load(material)) {
-    ++texturePackReads;
+  bool fromZone = false;
+  if (pack.Load(material, fromZone)) {
+    if (!fromZone) ++texturePackReads;
     return;
   }
 #endif
@@ -681,12 +683,12 @@ void BeginRoomFrame()
   ++roomFrame;
 }
 
-bool PrefetchPackedRoomTexture(const RoomTexture& material)
+unsigned PrefetchPackedRoomZone()
 {
 #ifdef SSPS2_USE_ROOM_TEXTURE_PACK
-  return GetRoomTexturePack().Warm(material);
+  return GetRoomTexturePack().WarmZone();
 #else
-  return false;
+  return 0;
 #endif
 }
 
@@ -694,6 +696,22 @@ void ClearPackedRoomPrefetch()
 {
 #ifdef SSPS2_USE_ROOM_TEXTURE_PACK
   GetRoomTexturePack().ClearWarm();
+#endif
+}
+
+void CapturePoolTextureRequests(bool capture)
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  GetRoomTexturePack().capturePool = capture;
+#endif
+}
+
+void TracePoolTextureRequests()
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  auto& pack = GetRoomTexturePack();
+  pack.TracePoolRequests();
+  TraceRoom("SSPS2 POOL ZONE HITS: %u", pack.poolHits);
 #endif
 }
 

@@ -216,3 +216,23 @@ The v4 guide adds DMA coherency techniques, VIF unpack layouts, GS overlay batch
 - SSAM_001.50, 138,111 sectors. SHA-256 `4b95db6e0ea99e8e5c307ff0960d9ffbcb0af3fc8ac862c8d423cf074c265229`.
 
 VM logs are in the runs named by `release-001.49/replay/current` and `release-001.50/replay/current` under the overnight build directory.
+
+## Contiguous pool pack 001.52
+
+001.51 logged 22 distinct packed asset/format pairs across a fixed doorway and pool replay, including linked brush sectors and enemy model textures. `pack-room-textures.py --pool-manifest` reordered those entries into one sector-aligned 589,824-byte prefix of the texture payload. A byte comparison confirmed that all 116 texture payloads and descriptors retained their contents. The runtime still reads version 1 packs. Version 2 adds a zone offset and size. R3 enables a synchronous range read once in corridor 33. The resident zone supplies original texels when those textures are requested. Normal reads still handle assets outside the zone.
+
+The 001.52 A/B ran on headless PCSX2 Software at 640×448 480i, FX Lite, with the same disc, save state and camera coordinates. The second pair reversed pass order. The harness held camera positions and restored health once per pass. All four passes reached the same pool view and exited cleanly. There was no full-level or console test in this comparison.
+
+| Pass | Doorway maximum and packed reads | Pool entry maximum and packed reads |
+| --- | ---: | ---: |
+| Control 1 | 1,218 ms / 16 | 2,302 ms / 19 |
+| Zone 1 | 617 ms / 1 | 1,352 ms / 0 |
+| Zone 2 | 617 ms / 1 | 1,368 ms / 0 |
+| Control 2 | 1,218 ms / 16 | 2,336 ms / 19 |
+
+The corridor prefetch took 357 ms per enabled replay. Each enabled replay logged 37 zone hits. Four texture decodes remained in each pool-entry maximum, and both enabled replays logged a memory-pressure reduction of Ivy01 from 128×128 to 64×64. The matching pool captures showed the same visible room geometry and materials in the tested view. This is proof that the contiguous payload can remove the burst of packed reads. The synchronous prefetch and extra EE residency still need work. Keep the experiment opt-in for physical validation.
+
+- SSAM_001.51 capture disc, 138,110 sectors. SHA-256 `c41340937f72365b8fe607bde0172a9db9874a2b39f75baca416079b8d08e04d`.
+- SSAM_001.52 A/B disc, 138,110 sectors. SHA-256 `bae648e41fa91d6b4abe171487ba2912b0c503117dfb526878cbd31927d4b4c1`.
+
+The ps2-usbhdl host parser verified both install plans. Logs are in the VM runs named by `release-001.51/replay/current` and `release-001.52/replay/current` under the overnight build directory.

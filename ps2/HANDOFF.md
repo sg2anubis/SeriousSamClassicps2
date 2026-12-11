@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Contiguous pool pack 001.52.** Two matched headless PCSX2 pairs on VM branch `ps2-hatshepsut-001.51-pool-zone` used the same disc and checkpoint with R3 prefetch off/on. The worst doorway frame dropped from 1.22 s to 0.62 s, and pool entry from 2.30–2.34 s to 1.35–1.37 s. Pool entry packed reads dropped from 19 to zero. The 576 KiB synchronous corridor read took 357 ms in both tests, and both enabled runs reduced Ivy01 from 128×128 to 64×64 under memory pressure. Hardware timing is pending. [Method and hashes](docs/EE_HATSHEPSUT_NOTES.md#contiguous-pool-pack-00152)
+
 **Hitch profiler and pool experiment 001.49–001.50.** The VM branch `ps2-hatshepsut-001.49-hitch` retains the slowest frame per section and dumps timings after play. 001.49's controller run reached the final chamber. The 2.20 s entry frame had 12 packed reads, while a later 2 FPS fight sample had zero reads and 149 ms/frame in movers. On 001.50, two matched PCSX2 comparisons moved three packed reads out of the doorway frame with R3 prefetch. Pool entry still made 19 reads. Finish and physical timing are pending. [Results and disc hashes](docs/EE_HATSHEPSUT_NOTES.md#0014900150-hitch-profiler-and-pool-prefetch)
 
 **Hatshepsut route test 001.48.** The shipped ISO reached the pool and final chamber with controller movement in headless PCSX2 Software at 640×448, 480i, FX Lite. The harness restored health 40 times, with no position edits in that pass. The game logged seven kills and a clean shutdown. The exit remained unverified and the completion flag was clear. Ninety-nine sampled windows had a 14 FPS median, a 3–28 FPS range, and a 787 ms worst frame. [Route results](docs/EE_HATSHEPSUT_NOTES.md#00148-hatshepsut-route-test)
@@ -92,7 +94,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Record texture names and formats from the full pool entry, including visible linked sectors and models. Repack that set contiguously and repeat the 001.50 A/B. Separately profile mover and world-clip candidate counts during the active final wave, and repeat through the exit to verify completion. Use the v4 hardware checklist when validating the profiler on the console.
+Test async or budgeted zone reads with bounded EE residency. Trace the four remaining pool texture decodes and texture upload waits, and prevent the Ivy01 memory fallback in the next comparison. Separately profile mover and world-clip candidate counts during the active final wave, and repeat through the exit to verify completion. Use the v4 hardware checklist when validating the profiler on the console.
 
 Compare 001.48 against 001.44 on hardware using the same courtyard view. Profile submission over several static brush batches before extending the cache.
 
@@ -160,6 +162,7 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 
 ## Log
 
+- Codex. Captured the pool texture manifest, verified the repack and repeated the contiguous zone comparison with the run order reversed.
 - Codex. Tested per-frame hitch capture and the limited pool prefetch experiment. Reviewed the v4 porting guide against the local EE toolchain and DMA path.
 - Codex. Profiled 001.48 through the final chamber in PCSX2 and documented the exit and frame-time results.
 - Codex. Verified cached ramp geometry and the librw MSCNT continuation with VIF1 source chains in 001.48.

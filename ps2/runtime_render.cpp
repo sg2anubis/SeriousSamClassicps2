@@ -130,6 +130,7 @@ public:
   ~RuntimeSectorRenderer()
   {
     gsKit_finish();
+    if (poolPrefetchStarted) ClearPackedRoomPrefetch();
     ClearSector();
     ClearViewModel();
   }
@@ -147,10 +148,9 @@ public:
     hud.Reset();
     skyFlares.clear();
     if (poolPrefetchStarted) ClearPackedRoomPrefetch();
-    poolTextures.clear();
     poolPrefetchStarted = false;
-    poolTexturesReady = 0;
-    poolCandidateCount = 0;
+    poolZoneBytes = 0;
+    poolZoneMicroseconds = 0;
     tracedSkyFlare = false;
     current = nullptr;
     backgroundViewer = nullptr;
@@ -229,39 +229,18 @@ public:
               static_cast<unsigned>(connected.size()), static_cast<unsigned>(seeds));
   }
 
-  void PrefetchPool(CWorld& world)
+  void PrefetchPool()
   {
-    if (!poolPrefetchStarted) {
-      poolPrefetchStarted = true;
-      auto& sectors = world.wo_baBrushes.ba_apbsc;
-      for (const INDEX index : {24, 53}) {
-        if (index >= sectors.Count()) continue;
-        auto* sector = sectors[index];
-        auto* owner = sector->bsc_pbmBrushMip->bm_pbrBrush->br_penEntity;
-        if (!owner) continue;
-        const RoomBrushTransform transform{owner->GetPlacement().pl_PositionVector, owner->GetRotationMatrix()};
-        LoadSurfaces(*sector, transform, poolTextures, EngineTextureName, true, BrushLayers::Layered);
-      }
-      poolCandidateCount = poolTextures.size();
-    }
-    while (!poolTextures.empty()) {
-      auto candidate = std::move(poolTextures.back());
-      poolTextures.pop_back();
-      const bool resident = std::any_of(scene.materials.begin(), scene.materials.end(), [&](const auto& material) {
-        return material->texture.PSM == candidate->texture.PSM
-          && stricmp(material->filename, candidate->filename) == 0
-          && (material->texture.Vram || material->pixels);
-      });
-      if (resident) continue;
-      if (PrefetchPackedRoomTexture(*candidate)) ++poolTexturesReady;
-      // Spread synchronous reads across frames while the doorway is still closed.
-      break;
-    }
+    if (poolPrefetchStarted) return;
+    poolPrefetchStarted = true;
+    const auto start = _pTimer->GetHighPrecisionTimer();
+    poolZoneBytes = PrefetchPackedRoomZone();
+    poolZoneMicroseconds = Microseconds((_pTimer->GetHighPrecisionTimer() - start).GetSeconds());
   }
 
   void TracePoolPrefetch() const
   {
-    TraceRoom("SSPS2 PREFETCH: pool %u/%u staged textures", poolTexturesReady, poolCandidateCount);
+    TraceRoom("SSPS2 PREFETCH: pool zone %u bytes in %u us", poolZoneBytes, poolZoneMicroseconds);
   }
 
   void SetSector(CBrushSector* sector)
@@ -484,10 +463,9 @@ public:
   }
 
 private:
-  std::vector<std::unique_ptr<RoomTexture>> poolTextures;
   bool poolPrefetchStarted = false;
-  unsigned poolTexturesReady = 0;
-  unsigned poolCandidateCount = 0;
+  unsigned poolZoneBytes = 0;
+  unsigned poolZoneMicroseconds = 0;
 
   void ClearViewModel()
   {
@@ -796,6 +774,8 @@ void PlayLoadedSession(CGame& game)
       world.wo_pecWorldBaseClass->ec_pdecDLLClass->dec_OnWorldRender(&world);
     }
     const auto sectorStart = _pTimer->GetHighPrecisionTimer();
+    const float z = view.pl_PositionVector(3);
+    if (profileHatshepsut) CapturePoolTextureRequests(z <= -318.0f && z >= -343.0f);
     renderer.SetWorld(world);
     auto* const sector = FindCameraSector(*viewer, view.pl_PositionVector);
     renderer.SetSector(sector);
@@ -804,7 +784,8 @@ void PlayLoadedSession(CGame& game)
       TraceRoom("SSPS2 PREFETCH: enabled for the pool");
     }
     if (poolPrefetchEnabled && sector && sector->bsc_iInWorld == 33
-        && view.pl_PositionVector(3) > -315.0f) renderer.PrefetchPool(world);
+        && z > -315.0f) renderer.PrefetchPool();
+    if (poolPrefetchEnabled && z < -381.0f) ClearPackedRoomPrefetch();
     const auto sectorEnd = _pTimer->GetHighPrecisionTimer();
     FLOATmatrix3D rotation;
     MakeRotationMatrixFast(rotation, view.pl_OrientationAngle);
@@ -911,7 +892,6 @@ void PlayLoadedSession(CGame& game)
     vsyncWait += renderer.TakeVsyncWait();
     if (capture) {
       hitch.total = (_pTimer->GetHighPrecisionTimer() - tickStart).GetSeconds();
-      const auto z = camera.eye(3);
       auto& worst = worstHitches[z > -300 ? 0 : z > -324 ? 1 : z > -398 ? 2 : 3];
       if (hitch.total > worst.total) {
         hitch.frame = frames;
@@ -957,6 +937,10 @@ void PlayLoadedSession(CGame& game)
   }
   if (frames == 0) throw "no textured frames from the player camera";
   for (unsigned i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) TraceHitch(sections[i], worstHitches[i]);
+  if (profileHatshepsut) {
+    TracePoolTextureRequests();
+    CapturePoolTextureRequests(false);
+  }
   if (poolPrefetchEnabled) renderer.TracePoolPrefetch();
   _pInput->DisableInput();
   TraceRoom("SSPS2 PLAY: final health %ld, level kills %ld, %u checkpoint reloads, EE heap %ld B",
