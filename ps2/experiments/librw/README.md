@@ -163,3 +163,11 @@ triangles), while .96 uses 58 triangles with its 1,024-texel limit.
 This compares the two playable configurations. The final .97 disc
 passed the Hatshepsut gameplay smoke with eight confirmed 24-vertex
 VU1 ramp draws and passed the ps2-usbhdl CD install-plan check.
+
+The owner's .97 PS2 photo shows the ramp and rails at the same
+640×448 / 480i setting, with 20 FPS and 51 ms MAX. The .96 photo
+shows 24 FPS and 50 ms MAX. Neither photo shows the long UV
+streaks. The VU1 projection indicator is visible in the .96
+photo and absent in the .97 photo, so these are observations
+of two live configurations rather than isolated VU1 timings.
+The two HUD snapshots favor .96 as the next playtest baseline.
