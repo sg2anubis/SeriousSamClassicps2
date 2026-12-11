@@ -98,6 +98,14 @@ With the same original game archives and the same diagnostic logging, first rain
 
 A faster EE resampler leaves synchronous archive reads and short playback-cache misses on the game thread. The intro and first encounter still hitch while those sounds and textures arrive. A future IOP/SPU2 path should preserve the original spatial and pitch controls and be profiled for bus traffic, cache churn and output timing using the real hardware.
 
+### EE heap recovery and packet queues in 001.24
+
+Two extended 001.21 PCSX2 runs failed after combat restarts while zlib was allocating memory to open a blood decal and Sam's head texture. 001.22 added a zlib allocation retry after reclaiming unused PCM. A separate diagnostic forced that retry while opening a footstep after the intro. It reclaimed 483,040 bytes and the game went on to record three kills. The exact 001.22 stress run also exposed a different C++ allocation failure.
+
+The 001.24 build applies the same idle-PCM retry to the EE engine's new, malloc and realloc failure paths. The sound cache never releases a sample with a linked sound object. The smaller live gsKit queues free 304 KiB of EE main RAM. There are two one-shot buffers, reduced from 256 to 128 KiB each, and one persistent buffer, reduced from 64 to 16 KiB. The renderer already flushes its queue before submitting packets that would exceed capacity. The queue sizes change EE staging memory. The GS framebuffers, depth buffer and texture layout still use the same GS local memory. [gsKit queue implementation](https://github.com/ps2dev/gsKit/blob/master/ee/gs/src/gsCore.c)
+
+The exact 001.24 disc passed the full intro, first fight and nine combat passes with two restarts, plus the three display modes, the TechTest probe and the virtual-card log. The archive retry can still fail if no idle PCM is available or if the reclaimed memory cannot fit the request. The longer tests exercise that boundary under changing combat and texture loads.
+
 ### Measurements and follow-up
 
 - In matched warm PCSX2 samples with both renderers using the same assets, the optional COP2 model transform reduced the measured transform subset from 0.456 ms to 0.304 ms at the opening view. Later samples were about 0.21 ms on the EE and 0.15 ms on VU0. Frame rates were similar. The console build keeps the scalar path and the validated librw VU1 ramp. Enable `SSPS2_MODEL_VU0=ON` in CMake to reproduce the optional test.
