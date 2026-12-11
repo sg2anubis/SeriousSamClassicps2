@@ -49,6 +49,8 @@
 #include "experiments/librw/courtyard-capture.h"
 #endif
 
+bool ps2SerializePackedZoneReads = false;
+
 namespace {
 
 struct CameraVertex {
@@ -118,7 +120,10 @@ public:
     const unsigned size = zoneRange[1];
     if (zone || entries.empty() || !size || size > limit || zoneRange[0] > static_cast<unsigned>(bytes)
         || size > static_cast<unsigned>(bytes) - zoneRange[0]) return;
-    if (auto* data = static_cast<u32*>(memalign(128, size))) zone.reset(data, free);
+    if (auto* data = static_cast<u32*>(memalign(128, size))) {
+      zone.reset(data, free);
+      SyncDCache(data, reinterpret_cast<u8*>(data) + size);
+    }
   }
 
   unsigned WarmZone()
@@ -133,12 +138,15 @@ public:
   {
     constexpr unsigned sectorBytes = 2048;
     ReserveZone();
+    if (async) return true;
     if (!zone || !PS2IsDiscPath(_fnmApplicationPath)
         || zoneRange[0] % sectorBytes || zoneRange[1] % sectorBytes) return false;
     sceCdlFILE file{};
     if (!sceCdInit(SCECdINIT) || !sceCdSearchFile(&file, "\\ROOMTEX.PAK;1")
         || zoneRange[0] > file.size || zoneRange[1] > file.size - zoneRange[0]) return false;
     zoneLba = file.lsn + zoneRange[0] / sectorBytes;
+    readyBytes = 0;
+    pendingBytes = 0;
     async = true;
     return true;
   }
@@ -146,20 +154,7 @@ public:
   void PollAsyncZone()
   {
     if (!async) return;
-    if (pendingBytes != 0) {
-      if (sceCdSync(1) != 0) return;
-      const int error = sceCdGetError();
-      if (error != SCECdErNO) {
-        pendingBytes = 0;
-        async = false;
-        TraceRoom("SSPS2 PREFETCH: async read error %d", error);
-        return;
-      }
-      auto* const data = reinterpret_cast<u8*>(zone.get()) + readyBytes;
-      InvalidDCache(data, data + pendingBytes);
-      readyBytes += pendingBytes;
-      pendingBytes = 0;
-    }
+    if (!FinishPendingRead(false)) return;
     if (readyBytes == zoneRange[1]) {
       async = false;
       return;
@@ -212,8 +207,17 @@ public:
     const unsigned size = entry->texels + paletteBytes;
     const unsigned end = static_cast<unsigned>(bytes);
     if (entry->offset > end || size > end - entry->offset) return false;
-    const unsigned relative = entry->offset - zoneRange[0];
-    fromZone = zone && relative <= readyBytes && size <= readyBytes - relative;
+    const bool inZone = zone && entry->offset >= zoneRange[0];
+    const unsigned relative = inZone ? entry->offset - zoneRange[0] : 0;
+    const auto isReady = [&] { return inZone && relative <= readyBytes && size <= readyBytes - relative; };
+    if (!isReady() && ps2SerializePackedZoneReads && pendingBytes != 0) {
+      const auto start = _pTimer->GetHighPrecisionTimer();
+      if (!FinishPendingRead(true) && pendingBytes != 0) return false;
+      auto elapsed = _pTimer->GetHighPrecisionTimer() - start;
+      TraceRoom("SSPS2 PREFETCH: serialized packed fallback, waited %u us",
+                static_cast<unsigned>(elapsed.GetSeconds() * 1000000.0));
+    }
+    fromZone = isReady();
     u32* source = nullptr;
     if (fromZone) {
       source = reinterpret_cast<u32*>(reinterpret_cast<u8*>(zone.get()) + relative);
@@ -243,6 +247,24 @@ public:
   }
 
 private:
+  bool FinishPendingRead(bool wait)
+  {
+    if (pendingBytes == 0) return true;
+    if (sceCdSync(wait ? 0 : 1) != 0) return false;
+    const unsigned completed = pendingBytes;
+    pendingBytes = 0;
+    const int error = sceCdGetError();
+    if (error != SCECdErNO) {
+      async = false;
+      TraceRoom("SSPS2 PREFETCH: async read error %d", error);
+      return false;
+    }
+    auto* const data = reinterpret_cast<u8*>(zone.get()) + readyBytes;
+    InvalidDCache(data, data + completed);
+    readyBytes += completed;
+    return true;
+  }
+
   bool ReadAll(void* destination, std::size_t size) const
   {
     auto* output = static_cast<u8*>(destination);

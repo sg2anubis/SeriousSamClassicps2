@@ -709,6 +709,12 @@ ULONG CServer::MaskOfPlayersOnClient(INDEX iClient)
 /*
  * Handle network messages.
  */
+#ifdef PLATFORM_PS2
+bool ps2CapServerBurst = false;
+unsigned ps2ServerBurstCandidates = 0;
+unsigned ps2ServerTicksDropped = 0;
+#endif
+
 void CServer::ServerLoop(void)
 {
   // if not started
@@ -752,6 +758,16 @@ void CServer::ServerLoop(void)
       // find how many ticks were stepped
       INDEX iSpeed = ClampDn(INDEX(srv_fServerStep), (INDEX)1);
       srv_fServerStep -= iSpeed;
+#ifdef PLATFORM_PS2
+      if (iSpeed > 2 && !_pNetwork->IsNetworkEnabled()) {
+        ++ps2ServerBurstCandidates;
+        if (ps2CapServerBurst) {
+          ps2ServerTicksDropped += iSpeed - 2;
+          iSpeed = 2;
+          srv_fServerStep = 0;
+        }
+      }
+#endif
 
       // for each tick
       for( INDEX i=0; i<iSpeed; i++) {

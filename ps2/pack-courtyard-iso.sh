@@ -40,12 +40,14 @@ fi
 
 python3 - "$fixture" "$stage" <<'PY'
 from pathlib import Path
+import os
 import sys
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 fixture, stage = map(Path, sys.argv[1:])
 level = 'Levels/01_Hatshepsut.wld'
-with ZipFile(stage / 'LEVELS.GRO', 'w', compression=ZIP_DEFLATED, compresslevel=9) as archive:
+compression = ZIP_STORED if os.environ.get('SSPS2_STORE_LEVEL') == '1' else ZIP_DEFLATED
+with ZipFile(stage / 'LEVELS.GRO', 'w', compression=compression, compresslevel=9) as archive:
     archive.write(fixture / level, level)
 PY
 printf 'BOOT2 = cdrom0:\\%s;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n' "$disc_id" > "$stage/SYSTEM.CNF"

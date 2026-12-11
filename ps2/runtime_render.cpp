@@ -50,6 +50,13 @@ extern unsigned ps2BrushPlaneRejectCandidates;
 extern unsigned ps2AuthoritativeTicks;
 extern unsigned ps2PredictedTicks;
 extern bool ps2KeepViewModelTextures;
+extern bool ps2UseCollisionReciprocal;
+extern bool ps2CapServerBurst;
+extern unsigned ps2ServerBurstCandidates;
+extern unsigned ps2ServerTicksDropped;
+extern bool ps2BiasEnemyLod;
+extern bool ps2SerializePackedZoneReads;
+bool ps2PrewarmExtraSounds = false;
 
 namespace {
 
@@ -670,18 +677,36 @@ static void PreloadHatshepsutAudio(const CWorld& world)
     "Sounds/Player/Info.wav",
     "Sounds/Items/HealthSmall.wav",
   };
-  unsigned loaded = 0;
-  for (const auto* path : openingSounds) {
+  const auto load = [](const char* path) {
+    bool loaded = false;
     try {
       auto* sound = _pSoundStock->Obtain_t(CTFileName(CTString(path)));
-      if (sound->LoadPS2PCM()) ++loaded;
+      loaded = sound->LoadPS2PCM();
       _pSoundStock->Release(sound);
     } catch (const char* error) {
       TraceRoom("SSPS2 PREWARM: %s: %s", path, error);
     }
-  }
+    return loaded;
+  };
+  unsigned loaded = 0;
+  for (const auto* path : openingSounds) loaded += load(path);
   TraceRoom("SSPS2 PREWARM: %u/%u opening sounds ready", loaded,
             static_cast<unsigned>(sizeof(openingSounds) / sizeof(openingSounds[0])));
+  if (!ps2PrewarmExtraSounds) return;
+  constexpr const char* extraSounds[] = {
+    "Sounds/Player/Jump.wav",
+    "Sounds/Player/Land.wav",
+    "Sounds/Items/Weapon.wav",
+    "Models/Enemies/Eyeman/Sounds/Idle.wav",
+    "Models/Enemies/Eyeman/Sounds/Sight.wav",
+    "Models/Enemies/Eyeman/Sounds/Mumble.wav",
+    "Models/Enemies/Eyeman/Sounds/Punch.wav",
+    "Sounds/Player/WoundWeak.wav",
+  };
+  loaded = 0;
+  for (const auto* path : extraSounds) loaded += load(path);
+  TraceRoom("SSPS2 PREWARM: %u/%u extra sounds ready", loaded,
+            static_cast<unsigned>(sizeof(extraSounds) / sizeof(extraSounds[0])));
 }
 
 void PlayLoadedSession(CGame& game)
@@ -960,6 +985,9 @@ void PlayLoadedSession(CGame& game)
                     ps2UseFloatCollisionSqrt ? "on" : "off");
           TraceRoom("SSPS2 SIMULATION: %u authoritative ticks, %u predicted ticks in %u frames",
                     ps2AuthoritativeTicks, ps2PredictedTicks, fpsFrames);
+          TraceRoom("SSPS2 SMOOTH AUDIT: cap %d, burst loops %u, dropped ticks %u, reciprocal %d, LOD %d, extra audio %d, serialized pack %d",
+                    ps2CapServerBurst, ps2ServerBurstCandidates, ps2ServerTicksDropped,
+                    ps2UseCollisionReciprocal, ps2BiasEnemyLod, ps2PrewarmExtraSounds, ps2SerializePackedZoneReads);
           TraceRoom("SSPS2 TICK HANDLERS: %u us per frame",
                     static_cast<unsigned>(tickHandlerSeconds * 1000000.0 / fpsFrames));
           TraceRoom("SSPS2 FX PROFILE: %s, %u particle triangles per frame",

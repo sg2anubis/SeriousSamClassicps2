@@ -148,6 +148,8 @@ unsigned ProjectModelSurfaces(GSGLOBAL* gs, const CameraTransform& camera, RoomS
 
 } // namespace
 
+bool ps2BiasEnemyLod = false;
+
 unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBrushSector& sector,
                                 CEntity* viewer, RoomScene& scene, CEntity* priorityActor)
 {
@@ -188,6 +190,10 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
 
     float factor = Log2(1024.0f * Max(center(3), 0.12f) / camera.focal);
     entity->AdjustMipFactor(factor);
+    if (ps2BiasEnemyLod && enemy && entity != priorityActor) {
+      if (center(3) > 18.0f) factor += 1.5f;
+      if (center(3) > 30.0f) factor += 1.0f;
+    }
     if (entity == priorityActor) {
       AppendModelTree(*model, placement, camera, scene, trianglesLeft, 0, &factor);
       return;
@@ -259,7 +265,7 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
     }
     trianglesLeft -= available - share;
     static unsigned traces = 0;
-    if (traces < 8 && share < available) {
+    if (traces < 32 && share < available) {
       TraceRoom("SSPS2 ENEMY DRAW: entity %lu submitted %ld triangles at %ld m",
                 static_cast<unsigned long>(item.entity->en_ulID),
                 static_cast<long>(available - share), static_cast<long>(item.depth));

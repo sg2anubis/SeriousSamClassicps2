@@ -107,6 +107,7 @@ unsigned ps2BrushProjections = 0;
 unsigned ps2BrushProjectionReuses = 0;
 bool ps2RejectSweepsOutsidePolygonPlane = false;
 bool ps2UseFloatCollisionSqrt = false;
+bool ps2UseCollisionReciprocal = false;
 unsigned ps2BrushPolygonSweeps = 0;
 unsigned ps2BrushPlaneRejectCandidates = 0;
 #endif
@@ -222,9 +223,18 @@ inline void CClipMove::ClipMovingPointToSphere(
   const FLOAT3D vSphereCenterToStart = vStart - vSphereCenter;
   const FLOAT3D vStartToEnd          = vEnd - vStart;
   // calculate discriminant for intersection parameters
-  const FLOAT fP = ((vStartToEnd%vSphereCenterToStart)/(vStartToEnd%vStartToEnd));
-  const FLOAT fQ = (((vSphereCenterToStart%vSphereCenterToStart)
-    - (fSphereRadius*fSphereRadius))/(vStartToEnd%vStartToEnd));
+  const FLOAT denom = vStartToEnd % vStartToEnd;
+  const FLOAT pNumerator = vStartToEnd % vSphereCenterToStart;
+  const FLOAT qNumerator = (vSphereCenterToStart % vSphereCenterToStart) - fSphereRadius * fSphereRadius;
+#ifdef PLATFORM_PS2
+  if (ps2UseCollisionReciprocal && denom <= 1e-12f) return;
+  const FLOAT reciprocal = ps2UseCollisionReciprocal ? 1.0f / denom : 0.0f;
+  const FLOAT fP = ps2UseCollisionReciprocal ? pNumerator * reciprocal : pNumerator / denom;
+  const FLOAT fQ = ps2UseCollisionReciprocal ? qNumerator * reciprocal : qNumerator / denom;
+#else
+  const FLOAT fP = pNumerator / denom;
+  const FLOAT fQ = qNumerator / denom;
+#endif
   const FLOAT fD = fP*fP-fQ;
   // if it is less than zero
   if (fD<0) {
@@ -284,8 +294,18 @@ inline void CClipMove::ClipMovingPointToCylinder(
   const FLOAT3D vC = vCylinderBottomToStart - vCylinderDirection*
     (vCylinderDirection%vCylinderBottomToStart);
 
-  const FLOAT fP = (vB%vC)/(vB%vB);
-  const FLOAT fQ = (vC%vC-fCylinderRadius*fCylinderRadius)/(vB%vB);
+  const FLOAT denom = vB % vB;
+  const FLOAT pNumerator = vB % vC;
+  const FLOAT qNumerator = (vC % vC) - fCylinderRadius * fCylinderRadius;
+#ifdef PLATFORM_PS2
+  if (ps2UseCollisionReciprocal && denom <= 1e-12f) return;
+  const FLOAT reciprocal = ps2UseCollisionReciprocal ? 1.0f / denom : 0.0f;
+  const FLOAT fP = ps2UseCollisionReciprocal ? pNumerator * reciprocal : pNumerator / denom;
+  const FLOAT fQ = ps2UseCollisionReciprocal ? qNumerator * reciprocal : qNumerator / denom;
+#else
+  const FLOAT fP = pNumerator / denom;
+  const FLOAT fQ = qNumerator / denom;
+#endif
 
   const FLOAT fD = fP*fP-fQ;
   // if it is less than zero
@@ -1031,7 +1051,7 @@ void CClipMove::ClipToNonZoningSector(CBrushSector *pbsc)
 #endif
   for (i = 0; i < count; i++, itbpo++) {
     // if its bbox has no contact with bbox of movement path, or it is passable
-    __builtin_prefetch(&itbpo[1].bpo_ulFlags);
+    if (i + 1 < count) __builtin_prefetch(&itbpo[1].bpo_ulFlags);
     if ((itbpo->bpo_ulFlags&BPOF_PASSABLE)
       ||!itbpo->bpo_boxBoundingBox.HasContactWith(cm_boxMovementPath)) {
       // skip it
