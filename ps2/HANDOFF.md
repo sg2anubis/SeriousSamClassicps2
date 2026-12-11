@@ -18,7 +18,9 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 **Texture pack .99.** Code commit `575b417` is on the Ubuntu VM's `ps2-preconverted-textures` branch. .99 uses the same scene and renderer with 105 GS textures in an optional pack. Two paired PCSX2 disc comparisons reduced the interval from input-ready to the first playable frame from 3.45–3.74 seconds to 2.27–2.53 seconds. The full intro and combat run passed with the software renderer. ps2-usbhdl accepted the 137,988-sector CD plan. SSAM_000.99 ISO SHA-256 `421f58afd5153d7f0f665b820d8bf0770817c1c79d5446c847ea5511a8ffae41`. Compare .98 and .99 on the same physical console and storage source.
 
-**Authored lighting 001.00.** Code commit `c06f98c` is on the Ubuntu VM's `ps2-hatshepsut-001.00` branch. It keeps the .99 texture pack and samples the original static shadow layers as brush tint. The software-renderer disc test passed the full intro and first fight. The ps2-usbhdl parser verified a 137,989-sector CD. ISO SHA-256 `f91123145696507542eb2bbe68cb1ada66fe9b078ad820ee70788544a6eeffaf`. Use this build for the first console test.
+**Authored lighting 001.00.** Code commit `c06f98c` is on the Ubuntu VM's `ps2-hatshepsut-001.00` branch. It keeps the .99 texture pack and samples the original static shadow layers as brush tint. The software-renderer disc test passed the full intro and first fight. The ps2-usbhdl parser verified a 137,989-sector CD. ISO SHA-256 `f91123145696507542eb2bbe68cb1ada66fe9b078ad820ee70788544a6eeffaf`. Use this build as the lighting reference. An extended restart run ran out of EE memory.
+
+**Playable Hatshepsut 001.07.** Code commit `3df4f4d` is on the Ubuntu VM's `ps2-hatshepsut-001.07` branch. The .96 librw ramp path remains selected. The build keeps the authored brush shading and adds sky flares, camera-facing model effects, extra native textures, and recovery from fragmented texture allocations. The exact PCSX2 software-renderer disc run rendered the full intro and the first fight, including 42 submitted triangles on a cinematic bolt and 50 on a gameplay bolt. The combat route recorded two kills. A separate run completed nine combat passes and three restarts. The ps2-usbhdl parser verified all 137,731 CD sectors. ISO SHA-256 `372a1380a5138759304d39f3d2e5e4ade5ca15c358014d4d738be714e572b125`. Physical console verification is pending.
 
 ### Original renderer and video tests
 
@@ -72,7 +74,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-For .98, use the same physical console video mode as .96. Let the intro reach the materialization, then check the ramp and the first Rocketman encounter. Record FPS, worst frame time and the memory card log. The optional VU0 transform reduced its own timing by about 0.15 ms in PCSX2, so the test disc uses the scalar model path. Use the whole-frame numbers before expanding VU1 beyond the ramp.
+Boot 001.07 with the same console display mode and storage source as .96. Let the intro play through the daylight and storm, then walk up the ramp to the first Rocketmen. Record the FPS and MAX frame time while facing the ramp and during the fight. The game writes its log to `mc0:/SSAM/SSPS2LOG.TXT` when available. Compare three positions in the same run before choosing more VU1 work. The opening courtyard is the current verification route.
 
 ### Earlier hardware comparisons
 
@@ -92,7 +94,8 @@ For .98, use the same physical console video mode as .96. Let the intro reach th
 - [indexed_courtyard.h](indexed_courtyard.h): indexed courtyard textures and palette quantization.
 - [courtyard_vu1.h](courtyard_vu1.h)/[.dsm](courtyard_vu1.dsm): VU1 readback route. VU1 data at EE address 0x1100c000, microcode at 0x11008000.
 - [courtyard_xgkick.h](courtyard_xgkick.h)/[.dsm](courtyard_xgkick.dsm): VU1 XGKICK route. Regenerate headers with [regenerate-courtyard-vu.sh](regenerate-courtyard-vu.sh) after editing assembly.
-- [RuntimeBuild.cmake](RuntimeBuild.cmake): `SSPS2_RAMP_PATH` (ee / readback / xgkick, default xgkick) and `SSPS2_COURTYARD_DIRECT16`.
+- [RuntimeBuild.cmake](RuntimeBuild.cmake) selects the EE, VU1 readback, XGKICK or librw ramp. It also controls the optional room texture pack and authored shadow sampling.
+- [courtyard_librw.h](courtyard_librw.h) submits the selected ramp packets. [runtime_particles.cpp](runtime_particles.cpp) draws weather and world effects. [runtime_models.cpp](runtime_models.cpp) renders animated actors and camera-facing surfaces.
 
 ## Build and test
 
@@ -101,16 +104,17 @@ Toolchain on the VM: EE GCC 15.2.0, PS2SDK 50896537637a35f7df44585803bbbc5026e65
 ~~~sh
 cmake -S ps2 -B ps2/build \
   -DCMAKE_TOOLCHAIN_FILE="$PS2DEV/share/ps2dev.cmake" \
-  -DSSPS2_RAMP_PATH=ee \
+  -DSSPS2_RAMP_PATH=librw -DSSPS2_LIBRW_VU_DIR="$LIBRW_VU_DIR" \
+  -DSSPS2_USE_ROOM_TEXTURE_PACK=ON -DSSPS2_ROOM_STATIC_SHADOWS=ON \
   -DPS2_VORBIS_PREFIX="$HOME/codex-work/ps2-vorbis-script-M9aU95/prefix"
 cmake --build ps2/build --target serioussam-ps2 --parallel
-ps2/pack-courtyard-iso.sh ps2/build/serioussam-ps2.elf "$FIXTURE" ps2/out/ssam-NEXT.iso SSAM_000.20 SSAM_LABEL
+ps2/pack-courtyard-iso.sh ps2/build/serioussam-ps2.elf "$FIXTURE" ps2/out/ssam-NEXT.iso SSAM_001.07 SSAM_001_07 "$LIBRW_LICENSE"
 PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
   bash ps2/run-pcsx2-headless.sh "$BIOS" ps2/out/ssam-NEXT.iso /tmp/ssam-runs \
   'SSPS2 RUNTIME: PASS' 'SSPS2 PLAY: first-person model rendered'
 ~~~
 
-.14 used `SSPS2_RAMP_PATH=ee`. Build .17 or an equivalent test with `SSPS2_RAMP_PATH=xgkick`. The readback renderer also compiles with the cached mesh.
+On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` for the librw program and `courtyard-build/overnight/spawn-001.07/packed-fixture` inside that checkout for the Hatshepsut fixture. The fixture has the 116-texture `ROOMTEX.PAK`. The packer adds it at the ISO root. `ps2/pack-room-textures.py` builds it from captured native GS uploads.
 
 - The runner needs PCSX2, Xvfb, xauth, xdotool, xwd. The ISO packer needs genisoimage. On the VM, xdotool and genisoimage aren't installed system-wide; their .debs are in `~/codex-work/x11-tools` and `~/codex-work/ss-iso-rrK20q/iso-tools`. Extract them and set PATH/LD_LIBRARY_PATH.
 - Fixture (owner's private files, never commit): `~/codex-work/ps2-xgkick-clean-IxSbRa/extracted/Serious Sam PS2 XGKICK`, verified by its SHA256SUMS.txt. For a host run put the ELF beside the assets and omit `PCSX2_MEDIA`.
@@ -126,6 +130,7 @@ PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
 
 ## Log
 
+- 2026-12-11, Codex. 001.07 restored authored sky flares and camera-facing effects, verified cinematic and gameplay lightning, expanded the native texture pack, and stress-tested Hatshepsut on the VM (3df4f4d).
 - 2026-12-11 – Codex restored Hatshepsut sky, materialization, lightning and visible enemies in .98. Verified the ISO in PCSX2 and added the EE research notes.
 
 Newest first. One line per session: date, agent, what changed, commit.

@@ -69,6 +69,12 @@ The PC reference shows stars, a blue daylight sky with clouds, a transition to a
 - Read the original sky light and flare definitions. Draw additive sprites for the sun and their colored reflections as the camera moves. Test occlusion with engine rays in both the background and foreground coordinate spaces at up to 10 Hz, and keep a short opacity transition. Rain rendering now resolves its static height map once per pass, and projects the shared corners of indexed particle quads once.
 - On restart, release the outgoing HUD and level assets and copy the full network session-property block. Texture staging remains bounded. If a full-size aligned allocation fails because the heap is fragmented, decode a smaller image with the original UV scale. The combat route exercised that fallback on decals, effects, weapon textures and storm layers.
 
+### 001.07 combat validation
+
+- The same authored lightning particle calls execute in the intro and in gameplay. A PCSX2 software disc run recorded 42 cinematic bolt triangles and 50 gameplay bolt triangles, progressed to the first Rocketmen and recorded two kills. The runtime also follows the PC model rules for full and half camera-facing meshes, including effect and weapon attachments. The original level still chooses when and where each effect occurs.
+- The native texture pack now includes 116 entries, including the sun flare sprites. The packer separates linear texel data from GS allocation padding and zeroes the unused padding. The native pixel and palette values are preserved.
+- A separate disc test completed nine scripted combat passes and three deaths followed by restarts. Some large textures used a smaller image under fragmentation. Full-level completion and physical PS2 timing still need verification.
+
 ### Measurements and follow-up
 
 - In matched warm PCSX2 samples with both renderers using the same assets, the optional COP2 model transform reduced the measured transform subset from 0.456 ms to 0.304 ms at the opening view. Later samples were about 0.21 ms on the EE and 0.15 ms on VU0. Frame rates were similar. The console build keeps the scalar path and the validated librw VU1 ramp. Enable `SSPS2_MODEL_VU0=ON` in CMake to reproduce the optional test.
