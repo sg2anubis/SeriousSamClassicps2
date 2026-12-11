@@ -80,3 +80,18 @@ and 0.71 ms for librw over the 360-frame sweep. The port sent the
 ramp directly through VU1 on 101 measured frames. Both final CD
 images passed the ps2-usbhdl install-plan check. Console results
 for this courtyard comparison are pending.
+
+The owner's PS2 photos show the .91 ramp and rails without the long
+texture streaks visible in .92. The .92 picture also shows vertical
+stripes on the wall behind the ramp. This hardware difference was
+absent from the emulator captures.
+
+SSAM_000.93 repeats the .92 sweep with an offline UV correction for
+all courtyard batches. Build it with `LIBRW_UV_TEXELS=1024` and a
+separate output directory. The generator splits triangles along
+their longest edge in texture repeats, then shifts the UVs by
+whole repeats into [0, 1024) texels. The fixture rises from 1,417 to
+8,340 triangles and retains the same camera, textures and geometry
+coverage. The 360-frame PCSX2 disc run held 59.94 FPS and the
+ps2-usbhdl install-plan check passed. Physical PS2 verification of
+the UV correction is pending.

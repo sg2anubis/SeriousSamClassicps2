@@ -49,6 +49,33 @@ def parse(data):
     raise ValueError("Incomplete capture")
 
 
+def bound_uvs(vertices, width, height, cap):
+    """Split long triangles and shift by full repeats before GS interpolation."""
+    span_u = cap / width - 1
+    span_v = cap / height - 1
+    for start in range(0, len(vertices), 3):
+        pending = [tuple(vertices[start:start + 3])]
+        while pending:
+            triangle = pending.pop()
+            longest = 1.0
+            split = None
+            for edge in range(3):
+                a, b = triangle[edge], triangle[(edge + 1) % 3]
+                span = max(abs(a[3] - b[3]) / span_u, abs(a[4] - b[4]) / span_v)
+                if span > longest:
+                    longest, split = span, edge
+            if split is not None:
+                a, b, c = triangle[split:] + triangle[:split]
+                middle = tuple((x + y) * 0.5 for x, y in zip(a, b))
+                pending.append((middle, b, c))
+                pending.append((a, middle, c))
+                continue
+            shift_u = math.floor(min(vertex[3] for vertex in triangle))
+            shift_v = math.floor(min(vertex[4] for vertex in triangle))
+            for x, y, z, u, v in triangle:
+                yield x, y, z, u - shift_u, v - shift_v
+
+
 def emit(view, textures, meshes, output):
     with output.open("w", encoding="ascii") as out:
         for i, (_, _, _, pixels) in enumerate(textures):
@@ -79,10 +106,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--uv-limit", type=int, choices=(1024, 1920),
+                        help="bound each triangle's texture coordinates in texels")
     args = parser.parse_args()
     view, textures, meshes = parse(args.capture.read_bytes())
     if not textures or not meshes or not all(math.isfinite(v) and v > 0 for v in view):
         raise ValueError("Invalid capture contents")
+    if args.uv_limit:
+        if any(not math.isfinite(v) for _, vertices in meshes for vertex in vertices for v in vertex):
+            raise ValueError("Non-finite vertex")
+        meshes = [(key, list(bound_uvs(vertices, *textures[key[0]][:2], args.uv_limit)))
+                  for key, vertices in meshes]
+        if any(len(vertices) > 65535 for _, vertices in meshes):
+            raise ValueError("Subdivided batch exceeds librw's 16-bit vertex indices")
+        print(f"UVs bounded to [0, {args.uv_limit}) texels")
     emit(view, textures, meshes, args.output)
     print(f"{len(textures)} textures, {len(meshes)} batches, "
           f"{sum(len(vertices) for _, vertices in meshes) // 3} triangles")

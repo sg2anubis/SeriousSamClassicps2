@@ -26,7 +26,9 @@ case "${5:-ramp}" in
     target=serioussam-librw-ramp.elf
     ;;
   courtyard)
-    python3 "$source_dir/embed-courtyard.py" "$capture" "$out/courtyard-data.inc"
+    uv_args=()
+    if [[ -n ${LIBRW_UV_TEXELS:-} ]]; then uv_args=(--uv-limit "$LIBRW_UV_TEXELS"); fi
+    python3 "$source_dir/embed-courtyard.py" "$capture" "$out/courtyard-data.inc" "${uv_args[@]}"
     source=courtyard-librw.cpp
     target=serioussam-librw-courtyard.elf
     ;;
