@@ -112,4 +112,10 @@ separately, sampled before HUD drawing.
 
 Both discs completed the 360-frame PCSX2 check and displayed
 59.9 FPS with 16.7 ms WORST. Both images passed the ps2-usbhdl
-install-plan check. Console timing is pending.
+install-plan check.
+
+The owner's PS2 photos show 59.9 FPS on both builds. At the time
+of the photos, .94 (port) reported 33.4 ms WORST and .95 (librw)
+reported 16.7 ms WORST. Those times are approximately two and
+one NTSC refresh intervals, respectively. The HUD reports a
+cumulative maximum and does not count how often frames go long.
