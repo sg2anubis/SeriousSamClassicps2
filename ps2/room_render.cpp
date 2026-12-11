@@ -18,6 +18,8 @@
 #include <gsInline.h>
 #include <gsTexManager.h>
 #include <malloc.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <sio.h>
 #include <algorithm>
 #include <cmath>
@@ -75,18 +77,23 @@ public:
     const char* executable = _fnmApplicationPath;
     const char* name = PS2IsDiscPath(executable) ? "ROOMTEX.PAK;1" : "ROOMTEX.PAK";
     if (!PS2BuildDataPath(executable, name, path, sizeof(path))) return;
-    file.reset(std::fopen(path, "rb"));
-    if (!file) return;
+    descriptor = open(path, O_RDONLY);
+    if (descriptor < 0) return;
     u32 header[3];
-    if (std::fread(header, sizeof(header), 1, file.get()) != 1 || header[0] != 0x31584554u
+    if (!ReadAll(header, sizeof(header)) || header[0] != 0x31584554u
         || header[1] != version || !header[2] || header[2] > maxEntries) return;
     entries.resize(header[2]);
-    if (std::fread(entries.data(), sizeof(PackedRoomTexture), entries.size(), file.get()) != entries.size()
-        || std::fseek(file.get(), 0, SEEK_END) != 0 || (bytes = std::ftell(file.get())) < 0) {
+    if (!ReadAll(entries.data(), sizeof(PackedRoomTexture) * entries.size())
+        || (bytes = lseek(descriptor, 0, SEEK_END)) < 0) {
       entries.clear();
       return;
     }
     TraceRoom("SSPS2 TEXTURE PACK: %u entries, %ld bytes", header[2], bytes);
+  }
+
+  ~RoomTexturePack()
+  {
+    if (descriptor >= 0) close(descriptor);
   }
 
   bool Load(RoomTexture& material)
@@ -107,8 +114,10 @@ public:
     const unsigned end = static_cast<unsigned>(bytes);
     if (entry->offset > end || size > end - entry->offset) return false;
     std::unique_ptr<u32, decltype(&free)> pixels(static_cast<u32*>(memalign(128, size)), free);
-    if (!pixels || std::fseek(file.get(), entry->offset, SEEK_SET) != 0
-        || std::fread(pixels.get(), 1, size, file.get()) != size) return false;
+    // Pack payloads begin on disc sectors and the upload buffer is aligned.
+    // Ask the IOP to read the whole range instead of using small stdio fills.
+    if (!pixels || lseek(descriptor, entry->offset, SEEK_SET) < 0
+        || !ReadAll(pixels.get(), size)) return false;
 
     material.pixels = std::move(pixels);
     material.pixelBytes = size;
@@ -126,7 +135,19 @@ public:
   }
 
 private:
-  std::unique_ptr<std::FILE, decltype(&std::fclose)> file{nullptr, std::fclose};
+  bool ReadAll(void* destination, std::size_t size) const
+  {
+    auto* output = static_cast<u8*>(destination);
+    while (size != 0) {
+      const auto count = read(descriptor, output, size);
+      if (count <= 0) return false;
+      output += count;
+      size -= count;
+    }
+    return true;
+  }
+
+  int descriptor = -1;
   std::vector<PackedRoomTexture> entries;
   long bytes = 0;
 };
