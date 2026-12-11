@@ -154,3 +154,12 @@ visible and the LIBRW UV 1024 VU1 HUD indicator active at 640×448
 and 480i. The HUD snapshot reads about 24 FPS, 50 ms MAX and
 22 ms BUSY. This is one live gameplay sample with no matched
 port-renderer timing for that camera position.
+
+SSAM_000.97 is the playable port-renderer control for .96. It uses
+the same engine source with `SSPS2_RAMP_PATH=xgkick`, the same
+FPS/MS MAX/MS BUSY HUD, and byte-identical game asset files. The
+port keeps its standard centered ±1,920-texel ramp cache (eight
+triangles), while .96 uses 58 triangles with its 1,024-texel limit.
+This compares the two playable configurations. The final .97 disc
+passed the Hatshepsut gameplay smoke with eight confirmed 24-vertex
+VU1 ramp draws and passed the ps2-usbhdl CD install-plan check.
