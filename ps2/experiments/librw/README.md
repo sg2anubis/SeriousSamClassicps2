@@ -149,4 +149,8 @@ triangles and a mixed frame with 52 VU1 triangles and six routed
 to EE clipping. The ramp and timing HUD were visible at spawn
 and while walking toward the ramp. The published ISO passed the
 ps2-usbhdl CD install-plan check for all 136,368 sectors.
-Console testing of the playable integration is pending.
+The owner's PS2 photo shows the playable ramp with its texture
+visible and the LIBRW UV 1024 VU1 HUD indicator active at 640×448
+and 480i. The HUD snapshot reads about 24 FPS, 50 ms MAX and
+22 ms BUSY. This is one live gameplay sample with no matched
+port-renderer timing for that camera position.
