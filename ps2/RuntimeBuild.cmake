@@ -122,7 +122,7 @@ foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
   target_link_libraries(${target} PRIVATE
     "-Wl,--start-group" ps2-runtime-engine ps2-game-code ps2-entity-code ps2-pad-platform
     ps2-runtime-shaders Engine ps2-engine-zlib ps2-audio-platform "-Wl,--end-group"
-    -lps2ip -lgskit -ldmakit -ldebug -lpatches -lmc)
+    -lps2ip -lgskit -ldmakit -ldebug -lpatches -lmc -lcdvd)
   target_link_options(${target} PRIVATE
     "LINKER:--gc-sections,--wrap=sceSifAddCmdHandler,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld,-Map,${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
   set_property(TARGET ${target} APPEND PROPERTY

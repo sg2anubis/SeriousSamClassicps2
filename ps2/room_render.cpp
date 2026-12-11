@@ -22,6 +22,10 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sio.h>
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+#include <kernel.h>
+#include <libcdvd.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -104,23 +108,80 @@ public:
 
   ~RoomTexturePack()
   {
+    ClearWarm();
     if (descriptor >= 0) close(descriptor);
+  }
+
+  void ReserveZone()
+  {
+    constexpr unsigned limit = 1024 * 1024;
+    const unsigned size = zoneRange[1];
+    if (zone || entries.empty() || !size || size > limit || zoneRange[0] > static_cast<unsigned>(bytes)
+        || size > static_cast<unsigned>(bytes) - zoneRange[0]) return;
+    zone.reset(static_cast<u32*>(memalign(128, size)));
   }
 
   unsigned WarmZone()
   {
-    constexpr unsigned limit = 1024 * 1024;
-    const unsigned size = zoneRange[1];
-    if (entries.empty() || !size || size > limit || zoneRange[0] > static_cast<unsigned>(bytes)
-        || size > static_cast<unsigned>(bytes) - zoneRange[0]) return 0;
-    std::unique_ptr<u32, decltype(&free)> data(static_cast<u32*>(memalign(128, size)), free);
-    if (!data || lseek(descriptor, zoneRange[0], SEEK_SET) < 0 || !ReadAll(data.get(), size)) return 0;
-    zone = std::move(data);
-    return size;
+    ReserveZone();
+    if (!zone || lseek(descriptor, zoneRange[0], SEEK_SET) < 0 || !ReadAll(zone.get(), zoneRange[1])) return 0;
+    readyBytes = zoneRange[1];
+    return readyBytes;
   }
+
+  bool StartAsyncZone()
+  {
+    constexpr unsigned sectorBytes = 2048;
+    ReserveZone();
+    if (!zone || !PS2IsDiscPath(_fnmApplicationPath)
+        || zoneRange[0] % sectorBytes || zoneRange[1] % sectorBytes) return false;
+    sceCdlFILE file{};
+    if (!sceCdInit(SCECdINIT) || !sceCdSearchFile(&file, "\\ROOMTEX.PAK;1")
+        || zoneRange[0] > file.size || zoneRange[1] > file.size - zoneRange[0]) return false;
+    zoneLba = file.lsn + zoneRange[0] / sectorBytes;
+    async = true;
+    return true;
+  }
+
+  void PollAsyncZone()
+  {
+    if (!async) return;
+    if (pendingBytes != 0) {
+      if (sceCdSync(1) != 0) return;
+      const int error = sceCdGetError();
+      if (error != SCECdErNO) {
+        pendingBytes = 0;
+        async = false;
+        TraceRoom("SSPS2 PREFETCH: async read error %d", error);
+        return;
+      }
+      auto* const data = reinterpret_cast<u8*>(zone.get()) + readyBytes;
+      InvalidDCache(data, data + pendingBytes);
+      readyBytes += pendingBytes;
+      pendingBytes = 0;
+    }
+    if (readyBytes == zoneRange[1]) {
+      async = false;
+      return;
+    }
+
+    constexpr unsigned sectorBytes = 2048;
+    constexpr unsigned chunkBytes = 64 * 1024;
+    const unsigned size = std::min(chunkBytes, zoneRange[1] - readyBytes);
+    auto* const data = reinterpret_cast<u8*>(zone.get()) + readyBytes;
+    if (sceCdRead(zoneLba + readyBytes / sectorBytes, size / sectorBytes, data, &readMode)) {
+      pendingBytes = size;
+    }
+  }
+
+  unsigned ReadyBytes() const { return readyBytes; }
 
   void ClearWarm()
   {
+    if (pendingBytes != 0) sceCdSync(0);
+    pendingBytes = 0;
+    readyBytes = 0;
+    async = false;
     zone.reset();
   }
 
@@ -156,7 +217,7 @@ public:
     // Ask the IOP to read the whole range instead of using small stdio fills.
     if (!pixels) return false;
     const unsigned relative = entry->offset - zoneRange[0];
-    fromZone = zone && relative <= zoneRange[1] && size <= zoneRange[1] - relative;
+    fromZone = zone && relative <= readyBytes && size <= readyBytes - relative;
     if (fromZone) {
       std::memcpy(pixels.get(), reinterpret_cast<const u8*>(zone.get()) + relative, size);
       ++poolHits;
@@ -198,6 +259,11 @@ private:
   long bytes = 0;
   unsigned zoneRange[2]{};
   std::unique_ptr<u32, decltype(&free)> zone{nullptr, free};
+  sceCdRMode readMode{4, SCECdSpinNom, SCECdSecS2048, 0};
+  unsigned zoneLba = 0;
+  unsigned readyBytes = 0;
+  unsigned pendingBytes = 0;
+  bool async = false;
   std::vector<bool> poolRequests;
 };
 
@@ -697,6 +763,38 @@ void BeginRoomFrame()
 {
   roomUsedVu1Projection = false;
   ++roomFrame;
+}
+
+void ReservePackedRoomZone()
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  GetRoomTexturePack().ReserveZone();
+#endif
+}
+
+bool StartAsyncPackedRoomZone()
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  return GetRoomTexturePack().StartAsyncZone();
+#else
+  return false;
+#endif
+}
+
+void PollAsyncPackedRoomZone()
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  GetRoomTexturePack().PollAsyncZone();
+#endif
+}
+
+unsigned ReadyPackedRoomZoneBytes()
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  return GetRoomTexturePack().ReadyBytes();
+#else
+  return 0;
+#endif
 }
 
 unsigned PrefetchPackedRoomZone()

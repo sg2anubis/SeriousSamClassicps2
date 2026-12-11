@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Async pool reader 001.56.** The VM branch `ps2-hatshepsut-001.56-async-zone` uses the 001.54 pack and a reserved 736 KiB buffer. Two same-disc headless PCSX2 async runs filled the buffer before the doorway, with at most 0.682 ms in one reader service call versus 429–430 ms for the synchronous controls. All 753,664 bytes matched the pack. R3 selects async. R3 plus D-pad Right selects sync. An immediate doorway pass had only 192 KiB ready and still hit a 1.00 s doorway frame through the normal fallback path. Physical timing, audible audio, and on-console OPL behavior are pending. [Results and SHA-256](docs/EE_HATSHEPSUT_NOTES.md#async-pool-reader-00156)
+
 **Pool texture profiling and offline conversion 001.53–001.55.** The VM branch `ps2-hatshepsut-001.53-pool-profile` found 1.17 s in four fallback texture loads on a 1.45 s pool frame, with about 1.15 s in file/stream input work. 001.54 preconversion reduced the pool-entry maximum to 0.50 s and retained Ivy01 at 128×128 with a 428 ms synchronous corridor preload. Horns03 still fell back to GAME.GRO. 001.55 tested a larger 768 KiB block with an alternate Horns03 format. The prefetch failed to stage the block in that run, so 001.54 remains the useful comparison. [Results and hashes](docs/EE_HATSHEPSUT_NOTES.md#pool-fallback-texture-profiling-and-offline-conversion)
 
 **Contiguous pool pack 001.52.** Two matched headless PCSX2 pairs on VM branch `ps2-hatshepsut-001.51-pool-zone` used the same disc and checkpoint with R3 prefetch off/on. The worst doorway frame dropped from 1.22 s to 0.62 s, and pool entry from 2.30–2.34 s to 1.35–1.37 s. Pool entry packed reads dropped from 19 to zero. The 576 KiB synchronous corridor read took 357 ms in both tests, and both enabled runs reduced Ivy01 from 128×128 to 64×64 under memory pressure. Hardware timing is pending. [Method and hashes](docs/EE_HATSHEPSUT_NOTES.md#contiguous-pool-pack-00152)
@@ -96,7 +98,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Test asynchronous zone reads with a smaller or reserved buffer. Avoid duplicating the resident zone during texture upload and trace the remaining Horns03 lookup, format and allocation before adjusting the pack again. Separately profile mover and world-clip candidate counts during the active final wave, and repeat through the exit to verify completion. Use the v4 hardware checklist when validating the profiler on the console.
+Validate the 001.56 async mode on a physical PS2 with the owner’s intended storage path and audio enabled. Test an earlier trigger or resident fallback mips for fast doorway entry. Avoid duplicating the resident zone during texture upload and trace the remaining Horns03 fallback. Separately profile mover and world-clip candidate counts during the active final wave, and repeat through the exit to verify completion. Use the v4 hardware checklist when validating the profiler on the console.
 
 Compare 001.48 against 001.44 on hardware using the same courtyard view. Profile submission over several static brush batches before extending the cache.
 
@@ -164,6 +166,7 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 
 ## Log
 
+- Codex. Tested reserved-buffer asynchronous CDVD reads in 001.56, verified the loaded bytes, and exercised early-entry fallback.
 - Codex. Isolated fallback stream work and tested the first preconverted pool textures.
 - Codex. Captured the pool texture manifest, verified the repack and repeated the contiguous zone comparison with the run order reversed.
 - Codex. Tested per-frame hitch capture and the limited pool prefetch experiment. Reviewed the v4 porting guide against the local EE toolchain and DMA path.

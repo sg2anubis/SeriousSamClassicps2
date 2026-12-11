@@ -253,3 +253,20 @@ The host converter reads selected static version 4 assets from the user's GRO an
 - SSAM_001.55 alternate format disc, 138,207 sectors. SHA-256 `426bc5daafcc3f1631af3f516f4ad38d1b846e962ba8896f6cc640e82f47aeef`.
 
 All three discs passed the ps2-usbhdl host install-plan check. All engine timings are software-rendered headless PCSX2 measurements from fixed camera samples on separate boots with FX Lite. Real PS2 timing, async reads, low-resolution resident mips, and direct borrowed upload buffers remain untested.
+
+## Async pool reader 001.56
+
+Uses the unchanged 001.54 texture pack and reserves its 753,664-byte pool zone before gameplay. R3 selects asynchronous prefetch. R3 plus D-pad Right selects the synchronous reference. The async reader resolves the disc file extent, uses 64 KiB `sceCdRead` requests, polls `sceCdSync(1)`, and invalidates completed cache ranges. Available textures can use the verified prefix while a later chunk drains. Misses fall back to the existing per-texture path.
+
+The comparison used the same 001.56 disc, PCSX2 save state and fixed camera route at 640×448 480i, FX Lite. Sound output was null. One intended sync trial missed the button chord and is the no-prefetch control. Two actual sync runs and two async runs reached the full zone before the doorway. A separate debugger check compared every async byte against the pack.
+
+| Mode | Longest reader service | Bytes ready at door | Doorway worst | Pool entry worst |
+| --- | ---: | ---: | ---: | ---: |
+| Sync, two passes | 429–430 ms | 753,664 | 317–334 ms | 567–1,201 ms |
+| Async, two passes | 0.682 ms | 753,664 | 334 ms | 567 ms |
+| Async, forced early entry | 0.682 ms | 196,608 | 1,001 ms | 634 ms |
+| Prefetch off | 0 ms | 0 | 984 ms | 1,602 ms |
+
+Both full async passes logged one packed read in the worst doorway frame and zero in the worst pool-entry frame. The short-lead pass fell back to 16 packed reads at the door and finished staging while the camera was inside. One runtime texture decode remained in the worst pool-entry frame even with async complete. Async timing measures start and poll calls, not the time the disc spent transferring the data. These camera samples do not establish sustained gameplay FPS.
+
+The debugger comparison matched all 753,664 bytes, SHA-256 `f3ecaada0dc21bd0c3867df70359b39c8a5de061b34a605430f02ad7576b0741`. SSAM_001.56 ISO SHA-256 `cae2de775a10107a66b7ff54026e0ef345fb39fdc1729e974379d827a945c611`. The ps2-usbhdl dry-run parser verified the 138,194-sector install plan. Verify physical CD/HDD behavior, audio, and faster controller approaches before enabling this by default.

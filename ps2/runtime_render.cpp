@@ -136,7 +136,7 @@ public:
   ~RuntimeSectorRenderer()
   {
     gsKit_finish();
-    if (poolPrefetchStarted) ClearPackedRoomPrefetch();
+    if (poolPrefetchStarted || poolZoneReserved) ClearPackedRoomPrefetch();
     ClearSector();
     ClearViewModel();
   }
@@ -156,6 +156,9 @@ public:
     if (poolPrefetchStarted) ClearPackedRoomPrefetch();
     poolPrefetchStarted = false;
     poolZoneBytes = 0;
+    poolDoorBytes = 0;
+    poolDoorSeen = false;
+    poolAsync = false;
     poolZoneMicroseconds = 0;
     tracedSkyFlare = false;
     current = nullptr;
@@ -235,18 +238,49 @@ public:
               static_cast<unsigned>(connected.size()), static_cast<unsigned>(seeds));
   }
 
-  void PrefetchPool()
+  void ReservePool()
   {
-    if (poolPrefetchStarted) return;
-    poolPrefetchStarted = true;
+    ReservePackedRoomZone();
+    poolZoneReserved = true;
+  }
+
+  void PrefetchPool(bool synchronous)
+  {
+    if (!poolPrefetchStarted) {
+      poolPrefetchStarted = true;
+      poolAsync = !synchronous;
+      const auto start = _pTimer->GetHighPrecisionTimer();
+      if (synchronous) {
+        poolZoneBytes = PrefetchPackedRoomZone();
+      } else if (!StartAsyncPackedRoomZone()) {
+        TraceRoom("SSPS2 PREFETCH: could not start disc prefetch");
+      }
+      poolZoneMicroseconds = Microseconds((_pTimer->GetHighPrecisionTimer() - start).GetSeconds());
+    }
+    ServicePool();
+  }
+
+  void ServicePool()
+  {
+    if (!poolAsync) return;
     const auto start = _pTimer->GetHighPrecisionTimer();
-    poolZoneBytes = PrefetchPackedRoomZone();
-    poolZoneMicroseconds = Microseconds((_pTimer->GetHighPrecisionTimer() - start).GetSeconds());
+    PollAsyncPackedRoomZone();
+    poolZoneMicroseconds = std::max(poolZoneMicroseconds,
+        Microseconds((_pTimer->GetHighPrecisionTimer() - start).GetSeconds()));
+    poolZoneBytes = std::max(poolZoneBytes, ReadyPackedRoomZoneBytes());
+  }
+
+  void MarkPoolDoor()
+  {
+    if (poolDoorSeen) return;
+    poolDoorSeen = true;
+    poolDoorBytes = ReadyPackedRoomZoneBytes();
   }
 
   void TracePoolPrefetch() const
   {
-    TraceRoom("SSPS2 PREFETCH: pool zone %u bytes in %u us", poolZoneBytes, poolZoneMicroseconds);
+    TraceRoom("SSPS2 PREFETCH: %s %u bytes, %u at door, longest service %u us",
+              poolAsync ? "async" : "sync", poolZoneBytes, poolDoorBytes, poolZoneMicroseconds);
   }
 
   void SetSector(CBrushSector* sector)
@@ -470,7 +504,11 @@ public:
 
 private:
   bool poolPrefetchStarted = false;
+  bool poolZoneReserved = false;
+  bool poolDoorSeen = false;
+  bool poolAsync = false;
   unsigned poolZoneBytes = 0;
+  unsigned poolDoorBytes = 0;
   unsigned poolZoneMicroseconds = 0;
 
   void ClearViewModel()
@@ -665,6 +703,8 @@ void PlayLoadedSession(CGame& game)
   const bool profileHatshepsut = stricmp(_pNetwork->ga_World.wo_fnmFileName, "Levels/01_Hatshepsut.wld") == 0;
   HitchFrame worstHitches[4]{};
   bool poolPrefetchEnabled = false;
+  bool poolPrefetchSync = false;
+  if (profileHatshepsut) renderer.ReservePool();
   constexpr const char* sections[] = {"courtyard", "doorway", "pool", "final chamber"};
 
   while (game.gm_bGameOn) {
@@ -789,11 +829,18 @@ void PlayLoadedSession(CGame& game)
     renderer.SetSector(sector);
     if (profileHatshepsut && !poolPrefetchEnabled && _pInput->GetButtonState(FIRST_JOYBUTTON + PS2R3)) {
       poolPrefetchEnabled = true;
-      TraceRoom("SSPS2 PREFETCH: enabled for the pool");
+      poolPrefetchSync = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2Right) != 0;
+      TraceRoom("SSPS2 PREFETCH: enabled for the pool (%s)", poolPrefetchSync ? "sync" : "async");
     }
-    if (poolPrefetchEnabled && sector && sector->bsc_iInWorld == 33
-        && z > -315.0f) renderer.PrefetchPool();
-    if (poolPrefetchEnabled && z < -381.0f) ClearPackedRoomPrefetch();
+    if (poolPrefetchEnabled) {
+      if (sector && sector->bsc_iInWorld == 33 && z > -315.0f) {
+        renderer.PrefetchPool(poolPrefetchSync);
+      } else {
+        renderer.ServicePool();
+      }
+      if (atPoolEntry) renderer.MarkPoolDoor();
+      if (z < -381.0f) ClearPackedRoomPrefetch();
+    }
     const auto sectorEnd = _pTimer->GetHighPrecisionTimer();
     FLOATmatrix3D rotation;
     MakeRotationMatrixFast(rotation, view.pl_OrientationAngle);
