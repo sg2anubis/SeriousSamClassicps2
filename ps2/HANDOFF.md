@@ -18,6 +18,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 **Texture pack .99.** Code commit `575b417` is on the Ubuntu VM's `ps2-preconverted-textures` branch. .99 uses the same scene and renderer with 105 GS textures in an optional pack. Two paired PCSX2 disc comparisons reduced the interval from input-ready to the first playable frame from 3.45–3.74 seconds to 2.27–2.53 seconds. The full intro and combat run passed with the software renderer. ps2-usbhdl accepted the 137,988-sector CD plan. SSAM_000.99 ISO SHA-256 `421f58afd5153d7f0f665b820d8bf0770817c1c79d5446c847ea5511a8ffae41`. Compare .98 and .99 on the same physical console and storage source.
 
+**Authored lighting 001.00.** Code commit `c06f98c` is on the Ubuntu VM's `ps2-hatshepsut-001.00` branch. It keeps the .99 texture pack and samples the original static shadow layers as brush tint. The software-renderer disc test passed the full intro and first fight. The ps2-usbhdl parser verified a 137,989-sector CD. ISO SHA-256 `f91123145696507542eb2bbe68cb1ada66fe9b078ad820ee70788544a6eeffaf`. Use this build for the first console test.
+
 ### Original renderer and video tests
 
 **Bug:** perspective texture streaks on the first stone ramp in the Hatshepsut courtyard. They appear on a real PS2 but never in PCSX2, in both GIF submission paths, with indexed and direct 16-bit textures.

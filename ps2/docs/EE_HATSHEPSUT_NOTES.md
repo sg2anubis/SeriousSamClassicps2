@@ -48,7 +48,7 @@ The PC reference shows stars, a blue daylight sky with clouds, a transition to a
 
 ### Native texture pack comparison for .99
 
-Build .99 uses the same lods, geometry and effects as .98. Its optional ROOMTEX.PAK contains 105 native GS textures captured through the port's existing decoder. These textures occupy 3,256,320 bytes including the index and alignment. When the pack is present, the renderer reads the staged texels and CLUTs directly. Unlisted textures and loose-file setups without the pack use the ordinary .tex decoder. The asset capture and packing workflow is private to the user-owned game data.
+Build .99 uses the same LODs, geometry and effects as .98. Its optional ROOMTEX.PAK contains 105 native GS textures captured through the port's existing decoder. These textures occupy 3,256,320 bytes including the index and alignment. When the pack is present, the renderer reads the staged texels and CLUTs directly. Unlisted textures and loose-file setups without the pack use the ordinary .tex decoder. The asset capture and packing workflow is private to the user-owned game data.
 
 | PCSX2 software-renderer disc trial | Input-ready to first playable frame | Worst sampled frame |
 | --- | ---: | ---: |
@@ -58,3 +58,9 @@ Build .99 uses the same lods, geometry and effects as .98. Its optional ROOMTEX.
 | Pack present, trial 2 | 2.53 s | 252 ms |
 
 Both discs used the same executable and the same route. With the pack, the input-ready interval averaged 2.40 seconds across the two runs, compared with 3.60 seconds without it. Warm performance overlapped. The short tests show a repeatable improvement in this interval and variable peak frame times. The exact .99 ISO also passed the full intro and a two-kill combat route in the software renderer. The installer dry run verified all 137,988 sectors. Console timing is still pending.
+
+### Authored brush lighting in SSAM_001.00
+
+The 001.00 build takes a coarse sample of the original static shadow layers at brush mesh load. It uses the engine's layer mixer with a scratch buffer capped at 64 texels and applies the average as a GS vertex tint. The world script still controls storm darkness and lightning flashes. The ramp and adjacent temple walls pick up directional shading and colored ambient light without a second GS lightmap draw. Fine shadow edges, animated lightmaps and full character lighting still differ from the PC reference.
+
+Build options for the tested image are `SSPS2_RAMP_PATH=librw`, `SSPS2_USE_ROOM_TEXTURE_PACK=ON`, and `SSPS2_ROOM_STATIC_SHADOWS=ON`. The optional macro-VU0 model transform is OFF. Ps2-usbhdl reported a valid 137,989-sector CD install plan. The exact image completed the full intro and a two-kill courtyard route using PCSX2's software renderer. Console timing is pending.
