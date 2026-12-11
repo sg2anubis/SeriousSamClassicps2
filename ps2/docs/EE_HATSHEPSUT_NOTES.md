@@ -88,6 +88,16 @@ The PS2SDK advises using POSIX file calls through its C library. Its FILEIO impl
 - Frustum outcodes skipped unnecessary clipping planes in the 001.14 trial. All four paired emulator routes reached gameplay and exited. Warm median FPS remained 15–16 across both paths, and the room/model timing ranges overlapped. The 001.13 release uses the existing clipper.
 - The 001.15 trial sampled the original brush lights under live enemy models and applied a single diffuse color per mesh. The full intro and first fight passed. Enemy bodies were substantially darker in the storm, and a single diffuse color lacked the original per-surface variation. The release uses the authored model colors and restores full camera-facing mesh rendering.
 
+### Audio loading in 001.21
+
+Time the game's first-play PCM path separately from SPU2 mixing. During the opening storm, the 001.17 diagnostic disc spent about 1.20 seconds on the first rain sample, 0.51 seconds on wind, and 0.18 seconds on the first Rocketman shot. The per-frame mixer was much smaller in those windows. A stock-resource trace by itself missed those PCM reads because precaching only reads the sound format and sample length.
+
+At the 22.05 kHz mix rate, 16-bit source audio already at that rate now uses a block read into the PCM buffer. The 44.1 kHz rain path reads pairs in blocks and computes the same rounded average as the generic resampler. A comparison covered 285,178 sample pairs across seven mono and stereo 44.1 kHz WAV files. Other ratios and sample sizes use the existing converter.
+
+With the same original game archives and the same diagnostic logging, first rain fell from approximately 1,201 ms to 383 ms on PCSX2. Reading same-rate samples in a single block saved only about 5–6 ms for the sampled wind, materialization and Rocketman sounds. A separate trial stored 23 observed PCM source files uncompressed and aligned in LEVELS.GRO. It reduced the comparable wind read from about 502 to 352 ms and Sam's arrival sound from 458 to 364 ms, at the cost of a larger disc and another asset packaging step. The 001.21 disc keeps the existing compressed game archives and includes the block conversion.
+
+A faster EE resampler leaves synchronous archive reads and short playback-cache misses on the game thread. The intro and first encounter still hitch while those sounds and textures arrive. A future IOP/SPU2 path should preserve the original spatial and pitch controls and be profiled for bus traffic, cache churn and output timing using the real hardware.
+
 ### Measurements and follow-up
 
 - In matched warm PCSX2 samples with both renderers using the same assets, the optional COP2 model transform reduced the measured transform subset from 0.456 ms to 0.304 ms at the opening view. Later samples were about 0.21 ms on the EE and 0.15 ms on VU0. Frame rates were similar. The console build keeps the scalar path and the validated librw VU1 ramp. Enable `SSPS2_MODEL_VU0=ON` in CMake to reproduce the optional test.
