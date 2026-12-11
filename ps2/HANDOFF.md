@@ -12,7 +12,11 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 - One hypothesis per hardware build, or a runtime switch that tests several on one disc, as in .14.
 - Commit as the existing author (`sg2anubis`); don't change global git config.
 
-## Current state (2026-12-10)
+## Current state (2026-12-11)
+
+**Playable Hatshepsut .98.** The Ubuntu VM's `ps2-librw-experiment` branch contains code commit `7fbb64e`. It keeps the .96 librw VU1 ramp and restores the sky, storm materials, temple facade, lightning, player materialization, intro framing, and enemies around the ramp. The exact SSAM_000.98 image passed a full intro and two-kill combat route with PCSX2's software renderer. The HostFS stress run completed three combat passes and restarted after death. The ps2-usbhdl parser verified the 136,396-sector CD install plan. The .98 ISO SHA-256 is `f7e21abe8445e44370cbcf4d69d09c9840cc5a15feb1fe2ca96717711d48c945`. The console run is pending. See [the Emotion Engine research and timing notes](docs/EE_HATSHEPSUT_NOTES.md).
+
+### Original renderer and video tests
 
 **Bug:** perspective texture streaks on the first stone ramp in the Hatshepsut courtyard. They appear on a real PS2 but never in PCSX2, in both GIF submission paths, with indexed and direct 16-bit textures.
 
@@ -64,6 +68,10 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+For .98, use the same physical console video mode as .96. Let the intro reach the materialization, then check the ramp and the first Rocketman encounter. Record FPS, worst frame time and the memory card log. The optional VU0 transform reduced its own timing by about 0.15 ms in PCSX2, so the test disc uses the scalar model path. Use the whole-frame numbers before expanding VU1 beyond the ramp.
+
+### Earlier hardware comparisons
+
 1. **Follow up on the physical PS2 report.** Check whether the worse live image on .17 is moving texture shimmer, persistent streaks, or frame pacing. Match the .16 view and compare BUSY and MAX. Look around or walk up the ramp to exercise both direct projection and EE clipping.
    - For .18, walk uphill into the first Rocketman fight and check that each attacking enemy has a visible body. Compare the same route on .17 if needed.
    - On .19, use the same ramp view and TV aspect mode. Compare standard and 480p for motion clarity. Compare standard and half-res at the same output timing for BUSY and FPS.
@@ -113,6 +121,8 @@ PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- 2026-12-11 – Codex restored Hatshepsut sky, materialization, lightning and visible enemies in .98. Verified the ISO in PCSX2 and added the EE research notes.
 
 Newest first. One line per session: date, agent, what changed, commit.
 
