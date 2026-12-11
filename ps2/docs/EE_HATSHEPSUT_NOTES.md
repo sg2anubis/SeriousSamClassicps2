@@ -75,6 +75,14 @@ The PC reference shows stars, a blue daylight sky with clouds, a transition to a
 - The native texture pack now includes 116 entries, including the sun flare sprites. The packer separates linear texel data from GS allocation padding and zeroes the unused padding. The native pixel and palette values are preserved.
 - A separate disc test completed nine scripted combat passes and three deaths followed by restarts. Some large textures used a smaller image under fragmentation. Full-level completion and physical PS2 timing still need verification.
 
+### Direct texture reads in 001.13
+
+The EE timing trace found that some 32 KiB texture reads consumed about 100–170 ms of emulated time in the middle of frames. The pack files already begin each texture on a CD sector and allocate an aligned EE upload buffer. The follow-up reads each payload with POSIX file operations so the IOP gets one read request per contiguous payload in the common case. It retains the same texture and palette values and falls back to the original texture if the pack or a particular read is unavailable.
+
+Two matched PCSX2 disc starts per variant measured 2.64–2.95 seconds from input-ready to the first playable frame with buffered reads and 1.25–1.48 seconds with aligned direct reads. Host-side variation makes the initial level load less comparable. Compiling at GCC `-O3` did not improve the comparable steady gameplay FPS in those samples. Reserving three large texture staging slots also failed to eliminate size reductions under heavy memory pressure, so the standard build retains the validated per-cache limits and an adaptive decode fallback.
+
+The PS2SDK advises using POSIX file calls through its C library. Its FILEIO implementation takes care of unaligned portions. The native texture upload buffer is directly aligned, and the existing GS DMA fence still controls its lifetime. [PS2SDK FILEIO implementation](https://github.com/ps2dev/ps2sdk/blob/master/ee/kernel/src/fileio.c) · [PS2SDK fileXio header guidance](https://github.com/ps2dev/ps2sdk/blob/master/common/include/fileXio.h)
+
 ### Measurements and follow-up
 
 - In matched warm PCSX2 samples with both renderers using the same assets, the optional COP2 model transform reduced the measured transform subset from 0.456 ms to 0.304 ms at the opening view. Later samples were about 0.21 ms on the EE and 0.15 ms on VU0. Frame rates were similar. The console build keeps the scalar path and the validated librw VU1 ramp. Enable `SSPS2_MODEL_VU0=ON` in CMake to reproduce the optional test.
