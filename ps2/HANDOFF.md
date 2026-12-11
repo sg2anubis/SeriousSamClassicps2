@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Earlier corridor prefetch 001.67–001.68.** VM branch `ps2-hatshepsut-001.67-early-sector-prefetch` starts async work on the first eligible sector 33 frame under an opt-in switch. It filled the original zone before the door and reduced first-frame packed reads to one. The 001.68 repacked fixture moved TallColumn02 into the same zone and reached zero first-frame reads in two PCSX2 passes, with about 184 ms worst doorway frames. The same-320-KiB comparison favored keeping the original chunk order for fewer disc reads. Compare on PS2/OPL before enabling automatic start. [Results](docs/EE_HATSHEPSUT_NOTES.md#earlier-sector-33-prefetch-00167)
+
 **Sector 24 async priority 001.66.** VM branch `ps2-hatshepsut-001.66-door-async-priority` uses the existing zone buffer to fetch the doorway's chunks first. At the same 320 KiB ready, two headless PCSX2 passes cut the worst doorway frame from 768–868 ms to 667 ms and packed reads from 10–13 to 3. With the full zone ready both orders had zero doorway packed reads. All priority-loaded zone bytes verified against the pack. The experimental switch defaults off. [Results and disc hash](docs/EE_HATSHEPSUT_NOTES.md#prioritize-sector-24-in-the-async-pool-zone-00166)
 
 **Frame tick budget 001.64.** VM branch `ps2-hatshepsut-001.64-frame-tick-budget` tested plane rejection and sqrtf together with a local-server budget of two new actions per rendered frame. In the heavy corridor, the cap raised median FPS from 5 to 7 and reduced the worst sampled frame from 304 to 203 ms relative to the same collision settings. It dropped 286–289 ticks per replay and advanced about 29% less game time. Doorway frames still took around 1.17–1.19 seconds. Weapon retention stayed enabled and the original 64-byte collision spheres stayed active. The cap defaults off. [Results](docs/EE_HATSHEPSUT_NOTES.md#local-server-tick-budget-per-rendered-frame-00164)
@@ -112,7 +114,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Validate sector 24 read priority on physical PS2/OPL, with the tick cap off. Profile the three remaining packed reads on a rushed entry. Any follow-up simulation pacing experiment should compare game-time advance as well as frame pacing.
+Compare early arming and the original chunk priority on physical PS2/OPL with the tick cap off. Check the 001.68 fixture and watch approach pacing and audio. Any follow-up simulation pacing experiment should compare game-time advance as well as frame pacing.
 
 
 Carry the weapon-cache experiment into a physical test. For the doorway, inventory the remaining packed reads and validate the serialized path against other GRO reads on OPL. Keep the three small player/pickup PCM assets available through first-room memory recovery before repeating sound prewarm.
@@ -187,6 +189,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Tested early sector 33 async arming, a Doors03-first ordering, and the verified TallColumn02 zone repack in 001.67–001.68.
 
 - Codex. Traced sector 24 pack requests, compared sequential and prioritized async chunks at equal doorway readiness, and validated the reordered buffer byte for byte.
 

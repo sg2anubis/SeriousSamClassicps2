@@ -51,6 +51,7 @@ extern unsigned ps2AuthoritativeTicks;
 extern unsigned ps2PredictedTicks;
 extern bool ps2KeepViewModelTextures;
 extern bool ps2TraceDoorwayPack;
+bool ps2AutoStartPoolPrefetch = false;
 extern bool ps2CapServerFrame;
 extern unsigned ps2ServerCappedFrames;
 extern unsigned ps2ServerTicksDropped;
@@ -175,6 +176,7 @@ public:
     poolPrefetchStarted = false;
     poolZoneBytes = 0;
     poolDoorBytes = 0;
+    poolDoorLeadUs = 0;
     poolDoorSeen = false;
     poolAsync = false;
     poolZoneMicroseconds = 0;
@@ -268,6 +270,7 @@ public:
       poolPrefetchStarted = true;
       poolAsync = !synchronous;
       const auto start = _pTimer->GetHighPrecisionTimer();
+      poolStartedAt = start;
       if (synchronous) {
         poolZoneBytes = PrefetchPackedRoomZone();
       } else if (!StartAsyncPackedRoomZone()) {
@@ -293,12 +296,16 @@ public:
     if (poolDoorSeen) return;
     poolDoorSeen = true;
     poolDoorBytes = ReadyPackedRoomZoneBytes();
+    if (poolPrefetchStarted) {
+      poolDoorLeadUs = Microseconds((_pTimer->GetHighPrecisionTimer() - poolStartedAt).GetSeconds());
+    }
   }
 
   void TracePoolPrefetch() const
   {
-    TraceRoom("SSPS2 PREFETCH: %s %u bytes, %u at door, longest service %u us",
-              poolAsync ? "async" : "sync", poolZoneBytes, poolDoorBytes, poolZoneMicroseconds);
+    TraceRoom("SSPS2 PREFETCH: %s %u bytes, %u at door, longest service %u us, lead %u us",
+              poolAsync ? "async" : "sync", poolZoneBytes, poolDoorBytes,
+              poolZoneMicroseconds, poolDoorLeadUs);
   }
 
   void SetSector(CBrushSector* sector)
@@ -541,6 +548,8 @@ private:
   bool poolAsync = false;
   unsigned poolZoneBytes = 0;
   unsigned poolDoorBytes = 0;
+  unsigned poolDoorLeadUs = 0;
+  CTimerValue poolStartedAt{};
   unsigned poolZoneMicroseconds = 0;
 
   void ClearViewModel()
@@ -887,10 +896,17 @@ void PlayLoadedSession(CGame& game)
     auto* const sector = FindCameraSector(*viewer, view.pl_PositionVector);
     ps2TraceDoorwayPack = profileHatshepsut && sector && sector->bsc_iInWorld == 24;
     renderer.SetSector(sector);
-    if (profileHatshepsut && !poolPrefetchEnabled && _pInput->GetButtonState(FIRST_JOYBUTTON + PS2R3)) {
-      poolPrefetchEnabled = true;
-      poolPrefetchSync = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2Right) != 0;
-      TraceRoom("SSPS2 PREFETCH: enabled for the pool (%s)", poolPrefetchSync ? "sync" : "async");
+    if (profileHatshepsut && !poolPrefetchEnabled) {
+      const bool manual = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2R3) != 0;
+      const bool earlyCorridor = ps2AutoStartPoolPrefetch && !player->m_penCamera
+          && sector && sector->bsc_iInWorld == 33 && z > -315.0f;
+      if (manual || earlyCorridor) {
+        poolPrefetchEnabled = true;
+        poolPrefetchSync = manual && _pInput->GetButtonState(FIRST_JOYBUTTON + PS2Right) != 0;
+        TraceRoom("SSPS2 PREFETCH: enabled for the pool (%s), source %s at z %.2f",
+                  poolPrefetchSync ? "sync" : "async", manual ? "manual" : "sector 33",
+                  static_cast<double>(z));
+      }
     }
     if (poolPrefetchEnabled) {
       if (sector && sector->bsc_iInWorld == 33 && z > -315.0f) {

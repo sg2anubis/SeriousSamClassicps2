@@ -399,3 +399,27 @@ An initial fixed-duration sequential replay missed the async toggle and was excl
 A separate priority run compared all 753,664 bytes of the completed EE zone against the pack. Both SHA-256 values were `f3ecaada0dc21bd0c3867df70359b39c8a5de061b34a605430f02ad7576b0741`. Physical PS2/OPL remains pending. Out-of-order reads can incur different seek costs on physical discs.
 
 SSAM_001.66 ISO SHA-256 `73044e9057b8d9559adbd6dccc52d1c311fe445fef616b1343f1757c3adc2196`. The ps2-usbhdl dry run identified a 138,200-sector CD.
+
+## Earlier sector 33 prefetch 001.67
+
+Reviewed the revised doorway guide against the current TEX1 v2 pack and trace. Entry 113 is TallColumn02 in CT16 at relative offset 3,319,808, outside the original 753,664-byte zone. ColumnArtwork01 spans chunks 7 and 8. Doors03 uses chunk 1. Existing completions use the chunk mask and check the CDVD error before publishing data. The experiment keeps exact PSM matching, shared zone ownership, the packed-read guard, weapon caching, and the original sphere layout. The tick cap stays off.
+
+SSAM_001.67 adds an opt-in automatic async arm on the first eligible sector 33 frame. It records elapsed EE time from the first prefetch issue to the doorway. The existing manual control remains available. Replays used PCSX2 Software and FX Lite with null host audio and the same fixed corridor checkpoint for the 001.67 comparisons.
+
+| Arm | Valid passes | Bytes ready at the door | Packed reads on the first sector 24 frame | Largest doorway frame | Door phase serialized wait |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Late, original priority | 2 | 327,680 | 3 | 367–551 ms | 57–127 ms |
+| Late, Doors03 chunk first | 3 | 327,680 | 4 | 417–450 ms | 56–58 ms |
+| Early, either priority order | 3 | 753,664 | 1 | 267–317 ms | None observed |
+
+The first late-original attempt used sequential chunk order after restoring a state and was excluded. Only runs with the expected queued order are included. Early runs recorded 42 zone hits and around 7.3–8.3 seconds of EE-timer lead versus 0.8–1.1 seconds with late arming. The remaining first-frame disk read was TallColumn02. The first corridor sample dropped from 7 to 6 FPS and its worst frame rose from 181 to 264 ms in the early arms. The lower total doorway frames accompanied some extra approach work. The Doors03-first ordering traded away one packed hit under the 320 KiB budget and had overlapping doorway times with the original order.
+
+SSAM_001.67 SHA-256 `78f4798527bc96fd7560cf2abad7a733e49b20eef7b06d372b33ce213c6ea5c7`. The ps2-usbhdl dry run identified a 138,201-sector CD. Physical PS2 and OPL timing are pending.
+
+### TallColumn02 in the existing zone 001.68
+
+Repacked the private fixture with the existing 16 KiB CT16 TallColumn02 at the tail of the contiguous zone. The original zone had no trailing padding. The new zone is 770,048 bytes and still spans 12 async chunks. All 120 texture records and their payload bytes verified against the original pack, ignoring entry order and file offsets. 001.68 and 001.67 use a byte-identical ELF.
+
+Two headless early-arm passes with the new fixture reached the doorway with all 770,048 bytes ready. Both logged TallColumn02 as a zone hit and recorded zero first-frame packed reads. Neither recorded a serialized doorway wait or idle PCM release. The largest doorway frame was about 184 ms in both passes, and the approach's worst sampled frame was 254 ms at a 7 FPS median. The 001.67 original-pack early passes used their own restored checkpoint. They ran at 267–317 ms worst doorway time with one first-frame packed read. The separate boots give direct evidence for removing the read and only an indicative frame-time comparison. Both builds reached the pool and shut down cleanly.
+
+SSAM_001.68 SHA-256 `b8824b6ea09eac76be7d62b11f350fc00a7d8758a4dfc8c152688f13b171ee38`. The ps2-usbhdl dry run identified a 138,201-sector CD. The fixture stays on the Ubuntu VM. Physical PS2 and OPL timing remain pending.
