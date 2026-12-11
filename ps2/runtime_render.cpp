@@ -180,9 +180,10 @@ public:
 
   void SetSector(CBrushSector* sector)
   {
-    if (sector == current) return;
     current = sector;
-    if (!sector) return;
+    // The camera can briefly leave all zoning brushes at a boundary.
+    // Reuse the loaded region when it returns to the same sector.
+    if (!sector || sector == loadedSector) return;
     dmaKit_wait_fast();
     scene.models.clear();
     brushes.Reset();
@@ -191,6 +192,7 @@ public:
     RoomBrushTransform transform{owner->GetPlacement().pl_PositionVector, owner->GetRotationMatrix()};
     LoadRoomRegion(graphics.get(), owner->GetWorld()->wo_baBrushes, transform,
                    sector->bsc_iInWorld, usePortals, scene, EngineTextureName, usePortals);
+    loadedSector = sector;
   }
 
   unsigned Project(const CameraTransform& camera, CEntity* viewer,
@@ -415,6 +417,7 @@ private:
     scene.models.clear();
     scene.materials.clear();
     scene.portals.clear();
+    loadedSector = nullptr;
   }
 
   // The live renderer uses the one-shot queue and flushes it before large
@@ -425,6 +428,7 @@ private:
   CTFileName worldName;
   CEntity* backgroundViewer = nullptr;
   CBrushSector* current = nullptr;
+  CBrushSector* loadedSector = nullptr;
   std::vector<SkyFlare> skyFlares;
   bool tracedSkyFlare = false;
   RoomScene scene;
