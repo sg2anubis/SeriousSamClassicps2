@@ -63,6 +63,13 @@ constexpr unsigned RecentRegionFrames = 90;
 unsigned roomFrame = 0;
 unsigned textureDecodes = 0;
 unsigned texturePackReads = 0;
+bool timeRoomTextures = false;
+RoomTextureTiming roomTextureTiming{};
+
+unsigned TextureMicroseconds(const CTimerValue& start)
+{
+  return static_cast<unsigned>((_pTimer->GetHighPrecisionTimer() - start).GetSeconds() * 1000000.0 + 0.5);
+}
 
 #ifdef SSPS2_USE_ROOM_TEXTURE_PACK
 struct PackedRoomTexture {
@@ -232,8 +239,11 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
   }
 #endif
   ++textureDecodes;
+  const auto fallbackStart = timeRoomTextures ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
   CTFileStream source;
   source.Open_t(material.filename);
+  const auto headerStart = timeRoomTextures ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
+  if (timeRoomTextures) roomTextureTiming.openUs += TextureMicroseconds(fallbackStart);
   source.ExpectID_t("TVER");
   INDEX version;
   source >> version;
@@ -252,6 +262,7 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
     throw "unsupported room texture size";
   }
   source.ExpectID_t("FRMS");
+  if (timeRoomTextures) roomTextureTiming.inputUs += TextureMicroseconds(headerStart);
   const bool alpha = (info.flags & TEX_ALPHACHANNEL) != 0;
   if (version == 3 && info.frameSize < static_cast<SLONG>(width * height * sizeof(UWORD))) {
     throw "truncated version 3 room texture frame";
@@ -312,11 +323,13 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
   ULONG rgba[1024];
   UWORD packed[1024];
   for (unsigned y = 0; y < texture.Height; ++y) {
+    const auto rowStart = timeRoomTextures ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
     if (version == 4) {
       ReadTextureV4Pixels_t(source, rgba, width, alpha);
     } else {
       source.Read_t(packed, width * sizeof(UWORD));
     }
+    if (timeRoomTextures) roomTextureTiming.inputUs += TextureMicroseconds(rowStart);
     for (unsigned x = 0; x < texture.Width; ++x) {
       const unsigned index = x * stepX;
       const ULONG pixel = version == 4 ? rgba[index] : DecodeTextureV3Pixel(packed[index], alpha);
@@ -337,7 +350,9 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
       }
     }
     if (stepY > 1 && y + 1 < texture.Height) {
+      const auto seekStart = timeRoomTextures ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
       source.Seek_t((stepY - 1) * width * sourcePixelBytes, CTStream::SD_CUR);
+      if (timeRoomTextures) roomTextureTiming.inputUs += TextureMicroseconds(seekStart);
     }
   }
   if (quantizeColor) {
@@ -359,6 +374,7 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
     if (firstDecode) TraceRoom("COURTYARD CLUT: %s vram=%u direct=%u", static_cast<const char*>(material.filename),
               texBytes + clutBytes, gsKit_texture_size(texture.Width, texture.Height, GS_PSM_CT16));
   }
+  if (timeRoomTextures) roomTextureTiming.fallbackUs += TextureMicroseconds(fallbackStart);
 #ifdef SSPS2_CAPTURE_ROOM_TEXTURES
   if (firstDecode) ExportRoomTexture(material);
 #endif
@@ -713,6 +729,17 @@ void TracePoolTextureRequests()
   pack.TracePoolRequests();
   TraceRoom("SSPS2 POOL ZONE HITS: %u", pack.poolHits);
 #endif
+}
+
+void BeginRoomTextureTiming(bool sample)
+{
+  timeRoomTextures = sample;
+  roomTextureTiming = {};
+}
+
+RoomTextureTiming GetRoomTextureTiming()
+{
+  return roomTextureTiming;
 }
 
 unsigned RoomTextureDecodes()
@@ -1098,7 +1125,11 @@ void EnsureRoomQueueSpace(GSGLOBAL* gs, std::size_t bytes)
   const auto end = reinterpret_cast<std::uintptr_t>(queue->pool_max[queue->dbuf]);
   const auto cursor = reinterpret_cast<std::uintptr_t>(queue->pool_cur);
   // Keep room for gsKit's DMA tags, state packets and finish marker.
-  if (end - cursor < bytes + 512) gsKit_queue_exec(gs);
+  if (end - cursor < bytes + 512) {
+    const auto start = timeRoomTextures ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
+    gsKit_queue_exec(gs);
+    if (timeRoomTextures) roomTextureTiming.drainsUs += TextureMicroseconds(start);
+  }
 }
 
 namespace {
@@ -1130,7 +1161,12 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
     gsKit_TexManager_invalidate(gs, &texture);
     material.effectUploadPending = false;
   }
+  const auto start = timeRoomTextures ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
   const bool uploaded = gsKit_TexManager_bind(gs, &texture) != 0;
+  if (timeRoomTextures) {
+    roomTextureTiming.bindUs += TextureMicroseconds(start);
+    roomTextureTiming.uploads += uploaded;
+  }
   if (!texture.Vram) throw "room texture could not be uploaded to the GS";
   return uploaded;
 }

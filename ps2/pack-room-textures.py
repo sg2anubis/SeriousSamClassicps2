@@ -3,6 +3,7 @@
 import argparse
 import struct
 from pathlib import Path
+from zipfile import ZipFile
 
 
 CAPTURE_HEADER = struct.Struct("<9I")
@@ -80,6 +81,63 @@ def read_pack(source):
     return textures
 
 
+def convert_v4_texture(name, source, psm):
+    if source[:12] != b"TVER\x04\0\0\0TDAT" or source[36:40] != b"FRMS":
+        raise ValueError(f"{name}: expected a native version 4 texture")
+    flags, mex_width, mex_height, _, first_mip, frames = struct.unpack_from("<6I", source, 12)
+    if first_mip >= 24 or frames != 1:
+        raise ValueError(f"{name}: only static source textures are supported")
+    src_width, src_height = mex_width >> first_mip, mex_height >> first_mip
+    if any(n < 8 or n > 1024 or n & (n - 1) for n in (src_width, src_height)):
+        raise ValueError(f"{name}: unsupported source dimensions")
+    has_alpha = bool(flags & 1)
+    stride = 4 if has_alpha else 3
+    if len(source) < 40 + src_width * src_height * stride:
+        raise ValueError(f"{name}: truncated texture")
+    width, height = min(src_width, 128), min(src_height, 128)
+    if (width, height) != (128, 128) or psm not in (0, 2):
+        raise ValueError(f"{name}: expected a 128x128 CT16 or CT32 output")
+    bpp = BYTES_PER_TEXEL[psm]
+    storage_bytes = width * height * bpp
+    pixels = bytearray(storage_bytes)
+    for y in range(height):
+        source_row = y * (src_height // height) * src_width
+        for x in range(width):
+            offset = 40 + (source_row + x * (src_width // width)) * stride
+            red, green, blue = source[offset:offset + 3]
+            target = (y * width + x) * bpp
+            if psm == 2:
+                struct.pack_into("<H", pixels, target,
+                                 0x8000 | (red >> 3) | ((green >> 3) << 5) | ((blue >> 3) << 10))
+            else:
+                alpha = (source[offset + 3] + 1) // 2 if has_alpha else 128
+                pixels[target:target + 4] = bytes((red, green, blue, alpha))
+    encoded_name = name.encode("ascii")
+    if len(encoded_name) >= 128:
+        raise ValueError(f"{name}: texture name is too long")
+    return encoded_name, (width, height, psm, 0, mex_width, mex_height, storage_bytes, 0), bytes(pixels)
+
+
+def add_zone_textures(textures, archive, requests):
+    with ZipFile(archive) as gro:
+        names = {name.replace("\\", "/").casefold(): name for name in gro.namelist()}
+        additional = []
+        for request in requests:
+            format_, name = request.split(":", 1)
+            psm = {"ct16": 2, "ct32": 0}[format_]
+            entry = names[name.casefold()]
+            additional.append(convert_v4_texture(entry.replace("\\", "/"), gro.read(entry), psm))
+    keys = {(name.lower(), info[2]) for name, info, _ in textures}
+    for name, info, _ in additional:
+        key = name.lower(), info[2]
+        if key in keys:
+            raise ValueError(f"{name!r}: the texture pack already has that format")
+        keys.add(key)
+    if len(textures) + len(additional) > 512:
+        raise ValueError("Expected at most 512 textures")
+    return additional
+
+
 def prioritize_zone(textures, manifest):
     requested = set()
     for line in manifest.read_bytes().splitlines():
@@ -102,9 +160,15 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--pool-manifest", type=Path,
                         help="Repack a TEX1 pack using pool asset requests from a runtime log")
+    parser.add_argument("--gro", type=Path, help="GRO archive for additional static texture entries")
+    parser.add_argument("--add-texture", action="append", default=[], metavar="FORMAT:PATH",
+                        help="Convert a static version 4 texture to 128x128 ct16 or ct32 and include it in the zone")
     args = parser.parse_args()
+    if args.add_texture and (not args.gro or not args.pool_manifest):
+        parser.error("--add-texture requires --gro and --pool-manifest")
     if args.pool_manifest:
         textures, zone_count = prioritize_zone(read_pack(args.capture), args.pool_manifest)
-        write_pack(args.output, textures, zone_count)
+        extra = add_zone_textures(textures, args.gro, args.add_texture) if args.add_texture else []
+        write_pack(args.output, extra + textures, zone_count + len(extra))
     else:
         write_pack(args.output, read_capture(args.capture))

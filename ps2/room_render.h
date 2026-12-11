@@ -118,6 +118,11 @@ bool RoomUsedVu1Projection();
 unsigned PrefetchPackedRoomZone();
 void CapturePoolTextureRequests(bool capture);
 void TracePoolTextureRequests();
+struct RoomTextureTiming {
+  unsigned fallbackUs, openUs, inputUs, bindUs, drainsUs, uploads;
+};
+void BeginRoomTextureTiming(bool sample);
+RoomTextureTiming GetRoomTextureTiming();
 void ClearPackedRoomPrefetch();
 unsigned RoomTextureDecodes();
 unsigned RoomTexturePackReads();

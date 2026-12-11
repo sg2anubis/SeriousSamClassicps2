@@ -236,3 +236,20 @@ The corridor prefetch took 357 ms per enabled replay. Each enabled replay logged
 - SSAM_001.52 A/B disc, 138,110 sectors. SHA-256 `bae648e41fa91d6b4abe171487ba2912b0c503117dfb526878cbd31927d4b4c1`.
 
 The ps2-usbhdl host parser verified both install plans. Logs are in the VM runs named by `release-001.51/replay/current` and `release-001.52/replay/current` under the overnight build directory.
+
+## Pool fallback texture profiling and offline conversion
+
+001.53 separated the fallback texture load, file open, source input, texture bind and queue drain timings while keeping the existing rendering and timer. With R3 prefetch enabled, its 1,452 ms pool-entry frame included 1,173 ms in four fallback loads. Opening the sources accounted for 467 ms, and source reads, scanline unpacking and seeks accounted for 687 ms. The remainder of the fallback bucket was about 20 ms. Texture binds and inline submission, including 24 uploads queued, took about 1 ms of EE time. These bindings are asynchronous with GS consumption, so the figure is not a measurement of GS transfer completion. The older packed-read counter measures ROOMTEX.PAK only and does not count fallback reads from GAME.GRO.
+
+The host converter reads selected static version 4 assets from the user's GRO and writes the sampled 128×128 direct-color pixels in the format consumed by the existing gsKit texture manager. It converts CT16 RGB and scales CT32 alpha to the GS range. It leaves authored source data and other packed entries intact.
+
+001.54 packed Doors03, Torch03, Horns03 and Ivy01 and tested the same fixed camera positions on a fresh headless PCSX2 boot. Ivy retained 128×128. The pool-entry frame took 501 ms with one fallback. The remaining source load was Horns03, which the model pass requests as CT32. The new 736 KiB zone still blocked the corridor for 428 ms. The engine reclaimed idle PCM memory to recover a later ZIP buffer allocation. Keep the experiment opt-in.
+
+- SSAM_001.53 profiling disc, 138,111 sectors. SHA-256 `428755b3cb172d7df1fc893cfabb8d78a1fff95e5c097485b800a6cc5c085109`.
+- SSAM_001.54 conversion disc, 138,191 sectors. SHA-256 `e12ca205cb65f479a655bf26927aa10481496524d9e5fb4a256e41a6f2065605`.
+
+001.55 added Horns03 in CT32 and expanded the zone to 786,432 bytes. The prefetch attempt returned zero bytes in 7 us in this run. That result is consistent with the buffer allocation failing before a disc read. The runtime fell back to ordinary texture loads and exited cleanly. Pool entry reached 1,719 ms with 21 packed reads and one Horns03 fallback. The expected Horns03 format and its packed load success remain to be verified under stable memory conditions.
+
+- SSAM_001.55 alternate format disc, 138,207 sectors. SHA-256 `426bc5daafcc3f1631af3f516f4ad38d1b846e962ba8896f6cc640e82f47aeef`.
+
+All three discs passed the ps2-usbhdl host install-plan check. All engine timings are software-rendered headless PCSX2 measurements from fixed camera samples on separate boots with FX Lite. Real PS2 timing, async reads, low-resolution resident mips, and direct borrowed upload buffers remain untested.

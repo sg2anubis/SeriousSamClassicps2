@@ -62,6 +62,7 @@ struct HitchFrame {
   INDEX sector;
   unsigned frame, reads, decodes, clips;
   GraphicsStatus beforeSubmit, afterSubmit;
+  RoomTextureTiming textures;
 };
 
 unsigned Microseconds(double seconds)
@@ -78,6 +79,11 @@ void TraceHitch(const char* section, const HitchFrame& frame)
             Microseconds(frame.clip), frame.clips, Microseconds(frame.sound),
             Microseconds(frame.sectorLoad), Microseconds(frame.room), Microseconds(frame.effects),
             Microseconds(frame.submit), Microseconds(frame.flip), frame.reads, frame.decodes);
+  if (frame.textures.fallbackUs || frame.textures.uploads) {
+    const auto& t = frame.textures;
+    TraceRoom("SSPS2 HITCH TEX: %s fallback %u us, open %u, input %u, bind %u, inline queue drains %u, uploads %u",
+              section, t.fallbackUs, t.openUs, t.inputUs, t.bindUs, t.drainsUs, t.uploads);
+  }
   for (const auto snapshot : {frame.beforeSubmit, frame.afterSubmit}) {
     TraceRoom("SSPS2 HITCH GS: VIF1 %08x GIF %08x D1QWC %u D2QWC %u",
               snapshot.vif, snapshot.gif, snapshot.vifQwords, snapshot.gifQwords);
@@ -775,7 +781,9 @@ void PlayLoadedSession(CGame& game)
     }
     const auto sectorStart = _pTimer->GetHighPrecisionTimer();
     const float z = view.pl_PositionVector(3);
-    if (profileHatshepsut) CapturePoolTextureRequests(z <= -318.0f && z >= -343.0f);
+    const bool atPoolEntry = profileHatshepsut && z <= -318.0f && z >= -343.0f;
+    CapturePoolTextureRequests(atPoolEntry);
+    BeginRoomTextureTiming(atPoolEntry);
     renderer.SetWorld(world);
     auto* const sector = FindCameraSector(*viewer, view.pl_PositionVector);
     renderer.SetSector(sector);
@@ -907,6 +915,7 @@ void PlayLoadedSession(CGame& game)
         hitch.effects = (now - particleStart).GetSeconds();
         hitch.reads = RoomTexturePackReads() - startReads;
         hitch.decodes = RoomTextureDecodes() - startDecodes;
+        hitch.textures = GetRoomTextureTiming();
         worst = hitch;
       }
     }
