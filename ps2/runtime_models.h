@@ -15,10 +15,12 @@ public:
   unsigned ProjectViewModel(GSGLOBAL* gs, CPlayer& player, RoomScene& scene, INDEX& activeWeapon);
 
 private:
-  void AppendModel(CModelObject& model, const CPlacement3D& placement, INDEX mipIndex,
+  void AppendModel(CModelObject& model, const CPlacement3D& placement,
+                   const CameraTransform& camera, INDEX mipIndex,
                    RoomScene& scene, INDEX& trianglesLeft, COLOR color);
   void AppendModelTree(CModelObject& model, const CPlacement3D& placement,
-                       RoomScene& scene, INDEX& trianglesLeft, unsigned depth, const FLOAT* mipFactor, INDEX coarser = 0,
+                       const CameraTransform& camera, RoomScene& scene, INDEX& trianglesLeft,
+                       unsigned depth, const FLOAT* mipFactor, INDEX coarser = 0,
                        bool requireBody = false, COLOR parentColor = 0xffffffffu);
   double transformSeconds = 0;
 #ifdef SSPS2_MODEL_VU0

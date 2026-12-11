@@ -9,6 +9,7 @@ CAPTURE_HEADER = struct.Struct("<9I")
 ENTRY = struct.Struct("<128s9I")
 PACK_HEADER = struct.Struct("<4sII")
 SECTOR = 2048
+BYTES_PER_TEXEL = {0: 4, 2: 2, 19: 1}
 
 
 def align_sector(offset):
@@ -42,9 +43,15 @@ def write_pack(destination, textures):
         for name, metadata, data in textures:
             stream.write(ENTRY.pack(name, *metadata, offset))
             offset = align_sector(offset + len(data))
-        for _, _, data in textures:
+        for _, metadata, data in textures:
+            width, height, psm, _, _, _, texels, _ = metadata
+            payload = width * height * BYTES_PER_TEXEL[psm]
+            if not 0 < payload <= texels:
+                raise ValueError("Texture payload exceeds its padded GS allocation")
             stream.seek(align_sector(stream.tell()))
-            stream.write(data)
+            stream.write(data[:payload])
+            stream.write(bytes(texels - payload))
+            stream.write(data[texels:])
 
 
 if __name__ == "__main__":

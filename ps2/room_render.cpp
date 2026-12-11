@@ -221,6 +221,11 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
               static_cast<const char*>(material.filename), initialWidth, initialHeight,
               static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height));
   }
+  const unsigned sourceBytes = gsKit_texture_size_ee(texture.Width, texture.Height, decodeFormat);
+  if (sourceBytes < bytes) {
+    // The GS allocation can be larger than its linear DMA payload.
+    std::memset(reinterpret_cast<u8*>(material.pixels.get()) + sourceBytes, 0, bytes - sourceBytes);
+  }
   material.pixelBytes = bytes + clutBytes;
   texture.Mem = material.pixels.get();
   if (material.shadeDetail) {

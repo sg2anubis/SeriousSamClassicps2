@@ -243,11 +243,16 @@ unsigned RuntimeParticles::Draw(CWorld& world, CEntity& viewer, CEntity& player,
       Particle_PrepareEntity(mip, FALSE, FALSE, &viewer);
       const unsigned before = context.triangles;
       entity->RenderParticles();
-      static bool tracedLightning = false;
-      if (context.triangles > before && !tracedLightning
-          && (IsOfClass(entity, "Lightning") || IsOfClass(entity, "Effector"))) {
-        TraceRoom("SSPS2 PARTICLES: lightning or effector submitted %u triangles", context.triangles - before);
-        tracedLightning = true;
+      static bool tracedIntroLightning = false;
+      static bool tracedPlayLightning = false;
+      if (context.triangles > before && IsOfClass(entity, "Lightning")) {
+        const bool intro = IsOfClass(&viewer, "Camera");
+        auto& traced = intro ? tracedIntroLightning : tracedPlayLightning;
+        if (!traced) {
+          TraceRoom("SSPS2 PARTICLES: %s lightning submitted %u triangles",
+                    intro ? "cinematic" : "gameplay", context.triangles - before);
+          traced = true;
+        }
       }
     }
     Particle_PrepareEntity(0, FALSE, FALSE, nullptr);

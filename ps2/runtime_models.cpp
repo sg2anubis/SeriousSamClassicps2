@@ -1,6 +1,7 @@
 #include <GameMP/StdAfx.h>
 #define DECL_DLL
 #include <Entities/PlayerWeapons.h>
+#include <Entities/BasicEffects.h>
 #undef DECL_DLL
 #include <Engine/Brushes/Brush.h>
 #include <Engine/Math/Geometry.h>
@@ -23,6 +24,34 @@ constexpr std::size_t MaxCachedModelTextures = 20;
 constexpr INDEX MaxModelTriangles = 1800;
 constexpr INDEX MaxCutsceneModelTriangles = 2600;
 constexpr std::size_t ModelVerticesPerBatch = 192;
+
+void ModelRotation(FLOATmatrix3D& rotation, const CPlacement3D& placement,
+                   const CameraTransform& camera, ULONG flags)
+{
+  MakeRotationMatrixFast(rotation, placement.pl_OrientationAngle);
+  if (!(flags & (MF_FACE_FORWARD | MF_HALF_FACE_FORWARD))) return;
+  FLOAT3D x, y, z;
+  if (flags & MF_HALF_FACE_FORWARD) {
+    y = FLOAT3D(rotation(1, 2), rotation(2, 2), rotation(3, 2));
+    x = camera.forward * y;
+    if (x.Length() <= 0.001f) x = camera.right;
+    else x.Normalize();
+    z = y * x;
+  } else {
+    const float sinPitch = -rotation(2, 3);
+    const float cosPitch = sqrtf(Max(0.0f, 1.0f - sinPitch * sinPitch));
+    const float sine = cosPitch > 0.001f ? rotation(2, 1) / cosPitch : 0.0f;
+    const float cosine = cosPitch > 0.001f ? rotation(2, 2) / cosPitch : 1.0f;
+    x = camera.right * cosine + camera.up * sine;
+    y = camera.up * cosine - camera.right * sine;
+    z = -camera.forward;
+  }
+  for (INDEX axis = 1; axis <= 3; ++axis) {
+    rotation(axis, 1) = x(axis);
+    rotation(axis, 2) = y(axis);
+    rotation(axis, 3) = z(axis);
+  }
+}
 
 bool VisibleSurface(const MappingSurface& surface, ULONG colorMask)
 {
@@ -133,13 +162,16 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
     float factor;
     float depth;
     bool enemy;
+    bool teleport;
   };
   std::vector<Candidate> candidates;
-  const auto collectEntity = [&](CEntity* entity, bool enemiesOnly) {
+  const auto collectEntity = [&](CEntity* entity, bool actorsOnly) {
     if (entity == viewer || entity->GetRenderType() != CEntity::RT_MODEL
         || (entity->en_ulFlags & (ENF_BACKGROUND | ENF_DELETED | ENF_HIDDEN))) return;
     const bool enemy = (entity->en_ulFlags & ENF_ALIVE) && IsDerivedFromClass(entity, "Enemy Base");
-    if (enemiesOnly && (!enemy || std::any_of(candidates.begin(), candidates.end(),
+    const bool teleport = IsOfClass(entity, "Basic Effect")
+        && static_cast<const CBasicEffect*>(entity)->m_betType == BET_TELEPORT;
+    if (actorsOnly && ((!enemy && !teleport) || std::any_of(candidates.begin(), candidates.end(),
         [&](const Candidate& item) { return item.entity == entity; }))) return;
     const CPlacement3D placement = entity->GetLerpedPlacement();
     const auto center = camera.ToCamera(placement.pl_PositionVector - camera.eye);
@@ -151,17 +183,16 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
 
     CModelObject* const model = entity->GetModelForRendering();
     const CModelData* const data = model ? model->GetData() : nullptr;
-    if (!data || data->md_MipCt < 1 || data->md_FramesCt < 1
-        || (data->md_Flags & (MF_FACE_FORWARD | MF_HALF_FACE_FORWARD))) return;
+    if (!data || data->md_MipCt < 1 || data->md_FramesCt < 1) return;
 
     float factor = Log2(1024.0f * Max(center(3), 0.12f) / camera.focal);
     entity->AdjustMipFactor(factor);
     if (entity == priorityActor) {
-      AppendModelTree(*model, placement, scene, trianglesLeft, 0, &factor);
+      AppendModelTree(*model, placement, camera, scene, trianglesLeft, 0, &factor);
       return;
     }
     if (!model->IsModelVisible(factor)) return;
-    candidates.push_back({entity, model, placement, factor, center(3), enemy});
+    candidates.push_back({entity, model, placement, factor, center(3), enemy, teleport});
   };
   if (priorityActor) {
     FOREACHDSTOFSRC(sector.bsc_rsEntities, CEntity, en_rdSectors, entity)
@@ -186,6 +217,7 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
 
   std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
     if (a.enemy != b.enemy) return a.enemy;
+    if (a.teleport != b.teleport) return a.teleport;
     return a.enemy && a.depth < b.depth;
   });
   INDEX enemiesLeft = std::count_if(candidates.begin(), candidates.end(), [](const Candidate& item) {
@@ -194,7 +226,14 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
   for (const auto& item : candidates) {
     if (trianglesLeft == 0) break;
     if (!item.enemy) {
-      AppendModelTree(*item.model, item.placement, scene, trianglesLeft, 0, &item.factor);
+      const INDEX before = trianglesLeft;
+      AppendModelTree(*item.model, item.placement, camera, scene, trianglesLeft, 0, &item.factor);
+      static bool tracedTeleport = false;
+      if (item.teleport && trianglesLeft < before && !tracedTeleport) {
+        TraceRoom("SSPS2 SPAWN: teleport mesh submitted %ld triangles",
+                  static_cast<long>(before - trianglesLeft));
+        tracedTeleport = true;
+      }
       continue;
     }
 
@@ -211,11 +250,11 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
       const INDEX needed = ModelTreeTriangles(*item.model, item.factor, coarser);
       if (needed <= 0) break;
       if (needed > share) continue;
-      AppendModelTree(*item.model, item.placement, scene, share, 0, &item.factor, coarser, true);
+      AppendModelTree(*item.model, item.placement, camera, scene, share, 0, &item.factor, coarser, true);
       break;
     }
     if (available == share && bodyMip >= 0) {
-      AppendModel(*item.model, item.placement, bodyMip, scene, share, item.model->mo_colBlendColor);
+      AppendModel(*item.model, item.placement, camera, bodyMip, scene, share, item.model->mo_colBlendColor);
     }
     trianglesLeft -= available - share;
     static unsigned traces = 0;
@@ -278,7 +317,8 @@ void RuntimeModels::TransformVu0(const FLOATmatrix3D& r, const FLOAT3D& origin)
 }
 #endif
 
-void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placement, INDEX mipIndex,
+void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placement,
+                                const CameraTransform& camera, INDEX mipIndex,
                                 RoomScene& scene, INDEX& trianglesLeft, COLOR color)
 {
   const CModelData* const data = model.GetData();
@@ -297,7 +337,7 @@ void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placeme
   if (first < 0 || first >= data->md_FramesCt || next < 0 || next >= data->md_FramesCt) return;
   const CTimerValue transformStart = _pTimer->GetHighPrecisionTimer();
   FLOATmatrix3D rotation;
-  MakeRotationMatrixFast(rotation, placement.pl_OrientationAngle);
+  ModelRotation(rotation, placement, camera, data->md_Flags);
   const FLOAT3D stretch(data->md_Stretch(1) * model.mo_Stretch(1),
                         data->md_Stretch(2) * model.mo_Stretch(2),
                         data->md_Stretch(3) * model.mo_Stretch(3));
@@ -390,7 +430,7 @@ void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placeme
 }
 
 void RuntimeModels::AppendModelTree(CModelObject& model, const CPlacement3D& placement,
-                                    RoomScene& scene, INDEX& trianglesLeft, unsigned depth, const FLOAT* mipFactor,
+                                    const CameraTransform& camera, RoomScene& scene, INDEX& trianglesLeft, unsigned depth, const FLOAT* mipFactor,
                                     INDEX coarser, bool requireBody, COLOR parentColor)
 {
   const auto* data = model.GetData();
@@ -398,12 +438,12 @@ void RuntimeModels::AppendModelTree(CModelObject& model, const CPlacement3D& pla
   const COLOR color = MulColors(parentColor, model.mo_colBlendColor);
   if (!(color & CT_AMASK)) return;
   const INDEX previous = trianglesLeft;
-  AppendModel(model, placement, ModelMip(model, *data, mipFactor, coarser), scene, trianglesLeft, color);
+  AppendModel(model, placement, camera, ModelMip(model, *data, mipFactor, coarser), scene, trianglesLeft, color);
   if (depth == 4 || trianglesLeft == 0 || (requireBody && trianglesLeft == previous)) return;
   FOREACHINLIST(CAttachmentModelObject, amo_lnInMain, model.mo_lhAttachments, attachment) {
     auto attached = model.GetAttachmentPlacement(*attachment);
     attached.RelativeToAbsoluteSmooth(placement);
-    AppendModelTree(attachment->amo_moModelObject, attached, scene, trianglesLeft, depth + 1, mipFactor,
+    AppendModelTree(attachment->amo_moModelObject, attached, camera, scene, trianglesLeft, depth + 1, mipFactor,
                     coarser, requireBody, color);
   }
 }
@@ -426,16 +466,16 @@ unsigned RuntimeModels::ProjectViewModel(GSGLOBAL* gs, CPlayer& player, RoomScen
   if (!weapons.GetFirstPersonModelPlacement(FALSE, placement, fov, clip)) return 0;
   weapons.ControlFlareAttachment();
   if (activeWeapon == WEAPON_MINIGUN) weapons.RotateMinigun();
-  INDEX trianglesLeft = MaxModelTriangles;
-  AppendModelTree(weapons.m_moWeapon, placement, scene, trianglesLeft, 0, nullptr);
-  CPlacement3D second;
-  FLOAT secondFov, secondClip;
-  if (weapons.GetFirstPersonModelPlacement(TRUE, second, secondFov, secondClip)) {
-    AppendModelTree(weapons.m_moWeaponSecond, second, scene, trianglesLeft, 0, nullptr);
-  }
-
   const float tangent = std::tan(Clamp(fov, 1.0f, 160.0f) * 3.14159265f / 360.0f);
   const CameraTransform camera{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, -1},
                                gs->Width * 0.5f / tangent};
+  INDEX trianglesLeft = MaxModelTriangles;
+  AppendModelTree(weapons.m_moWeapon, placement, camera, scene, trianglesLeft, 0, nullptr);
+  CPlacement3D second;
+  FLOAT secondFov, secondClip;
+  if (weapons.GetFirstPersonModelPlacement(TRUE, second, secondFov, secondClip)) {
+    AppendModelTree(weapons.m_moWeaponSecond, second, camera, scene, trianglesLeft, 0, nullptr);
+  }
+
   return ProjectModelSurfaces(gs, camera, scene, RoomDepth::ViewModel, Max(0.02f, clip));
 }
