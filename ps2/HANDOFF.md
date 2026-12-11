@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Hatshepsut torches and sector stalls 001.37.** Code commit `c166136` is on Ubuntu VM branch `ps2-hatshepsut-001.37`. Authored Fire03 textures now animate on torch models. The renderer also keeps up to eight recent textures across boundaries and reuses the room if the camera leaves zoning then returns to the same sector. In one matched eight-second PCSX2 camera stress test, corridor 33 loaded once on 001.37 and 13 times on 001.36. Sampled windows reached 28–30 FPS with a 50 ms maximum after entry, compared with 3–6 FPS and up to 1,802 ms during repeated loads. The test used an emulator-assisted camera and does not measure combat or hardware. The exact disc rendered the original courtyard ramp through VU1, displayed an animated torch in the corridor, and exited cleanly. ps2-usbhdl checked all 137,737 sectors. ISO SHA-256 `ba3e21b084f375aee1eb75ed61054fae6889d55c78993eb01a1a5cd79d7f0362`. See [the Emotion Engine and timing notes](docs/EE_HATSHEPSUT_NOTES.md).
+
 **Hatshepsut opening-fight performance 001.29.** Code commit `f594c40` on VM branch `ps2-hatshepsut-001.29` preloads 20 WAVs into the existing PCM cache, halves the weather sample rate to 11,025 Hz, and preloads three bullet-impact textures. Two fresh headless PCSX2 software runs at 640×448 with FX Lite cleared the opening fight with two kills and exited cleanly. Their five sampled windows each measured 14–20 and 13–19 FPS, with worst frames of 155 and 139 ms. The 001.27 diagnostic baseline measured 2–20 FPS, a nine-FPS median, an 863 ms worst frame, and 20 cold sample loads of at least 5 ms during the fight. Both 001.29 runs logged zero such loads during the fight. ps2-usbhdl checked all 137,734 CD sectors. ISO SHA-256 `ee7e2a5a0f7482588ce01aad22f11b6273f53c8476680af0c53447f9301bdcf0`. Physical PS2 performance and whole-level completion remain to be measured.
 
 **Hatshepsut performance comparison 001.25.** Code commit `fe05ed2` is on the VM branch `ps2-hatshepsut-001.25`. FX LITE defaults to a sparser rain field and half the blood and slime particle samples. D-pad Left selects FX FULL and Right selects FX LITE. Up and Down still choose the UV diagnostic. Same-camera PCSX2 software replay at 640×448 gave 20 FPS in both modes, 48 to 47 ms median busy time and 11 to 2 particle triangles per frame. At 320×224, Full and Lite also reached 20 FPS in the same opening view. Lite rendered gameplay lightning, recorded two kills and exited cleanly at both framebuffer sizes. The ps2-usbhdl parser verified all 137,732 sectors. ISO SHA-256 `afe3a03bd3b578fda17af156123cc69d960593c29caaae98c17f90be1cd0eb40`. Physical performance is pending.
@@ -84,6 +86,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Compare 001.37 with 001.29 on the PS2 from the same HDD and video mode. Check animated torches in the first dark corridor, pause at the pool doorway, then record FPS and MAX in the final shotgun fight. The target remains a 50 ms frame budget in combat. Profile remaining first-visit stalls separately from steady combat. Move one additional opaque brush batch to VU1 only with a matched frame-time test, including VIF1 and GIF wait time.
+
 Use 001.29 for the opening-fight A/B against 001.25 on the physical PS2. Record the minimum sustained FPS, MAX, and BUSY at the first shot, the Rocketman spawn, and the lightning burst. To hold 20 FPS, aim for a 50 ms frame budget. The remaining slow samples show both render work and game simulation cost. Changing the GS queue size and lowering distant enemy LOD did not reliably improve the minimum FPS in PCSX2.
 
 The separate VM branch `ps2-hatshepsut-001.26` tested frustum outcodes with unchanged geometry and no measurable courtyard speedup. Keep 001.25 for the hardware A/B. Compare FX FULL and FX LITE on the same physical PS2 with OPL HDD, first at 640×448 and then with the half-resolution startup selection. The 30 FPS budget is 33.3 ms. Also test the final exit after the shotgun wave. In a separate 001.24 PCSX2 run the player reached the exit after an emulator-assisted fight, but collision stopped movement around z = −446.25 and the finish flag stayed clear. The final chamber entry recorded a 2.37 s worst frame with 12 packed reads and six texture decodes in its sample window. Keep the door trigger and streaming investigations separate.
@@ -143,6 +147,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Restored authored torch animation and verified corridor region reuse on the 001.37 disc in PCSX2 (c166136).
 
 - 2026-12-11, Codex. Verified opening-fight audio and impact texture preloads across two fresh boots on 001.29 (f594c40).
 
