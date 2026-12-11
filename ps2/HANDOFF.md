@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Retained sector 33 prewarm 001.70.** VM branch `ps2-hatshepsut-001.70-sector33-retained-prewarm` retained the staged reads and packed the missing Pillar07 format. In two matched PCSX2 replays, staging cut the first entry from 1,151–1,201 ms to 184–200 ms with zero packed reads and decodes on entry. The sector 9 hold had larger spikes from the incremental synchronous reads. The experiment defaults off. [Results](docs/EE_HATSHEPSUT_NOTES.md#retain-staged-entries-and-preconvert-pillar07-00170)
+
 **Sector 33 entry profile 001.69.** Same-disc headless sector 9 replays traced 22 cold packed reads and a Pillar07 source decode on first entry. Staging at most one read per approach frame reduced the entry frame from 1,552–1,585 ms to 751 ms. Three packed reads and the source decode remain. [Results](docs/EE_HATSHEPSUT_NOTES.md#sector-9-to-33-exact-entry-profile-and-prewarm-00169)
 
 **Earlier corridor prefetch 001.67–001.68.** VM branch `ps2-hatshepsut-001.67-early-sector-prefetch` starts async work on the first eligible sector 33 frame under an opt-in switch. It filled the original zone before the door and reduced first-frame packed reads to one. The 001.68 repacked fixture moved TallColumn02 into the same zone and reached zero first-frame reads in two PCSX2 passes, with about 184 ms worst doorway frames. The same-320-KiB comparison favored keeping the original chunk order for fewer disc reads. Compare on PS2/OPL before enabling automatic start. [Results](docs/EE_HATSHEPSUT_NOTES.md#earlier-sector-33-prefetch-00167)
@@ -116,6 +118,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Test a bounded asynchronous approach read path for the sector 33 manifest, with the synchronous staging results as a control. Compare the approach and entry together.
+
 Compare early arming and the original chunk priority on physical PS2/OPL with the tick cap off. Check the 001.68 fixture and watch approach pacing and audio. Any follow-up simulation pacing experiment should compare game-time advance as well as frame pacing.
 
 
@@ -191,6 +195,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Tested retained approach payloads and the offline Pillar07 variant through the sector 9 to 33 transition.
 
 - Codex. Identified the exact sector 33 entry reads and timed a matched incremental sector 9 staging comparison.
 

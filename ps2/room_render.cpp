@@ -262,8 +262,7 @@ public:
       auto* held = std::find_if(std::begin(approach), std::end(approach),
           [&](const ApproachEntry& item) { return item.pixels && item.index == index; });
       if (held != std::end(approach)) {
-        material.pixels = std::move(held->pixels);
-        approachBytes -= size;
+        material.zonePixels = held->pixels;
         origin = "warm";
       } else {
         const auto start = ps2TraceSector33Entry ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
@@ -274,7 +273,7 @@ public:
         readFromDisc = true;
         origin = "disc";
       }
-      source = material.pixels.get();
+      source = material.zonePixels ? material.zonePixels.get() : material.pixels.get();
     }
     if (capturePool) poolRequests[index] = true;
     if (ps2TraceDoorwayPack) {
@@ -303,7 +302,7 @@ public:
   void PrewarmApproach()
   {
     if (pendingBytes || async) return;
-    constexpr unsigned budget = 512 * 1024;
+    constexpr unsigned budget = 576 * 1024;
     while (approachCursor < sizeof(approach) / sizeof(approach[0])) {
       const unsigned slot = approachCursor++;
       const unsigned key = ps2Sector33PrewarmEntries[slot];
@@ -318,7 +317,7 @@ public:
       auto pixels = ReadPackedPixels(entry, size);
       if (!pixels) return;
       approach[slot].index = key - 1;
-      approach[slot].pixels = std::move(pixels);
+      approach[slot].pixels = std::shared_ptr<u32>(std::move(pixels));
       approachBytes += size;
       const unsigned elapsed = TextureMicroseconds(start);
       TraceRoom("SSPS2 APPROACH PREWARM: %u, %u B, %u us, retained %u B, %s",
@@ -338,7 +337,7 @@ private:
 
   struct ApproachEntry {
     unsigned index = 0;
-    PackedPixels pixels{nullptr, free};
+    std::shared_ptr<u32> pixels;
   };
 
   PackedPixels ReadPackedPixels(const PackedRoomTexture& entry, unsigned size) const

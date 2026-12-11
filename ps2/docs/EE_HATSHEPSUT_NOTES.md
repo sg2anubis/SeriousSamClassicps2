@@ -438,3 +438,18 @@ The controller replay saved inside sector 9 before the first sector 33 entry. Ea
 Staging read one manifest entry per sector 9 frame with a 512 KiB cap and consumed by exact pack ID. The retained peak was 522,752 bytes. Both staged runs used 19 staged entries in the entry frame. Pillar03, Pillar03Horizontal and ColumnArtwork01 were requested again after the staging entries had been consumed earlier. Pillar07 still decoded. The staged reads took 1.18 seconds in total, with a 115 ms maximum single read. Sector 9 sampling during the controlled hold recorded 204–309 ms worst windows with staging versus 201 ms in the two controls. The test shifted substantial read work earlier and reduced the size of the transition spike. It did not demonstrate an increase in sustained FPS.
 
 SSAM_001.69 SHA-256 `84eb6c07d2f589b714565f494394b3874ec6f10fafcd652d8f1a91adbb5013fe` used the 001.68 fixture. The ps2-usbhdl dry run identified a 138,202-sector CD.
+
+### Retain staged entries and preconvert Pillar07 001.70
+
+The retained experiment holds staged payloads through the entry frame with shared ownership, including textures used earlier in sector 9. The 001.70 private fixture adds CT16 and CT32 versions of Pillar07 through the existing offline converter. It preserves all 120 original packed entries and the 770,048-byte pool zone and offsets. The route requested the new CT16 entry. Its unstaged read took about 45 ms, compared with the previous 374–376 ms source decode.
+
+| Same-disc natural crossing | First entry frame | Room phase | Packed reads | Source decodes |
+| --- | ---: | ---: | ---: | ---: |
+| Retained control 1 | 1,201 ms | 1,044 ms | 23 | 0 |
+| Retained staging 1 | 200 ms | 62 ms | 0 | 0 |
+| Retained staging 2 | 184 ms | 63 ms | 0 | 0 |
+| Retained control repeat | 1,151 ms | 1,044 ms | 23 | 0 |
+
+A preliminary control entered by assisted camera repositioning after the controller failed to cross and was excluded. The matched tests held a checkpoint camera in sector 9 before the controller crossing. The harness restored health when needed. The staged payload peak was 555,520 B and both runs used all 23 of those entries. The sector 9 hold worst frame rose from 115 ms in the controls to 349–384 ms with staging, with median FPS 10–10.5 versus 11–11.5. Staging took 1.22 seconds in total. This path distributes the cost across the approach and leaves a much smaller entry spike. The staging switch defaults off and physical PS2/OPL timing remains pending.
+
+SSAM_001.70 SHA-256 `bf1caf419a9edab4bb8b6392c7f14e06bd037fc400c7407ff3e1c06ab75e6a37`. The ps2-usbhdl dry run identified a 138,251-sector CD.
