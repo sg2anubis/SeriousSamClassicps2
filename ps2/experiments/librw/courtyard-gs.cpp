@@ -5,6 +5,7 @@
 
 #include "room_render.h"
 #include "courtyard-replay.h"
+#include "courtyard-hud.h"
 
 #include <dmaKit.h>
 #include <gsTexManager.h>
@@ -13,6 +14,16 @@
 #include <cstdio>
 
 unsigned ProjectCourtyardRamp(GSGLOBAL*, const CameraTransform&, std::vector<DrawSurface>&);
+
+struct GsHudRect {
+  GSGLOBAL* gs;
+  void operator()(int x0, int y0, int x1, int y1, bool lit)
+  {
+    const u8 shade = lit ? 248 : 16;
+    EnsureRoomQueueSpace(gs, 64);
+    gsKit_prim_sprite(gs, x0, y0, x1, y1, 65535, GS_SETREG_RGBAQ(shade, shade, shade, 128, 0));
+  }
+};
 
 class CGame;
 CGame* _pGame = nullptr;
@@ -62,6 +73,8 @@ int main()
     }
   }
 
+  ReplayHud hud;
+  GsHudRect hudRect{gs};
   unsigned long long frameTicks = 0, submitTicks = 0;
   unsigned peakFrame = 0, peakSubmit = 0, projectedTriangles = 0, vuFrames = 0;
   for (unsigned frame = 0;; ++frame) {
@@ -81,11 +94,13 @@ int main()
     triangles += ProjectCourtyardRamp(gs, camera, ramp);
     EnsureRoomQueueSpace(gs, 0);
     const unsigned submit = ReplayTicks() - frameStart;
+    hud.Draw("PORT", hudRect);
     gsKit_queue_exec(gs);
     gsKit_sync_flip(gs);
     gsKit_TexManager_nextFrame(gs);
+    const unsigned elapsed = ReplayTicks() - frameStart;
+    if (frame >= WarmupFrames) hud.Sample(elapsed);
     if (frame >= WarmupFrames && frame < WarmupFrames + ReplayFrames) {
-      const unsigned elapsed = ReplayTicks() - frameStart;
       frameTicks += elapsed;
       if (elapsed > peakFrame) peakFrame = elapsed;
       submitTicks += submit;
@@ -100,7 +115,9 @@ int main()
                 peakSubmit, projectedTriangles / ReplayFrames, vuFrames);
     }
     if (frame == WarmupFrames + ReplayFrames + 30) {
-      TraceRoom("COURTYARD GS: steady");
+      char text[64];
+      hud.Format(text, "PORT");
+      TraceRoom("COURTYARD GS: steady, %s", text);
     }
   }
 }

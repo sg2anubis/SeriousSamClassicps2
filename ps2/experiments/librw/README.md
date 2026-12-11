@@ -96,3 +96,20 @@ coverage. The 360-frame PCSX2 disc run held 59.94 FPS and the
 ps2-usbhdl install-plan check passed. The owner confirmed that the
 ramp stayed clear of the long texture streaks throughout the sweep
 on a physical PS2. Console frame timing remains unmeasured.
+
+## Hardware timing overlay
+
+SSAM_000.94 uses the .91 port replay. SSAM_000.95 uses the .93 librw
+replay with the 1,024-texel UV limit. The new disc IDs let both
+install alongside the earlier tests. Both render the same camera
+sweep and show the renderer name in the upper-left HUD.
+
+FPS updates every 30 measured frames. WORST is the longest measured
+frame since the 60-frame startup warmup ended. Both values include
+presentation and vertical blank waits. Restart the replay to reset
+the measurements. The EE console still reports scene draw preparation
+separately, sampled before HUD drawing.
+
+Both discs completed the 360-frame PCSX2 check and displayed
+59.9 FPS with 16.7 ms WORST. Both images passed the ps2-usbhdl
+install-plan check. Console timing is pending.

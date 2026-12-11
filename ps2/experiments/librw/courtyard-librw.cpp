@@ -3,6 +3,7 @@
 #include <rw.h>
 
 #include "courtyard-replay.h"
+#include "courtyard-hud.h"
 
 using namespace rw;
 
@@ -63,6 +64,40 @@ static Atomic* CreateBrush(const ReplayBatch& batch, Texture* texture, World* wo
   return brush;
 }
 
+struct LibrwHudRect {
+  // Flush in small triangle-list chunks to fit the immediate-mode VU buffers.
+  ps2::Im2DVertex vertices[48];
+  unsigned used;
+
+  LibrwHudRect() : used(0) {}
+
+  void Flush()
+  {
+    if (used) im2d::RenderPrimitive(PRIMTYPETRILIST, vertices, used);
+    used = 0;
+  }
+
+  void operator()(int x0, int y0, int x1, int y1, bool lit)
+  {
+    const int x[] = {x0, x1, x0, x1, x1, x0};
+    const int y[] = {y0, y0, y1, y0, y1, y1};
+    const unsigned shade = lit ? 248 : 16;
+    for (unsigned i = 0; i < 6; ++i) {
+      ps2::Im2DVertex& v = vertices[used++];
+      v.setScreenX(x[i]);
+      v.setScreenY(y[i]);
+      v.setScreenZ(im2d::GetNearZ());
+      v.setCameraZ(1.0f);
+      v.setRecipCameraZ(1.0f);
+      v.setU(0.0f, 1.0f);
+      v.setV(0.0f, 1.0f);
+      v.PAD = 0.0f;
+      v.setColor(shade, shade, shade, 255);
+    }
+    if (used == sizeof(vertices) / sizeof(vertices[0])) Flush();
+  }
+};
+
 int main()
 {
   printf("COURTYARD LIBRW: boot\n");
@@ -102,6 +137,8 @@ int main()
   }
 
   RGBA background = {37, 45, 57, 255};
+  ReplayHud hud;
+  LibrwHudRect hudRect;
   unsigned long long frameTicks = 0, submitTicks = 0;
   unsigned peakFrame = 0, peakSubmit = 0;
   unsigned frame;
@@ -130,12 +167,19 @@ int main()
       }
       batches[i]->render();
     }
-    camera->endUpdate();
     const unsigned submit = ReplayTicks() - frameStart;
+    SetRenderStatePtr(TEXTURERASTER, nil);
+    SetRenderState(ZTESTENABLE, 0);
+    ps2::setTexture(nil, 0, 0, 0);
+    ps2::flushGSRegs();
+    hud.Draw("LIBRW", hudRect);
+    hudRect.Flush();
+    camera->endUpdate();
     float drawTime, syncTime;
     ps2::endFrame(&drawTime, &syncTime);
+    const unsigned elapsed = ReplayTicks() - frameStart;
+    if (frame >= WarmupFrames) hud.Sample(elapsed);
     if (frame >= WarmupFrames && frame < WarmupFrames + ReplayFrames) {
-      const unsigned elapsed = ReplayTicks() - frameStart;
       frameTicks += elapsed;
       if (elapsed > peakFrame) peakFrame = elapsed;
       submitTicks += submit;
@@ -147,7 +191,9 @@ int main()
              static_cast<unsigned>(submitTicks / ReplayFrames), peakSubmit);
     }
     if (frame == WarmupFrames + ReplayFrames + 30) {
-      printf("COURTYARD LIBRW: steady\n");
+      char text[64];
+      hud.Format(text, "LIBRW");
+      printf("COURTYARD LIBRW: steady, %s\n", text);
     }
   }
 }
