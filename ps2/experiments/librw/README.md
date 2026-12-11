@@ -93,5 +93,6 @@ their longest edge in texture repeats, then shifts the UVs by
 whole repeats into [0, 1024) texels. The fixture rises from 1,417 to
 8,340 triangles and retains the same camera, textures and geometry
 coverage. The 360-frame PCSX2 disc run held 59.94 FPS and the
-ps2-usbhdl install-plan check passed. Physical PS2 verification of
-the UV correction is pending.
+ps2-usbhdl install-plan check passed. The owner confirmed that the
+ramp stayed clear of the long texture streaks throughout the sweep
+on a physical PS2. Console frame timing remains unmeasured.
