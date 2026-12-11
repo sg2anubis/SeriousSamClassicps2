@@ -14,6 +14,8 @@
 #include <Engine/Light/LightSource.h>
 #include <Engine/Math/Geometry.h>
 #include <Engine/Network/Network.h>
+#include <Engine/Sound/SoundData.h>
+#include <Engine/Templates/Stock_CSoundData.h>
 #include <Engine/World/World.h>
 #include <Engine/World/WorldRayCasting.h>
 
@@ -488,11 +490,53 @@ void RenderLoadedWorld(CWorld& world)
   TraceRoom("SSPS2 LIVE: PASS, 180 frames from CWorld");
 }
 
+static void PreloadHatshepsutAudio(const CWorld& world)
+{
+  if (stricmp(world.wo_fnmFileName, "Levels/01_Hatshepsut.wld") != 0) return;
+  // This list covers the opening courtyard. PCM stays in the standard cache,
+  // where the next level and low-memory recovery can release it.
+  constexpr const char* openingSounds[] = {
+    "Sounds/Environment/rain.wav",
+    "Sounds/Environment/wind.wav",
+    "Sounds/Environment/Thunders/Thunder1.wav",
+    "Sounds/Environment/Thunders/Thunder2.wav",
+    "Sounds/Environment/Thunders/Thunder3.wav",
+    "Sounds/Player/Quotes/ready_for_battle.wav",
+    "Sounds/Misc/Silence.wav",
+    "Sounds/Weapons/_BulletHitWall.wav",
+    "Models/Weapons/Colt/Sounds/Fire.wav",
+    "Sounds/Player/WalkR.wav",
+    "Sounds/Player/WalkL.wav",
+    "Models/Weapons/Colt/Sounds/Reload.wav",
+    "Sounds/Misc/Teleport.wav",
+    "Models/Enemies/Headman/Sounds/Sight.wav",
+    "Models/Enemies/Headman/Sounds/FireRocketman.wav",
+    "Sounds/Player/WoundMedium.wav",
+    "Models/Enemies/Headman/Sounds/Wound.wav",
+    "Models/Enemies/Headman/Sounds/Death.wav",
+    "Sounds/Player/Info.wav",
+    "Sounds/Items/HealthSmall.wav",
+  };
+  unsigned loaded = 0;
+  for (const auto* path : openingSounds) {
+    try {
+      auto* sound = _pSoundStock->Obtain_t(CTFileName(CTString(path)));
+      if (sound->LoadPS2PCM()) ++loaded;
+      _pSoundStock->Release(sound);
+    } catch (const char* error) {
+      TraceRoom("SSPS2 PREWARM: %s: %s", path, error);
+    }
+  }
+  TraceRoom("SSPS2 PREWARM: %u/%u opening sounds ready", loaded,
+            static_cast<unsigned>(sizeof(openingSounds) / sizeof(openingSounds[0])));
+}
+
 void PlayLoadedSession(CGame& game)
 {
   SE_LoadDefaultFonts();
   _pInput->EnableInput(static_cast<HWND>(nullptr));
   if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
+  PreloadHatshepsutAudio(_pNetwork->ga_World);
   RuntimeSectorRenderer renderer(true);
   GSGLOBAL* const gs = renderer.Graphics();
   const auto focal = MakeRoomCamera(gs, FLOAT3D(0, 0, 0), 0, 0).focal;
@@ -549,6 +593,7 @@ void PlayLoadedSession(CGame& game)
         previousSector = -1;
         TraceRoom("SSPS2 PLAY: restarting level after death without a checkpoint");
         if (!game.NewGame(world, world, properties.usp_sp)) throw "could not restart the local game";
+        PreloadHatshepsutAudio(_pNetwork->ga_World);
         restarted = true;
       } else {
         TraceRoom("SSPS2 PLAY: no checkpoint available");

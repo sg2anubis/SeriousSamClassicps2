@@ -239,7 +239,16 @@ BOOL CSoundData::LoadPS2PCM(void)
     stream.Open_t(GetName());
     PCMWaveInput wave;
     WAVEFORMATEX format = wave.LoadInfo_t(&stream);
-    format.nSamplesPerSec = Min(format.nSamplesPerSec, _pSound->sl_SwfeFormat.nSamplesPerSec);
+    ULONG pcmRate = _pSound->sl_SwfeFormat.nSamplesPerSec;
+    constexpr char thunderDirectory[] = "Sounds/Environment/Thunders/";
+    const auto* name = static_cast<const char*>(GetName());
+    if (stricmp(name, "Sounds/Environment/rain.wav") == 0
+        || stricmp(name, "Sounds/Environment/wind.wav") == 0
+        || strnicmp(name, thunderDirectory, sizeof(thunderDirectory) - 1) == 0) {
+      // Leave PCM cache room for short combat sounds during the storm.
+      pcmRate = Min(pcmRate, 11025UL);
+    }
+    format.nSamplesPerSec = Min(format.nSamplesPerSec, pcmRate);
     format.wBitsPerSample = 16;
     const ULONG pcmBytes = wave.DetermineBufferSize(format);
     if (pcmBytes < sizeof(ULONG) || pcmBytes > PS2PCMCacheBudget - 8) return FALSE;
