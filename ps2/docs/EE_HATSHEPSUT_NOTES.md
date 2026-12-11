@@ -192,3 +192,27 @@ The engine logs one-second samples at five-second game-time intervals. The 99 sa
 The 639 ms pool window logged six packed texture reads. The 787 ms final-fight window logged two texture decodes, zero packed reads, and elevated entity tick and mover costs. A separate camera-assisted pass recorded 1,256 ms alongside 16 packed reads at the pool door. Profile cold texture reads and decodes separately from final-wave tick and mover costs before extending the VIF1 ramp optimization. Hardware timing and level completion are pending.
 
 VM logs are under `~/codex-work/ssam-librw-experiment/courtyard-build/overnight/release-001.48/` in `retry/run-p295Zr/emu.log` and the directory named in `full-run/current`.
+
+## 001.49–001.50 hitch profiler and pool prefetch
+
+The profiler takes EE timer deltas around frame work, queue submission and flip, captures VIF1/GIF status on either side of submission, and emits the slowest snapshot per route section on session exit. Its frame timings can exceed the sample guide's 16-bit Timer 0 window. Both discs booted in headless PCSX2 Software with 640×448 480i and FX Lite, and the ps2-usbhdl dry-run parser matched their CD IDs and logical sector counts.
+
+The 001.49 controller replay reached the final wall with health restoration enabled. Completion remained false. The slowest final-chamber entry frame took 2,202 ms, including 1,992 ms in room/model rendering with 12 packed reads and five decodes. Later the active fight sampled 2 FPS with a 570 ms worst frame. That window had zero reads and zero decodes, averaged 339 ms/frame in game work and 107 ms/frame in sound, and contained 372 world clips in two frames. Movers averaged 149 ms/frame, including 92 ms/frame in world clips.
+
+001.50 adds an opt-in R3 experiment that stages packed brush textures for sectors 24 and 53 in EE RAM one per frame in corridor 33. It uses the existing pack and synchronous I/O. Two camera-assisted A/B pairs started from the same PCSX2 save state with pair order reversed, at the same corridor, doorway and pool coordinates. The harness restored low health during all four passes. Each enabled pass staged three of ten candidates.
+
+| Pass | Doorway max and packed reads | Pool entry max and packed reads |
+| --- | ---: | ---: |
+| Control 1 | 1,235 ms / 16 | 2,302 ms / 19 |
+| Prefetch 1 | 1,168 ms / 13 | 2,302 ms / 19 |
+| Prefetch 2 | 1,168 ms / 13 | 2,136 ms / 19 |
+| Control 2 | 1,301 ms / 16 | 2,386 ms / 19 |
+
+The doorway result repeated. The active pool view still requested 19 packed textures on its slowest frame. Build a texture manifest from actual pool entry requests before selecting a contiguous zone payload. For final-fight gameplay work, prioritize counts and costs of world clip candidates ahead of VU0 migration. These experiments do not measure real disc seeks, EE cache costs, or GS fill limits.
+
+The v4 guide adds DMA coherency techniques, VIF unpack layouts, GS overlay batching, audio routing, and toolchain and controller notes. The current ramp code already uses range-based `SyncDCache`. The VM's installed EE compiler reported four-byte `long`, `int`, and pointers under its default ABI. The guide's ABI warning should be checked per build configuration.
+
+- SSAM_001.49, 138,107 sectors. SHA-256 `6414bbb184f9b0f8566023eb2409abb6c05cc7965999d7d6b9fa110577bb4e9d`.
+- SSAM_001.50, 138,111 sectors. SHA-256 `4b95db6e0ea99e8e5c307ff0960d9ffbcb0af3fc8ac862c8d423cf074c265229`.
+
+VM logs are in the runs named by `release-001.49/replay/current` and `release-001.50/replay/current` under the overnight build directory.

@@ -115,6 +115,8 @@ void CycleUvMode(int direction);
 const char* UvModeLabel();
 void BeginRoomFrame();
 bool RoomUsedVu1Projection();
+bool PrefetchPackedRoomTexture(const RoomTexture& material);
+void ClearPackedRoomPrefetch();
 unsigned RoomTextureDecodes();
 unsigned RoomTexturePackReads();
 std::size_t CacheCourtyardRamp(std::vector<DrawSurface>& surfaces, std::size_t bytesAvailable);

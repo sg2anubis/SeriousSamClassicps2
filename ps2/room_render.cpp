@@ -99,6 +99,41 @@ public:
     if (descriptor >= 0) close(descriptor);
   }
 
+  bool Consume(RoomTexture& material)
+  {
+    auto cached = std::find_if(warmed.begin(), warmed.end(), [&](const RoomTexture& candidate) {
+      return candidate.texture.PSM == material.texture.PSM && stricmp(candidate.filename, material.filename) == 0;
+    });
+    if (cached == warmed.end()) return false;
+    material.texture = cached->texture;
+    material.pixels = std::move(cached->pixels);
+    material.pixelBytes = cached->pixelBytes;
+    material.mexWidth = cached->mexWidth;
+    material.mexHeight = cached->mexHeight;
+    residentBytes -= cached->pixelBytes;
+    warmed.erase(cached);
+    return true;
+  }
+
+  bool Warm(const RoomTexture& material)
+  {
+    constexpr unsigned limit = 384 * 1024;
+    if (residentBytes + 66 * 1024 > limit) return false;
+    RoomTexture candidate;
+    candidate.filename = material.filename;
+    candidate.texture.PSM = material.texture.PSM;
+    if (!Load(candidate)) return false;
+    residentBytes += candidate.pixelBytes;
+    warmed.push_back(std::move(candidate));
+    return true;
+  }
+
+  void ClearWarm()
+  {
+    warmed.clear();
+    residentBytes = 0;
+  }
+
   bool Load(RoomTexture& material)
   {
     GSTEXTURE& texture = material.texture;
@@ -153,7 +188,15 @@ private:
   int descriptor = -1;
   std::vector<PackedRoomTexture> entries;
   long bytes = 0;
+  unsigned residentBytes = 0;
+  std::vector<RoomTexture> warmed;
 };
+
+RoomTexturePack& GetRoomTexturePack()
+{
+  static RoomTexturePack pack;
+  return pack;
+}
 #endif
 
 #ifdef SSPS2_CAPTURE_ROOM_TEXTURES
@@ -179,7 +222,8 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
 {
   const bool firstDecode = material.texture.Width == 0;
 #ifdef SSPS2_USE_ROOM_TEXTURE_PACK
-  static RoomTexturePack pack;
+  auto& pack = GetRoomTexturePack();
+  if (pack.Consume(material)) return;
   if (pack.Load(material)) {
     ++texturePackReads;
     return;
@@ -635,6 +679,22 @@ void BeginRoomFrame()
 {
   roomUsedVu1Projection = false;
   ++roomFrame;
+}
+
+bool PrefetchPackedRoomTexture(const RoomTexture& material)
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  return GetRoomTexturePack().Warm(material);
+#else
+  return false;
+#endif
+}
+
+void ClearPackedRoomPrefetch()
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  GetRoomTexturePack().ClearWarm();
+#endif
 }
 
 unsigned RoomTextureDecodes()

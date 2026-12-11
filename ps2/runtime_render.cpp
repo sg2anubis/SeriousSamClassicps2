@@ -42,6 +42,48 @@ extern unsigned ps2WorldClipCalls;
 
 namespace {
 
+// Keep the worst frame from each route section in RAM. Trace output itself
+// can block, so write the snapshots when gameplay exits.
+struct GraphicsStatus {
+  unsigned vif, gif, vifQwords, gifQwords;
+};
+
+GraphicsStatus ReadGraphicsStatus()
+{
+  return {*reinterpret_cast<volatile const u32*>(0x10003c00),
+          *reinterpret_cast<volatile const u32*>(0x10003020),
+          *reinterpret_cast<volatile const u32*>(0x10009020),
+          *reinterpret_cast<volatile const u32*>(0x1000a020)};
+}
+
+struct HitchFrame {
+  double total = 0;
+  double tick, game, mover, clip, sound, sectorLoad, room, effects, submit, flip;
+  INDEX sector;
+  unsigned frame, reads, decodes, clips;
+  GraphicsStatus beforeSubmit, afterSubmit;
+};
+
+unsigned Microseconds(double seconds)
+{
+  return static_cast<unsigned>(seconds * 1000000.0 + 0.5);
+}
+
+void TraceHitch(const char* section, const HitchFrame& frame)
+{
+  if (frame.total <= 0) return;
+  TraceRoom("SSPS2 HITCH: %s frame %u sector %ld total %u us, tick %u, game %u (mover %u, clip %u/%u), sound %u, sector load %u, room %u, effects %u, submit %u, flip %u, packed reads %u, decodes %u",
+            section, frame.frame, static_cast<long>(frame.sector), Microseconds(frame.total),
+            Microseconds(frame.tick), Microseconds(frame.game), Microseconds(frame.mover),
+            Microseconds(frame.clip), frame.clips, Microseconds(frame.sound),
+            Microseconds(frame.sectorLoad), Microseconds(frame.room), Microseconds(frame.effects),
+            Microseconds(frame.submit), Microseconds(frame.flip), frame.reads, frame.decodes);
+  for (const auto snapshot : {frame.beforeSubmit, frame.afterSubmit}) {
+    TraceRoom("SSPS2 HITCH GS: VIF1 %08x GIF %08x D1QWC %u D2QWC %u",
+              snapshot.vif, snapshot.gif, snapshot.vifQwords, snapshot.gifQwords);
+  }
+}
+
 const CTFileName* EngineTextureName(const CBrushPolygonTexture& layer)
 {
   const auto* data = static_cast<const CTextureData*>(layer.bpt_toTexture.GetData());
@@ -104,6 +146,11 @@ public:
     ClearViewModel();
     hud.Reset();
     skyFlares.clear();
+    if (poolPrefetchStarted) ClearPackedRoomPrefetch();
+    poolTextures.clear();
+    poolPrefetchStarted = false;
+    poolTexturesReady = 0;
+    poolCandidateCount = 0;
     tracedSkyFlare = false;
     current = nullptr;
     backgroundViewer = nullptr;
@@ -180,6 +227,41 @@ public:
     }
     TraceRoom("SSPS2 SKY: %u connected sectors from %u viewer sectors",
               static_cast<unsigned>(connected.size()), static_cast<unsigned>(seeds));
+  }
+
+  void PrefetchPool(CWorld& world)
+  {
+    if (!poolPrefetchStarted) {
+      poolPrefetchStarted = true;
+      auto& sectors = world.wo_baBrushes.ba_apbsc;
+      for (const INDEX index : {24, 53}) {
+        if (index >= sectors.Count()) continue;
+        auto* sector = sectors[index];
+        auto* owner = sector->bsc_pbmBrushMip->bm_pbrBrush->br_penEntity;
+        if (!owner) continue;
+        const RoomBrushTransform transform{owner->GetPlacement().pl_PositionVector, owner->GetRotationMatrix()};
+        LoadSurfaces(*sector, transform, poolTextures, EngineTextureName, true, BrushLayers::Layered);
+      }
+      poolCandidateCount = poolTextures.size();
+    }
+    while (!poolTextures.empty()) {
+      auto candidate = std::move(poolTextures.back());
+      poolTextures.pop_back();
+      const bool resident = std::any_of(scene.materials.begin(), scene.materials.end(), [&](const auto& material) {
+        return material->texture.PSM == candidate->texture.PSM
+          && stricmp(material->filename, candidate->filename) == 0
+          && (material->texture.Vram || material->pixels);
+      });
+      if (resident) continue;
+      if (PrefetchPackedRoomTexture(*candidate)) ++poolTexturesReady;
+      // Spread synchronous reads across frames while the doorway is still closed.
+      break;
+    }
+  }
+
+  void TracePoolPrefetch() const
+  {
+    TraceRoom("SSPS2 PREFETCH: pool %u/%u staged textures", poolTexturesReady, poolCandidateCount);
   }
 
   void SetSector(CBrushSector* sector)
@@ -372,16 +454,24 @@ public:
     return seconds;
   }
 
-  unsigned EndFrame(const RuntimeHudView* hudView = nullptr)
+  unsigned EndFrame(const RuntimeHudView* hudView = nullptr, HitchFrame* hitch = nullptr)
   {
     GSGLOBAL* const gs = graphics.get();
     EnsureRoomQueueSpace(gs, 0);
     const unsigned hudTriangles = hudView ? hud.Draw(*hudView) : 0;
     EnsureRoomQueueSpace(gs, 0);
+    const auto submitStart = _pTimer->GetHighPrecisionTimer();
+    if (hitch) hitch->beforeSubmit = ReadGraphicsStatus();
     gsKit_queue_exec(gs);
-    const CTimerValue waitStart = _pTimer->GetHighPrecisionTimer();
+    const auto waitStart = _pTimer->GetHighPrecisionTimer();
+    if (hitch) hitch->afterSubmit = ReadGraphicsStatus();
     gsKit_sync_flip(gs);
-    vsyncWaitSeconds += (_pTimer->GetHighPrecisionTimer() - waitStart).GetSeconds();
+    const auto flip = (_pTimer->GetHighPrecisionTimer() - waitStart).GetSeconds();
+    vsyncWaitSeconds += flip;
+    if (hitch) {
+      hitch->submit = (waitStart - submitStart).GetSeconds();
+      hitch->flip = flip;
+    }
     if (usePortals) {
       ReleaseUploadedRoomTextures(scene);
       particles.TrimTextures();
@@ -394,6 +484,11 @@ public:
   }
 
 private:
+  std::vector<std::unique_ptr<RoomTexture>> poolTextures;
+  bool poolPrefetchStarted = false;
+  unsigned poolTexturesReady = 0;
+  unsigned poolCandidateCount = 0;
+
   void ClearViewModel()
   {
     if (!viewModel.materials.empty()) dmaKit_wait_fast();
@@ -583,11 +678,21 @@ void PlayLoadedSession(CGame& game)
   ps2ReducedParticles = true;
   TraceRoom("SSPS2 FX: %s (D-pad left for Full, right for Lite)", effectsLabel());
   TraceRoom("SSPS2 PLAY: input ready");
+  const bool profileHatshepsut = stricmp(_pNetwork->ga_World.wo_fnmFileName, "Levels/01_Hatshepsut.wld") == 0;
+  HitchFrame worstHitches[4]{};
+  bool poolPrefetchEnabled = false;
+  constexpr const char* sections[] = {"courtyard", "doorway", "pool", "final chamber"};
 
   while (game.gm_bGameOn) {
     const auto tickStart = _pTimer->GetHighPrecisionTimer();
+    const auto startMover = ps2MoverTime;
+    const auto startClip = ps2WorldClipTime;
+    const unsigned startClips = ps2WorldClipCalls;
+    const unsigned startReads = RoomTexturePackReads();
+    const unsigned startDecodes = RoomTextureDecodes();
     _pTimer->HandleTimerHandlers();
-    tickHandlerSeconds += (_pTimer->GetHighPrecisionTimer() - tickStart).GetSeconds();
+    const double tickSeconds = (_pTimer->GetHighPrecisionTimer() - tickStart).GetSeconds();
+    tickHandlerSeconds += tickSeconds;
     bool loadCheckpoint = _pShell->GetINDEX("gam_bQuickLoad") != 0;
     bool restarted = false;
     if (loadCheckpoint && !FileExists(game.GetQuickSaveName(FALSE))) {
@@ -618,6 +723,9 @@ void PlayLoadedSession(CGame& game)
     const CTimerValue gameStart = _pTimer->GetHighPrecisionTimer();
     game.GameMainLoop();
     const CTimerValue gameEnd = _pTimer->GetHighPrecisionTimer();
+    auto mover = ps2MoverTime - startMover;
+    auto clip = ps2WorldClipTime - startClip;
+    const unsigned clips = ps2WorldClipCalls - startClips;
     if (loadCheckpoint) {
       if (!game.gm_bGameOn) throw "could not load the checkpoint";
       ++reloads;
@@ -687,9 +795,17 @@ void PlayLoadedSession(CGame& game)
         && world.wo_pecWorldBaseClass->ec_pdecDLLClass->dec_OnWorldRender) {
       world.wo_pecWorldBaseClass->ec_pdecDLLClass->dec_OnWorldRender(&world);
     }
+    const auto sectorStart = _pTimer->GetHighPrecisionTimer();
     renderer.SetWorld(world);
     auto* const sector = FindCameraSector(*viewer, view.pl_PositionVector);
     renderer.SetSector(sector);
+    if (profileHatshepsut && !poolPrefetchEnabled && _pInput->GetButtonState(FIRST_JOYBUTTON + PS2R3)) {
+      poolPrefetchEnabled = true;
+      TraceRoom("SSPS2 PREFETCH: enabled for the pool");
+    }
+    if (poolPrefetchEnabled && sector && sector->bsc_iInWorld == 33
+        && view.pl_PositionVector(3) > -315.0f) renderer.PrefetchPool(world);
+    const auto sectorEnd = _pTimer->GetHighPrecisionTimer();
     FLOATmatrix3D rotation;
     MakeRotationMatrixFast(rotation, view.pl_OrientationAngle);
     const CameraTransform camera{view.pl_PositionVector, FLOAT3D(1, 0, 0) * rotation,
@@ -789,8 +905,31 @@ void PlayLoadedSession(CGame& game)
     hudView.cinematic = player->m_penCamera != nullptr;
     hudView.widescreen = widescreen;
     hudView.fade = cameraFade;
-    const unsigned hudTriangles = renderer.EndFrame(&hudView);
+    HitchFrame hitch{};
+    const bool capture = profileHatshepsut && !hudView.cinematic && !loadCheckpoint && !restarted;
+    const unsigned hudTriangles = renderer.EndFrame(&hudView, capture ? &hitch : nullptr);
     vsyncWait += renderer.TakeVsyncWait();
+    if (capture) {
+      hitch.total = (_pTimer->GetHighPrecisionTimer() - tickStart).GetSeconds();
+      const auto z = camera.eye(3);
+      auto& worst = worstHitches[z > -300 ? 0 : z > -324 ? 1 : z > -398 ? 2 : 3];
+      if (hitch.total > worst.total) {
+        hitch.frame = frames;
+        hitch.sector = sector ? sector->bsc_iInWorld : -1;
+        hitch.tick = tickSeconds;
+        hitch.game = (gameEnd - gameStart).GetSeconds();
+        hitch.mover = mover.GetSeconds();
+        hitch.clip = clip.GetSeconds();
+        hitch.clips = clips;
+        hitch.sound = (soundEnd - soundStart).GetSeconds();
+        hitch.sectorLoad = (sectorEnd - sectorStart).GetSeconds();
+        hitch.room = (particleStart - roomStart).GetSeconds();
+        hitch.effects = (now - particleStart).GetSeconds();
+        hitch.reads = RoomTexturePackReads() - startReads;
+        hitch.decodes = RoomTextureDecodes() - startDecodes;
+        worst = hitch;
+      }
+    }
     health = static_cast<long>(player->GetHealth());
     kills = static_cast<long>(player->m_psLevelStats.ps_iKills);
     if (!hudView.cinematic && hudTriangles > 0 && hudFrames++ == 0) {
@@ -817,6 +956,8 @@ void PlayLoadedSession(CGame& game)
     }
   }
   if (frames == 0) throw "no textured frames from the player camera";
+  for (unsigned i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) TraceHitch(sections[i], worstHitches[i]);
+  if (poolPrefetchEnabled) renderer.TracePoolPrefetch();
   _pInput->DisableInput();
   TraceRoom("SSPS2 PLAY: final health %ld, level kills %ld, %u checkpoint reloads, EE heap %ld B",
             health, kills, reloads, static_cast<long>(mallinfo().uordblks));
