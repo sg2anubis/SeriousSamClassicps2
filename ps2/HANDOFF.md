@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Smooth gameplay audit 001.61–001.62.** VM branch `ps2-hatshepsut-001.61-smooth-audit` tested the three audit documents headless. Serializing pending packed reads shortened matched rushed doorway frames by about 117 ms, leaving 584–651 ms spikes. Plane rejection saved about 4.4 ms of clipping with a 7 FPS median in the loaded corridor. The server cap never triggered. Reciprocal math, aggressive enemy LOD, boot audio prewarm, and ZIP_STORED gave no useful gameplay gain in these runs. [Results and disc hashes](docs/EE_HATSHEPSUT_NOTES.md#smooth-gameplay-audit-0016100162)
+
 **Viewmodel cache test 001.60.** VM branch `ps2-hatshepsut-001.60-viewmodel-cache` alternated Colt and knife in four headless PCSX2 replays. Keeping the cached materials reduced repeat switches from 245–385 ms to 2.16–2.35 ms in viewmodel projection and eliminated their packed reads and decodes. First knife use still decoded a texture. Two controller passes crossed the opening ramp with collision plane rejection off and on. Weapon retention defaults off on this experiment. [Results and disc hash](docs/EE_HATSHEPSUT_NOTES.md#viewmodel-texture-cache-comparison-00160)
 
 **Collision audit test 001.59.** VM branch `ps2-hatshepsut-001.59-collision-audit` ran two headless PCSX2 replays per mode. Plane rejection cut sector 33 world clipping from 14.69 to 10.56 ms/frame, taking its median from 10 to 11 FPS. Sector 24 stayed at 13 FPS. The sqrtf path emitted sqrt.s and gave no comparable improvement. The sampled local sessions ran 1.65–1.80 authoritative ticks/frame and zero predicted ticks. Both collision options default off. [Results and disc hash](docs/EE_HATSHEPSUT_NOTES.md#collision-audit-comparison-00159)
@@ -106,6 +108,9 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Carry the weapon-cache experiment into a physical test. For the doorway, inventory the remaining packed reads and validate the serialized path against other GRO reads on OPL. Keep the three small player/pickup PCM assets available through first-room memory recovery before repeating sound prewarm.
+
+
 Test retained Colt and knife textures with a physical PS2, then switch through a larger arsenal while tracking EE staging, GS evictions and worst frame times.
 
 Validate the 001.56 async mode on a physical PS2 with the owner’s intended storage path and audio enabled. Test an earlier trigger or resident fallback mips for fast doorway entry. Repeat the 001.59 plane rejection test on hardware and profile authoritative ticks, mover passes and world clips during the final wave. Keep stream acknowledgements intact during any simulation pacing experiments. Audit shared synchronous disc reads before enabling async prefetch on hardware. Test a small prewarm for Jump, Land and Weapon WAVs separately, and repeat the route through the final exit to verify completion. Physical validation should also use the v4 hardware checklist.
@@ -175,6 +180,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Reviewed the three gameplay audit documents and ran matched LOD, clipping, server tick, pool read, PCM, and level archive comparisons on 001.61–001.62.
 
 - Codex. Replayed warm and cold Colt/knife switches on 001.60 and walked the opening ramp with both collision modes.
 

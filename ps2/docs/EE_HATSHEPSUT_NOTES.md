@@ -335,3 +335,28 @@ The retained set reached six materials. A capture after the repeat switches show
 A separate controller-only ramp smoke test restarted from the same courtyard save with plane rejection off and on and weapon retention off. Both runs walked from z = -143.50 up the opening ramp, reached floor height y = 32.00 at z near -224, then reached z near -239 with 90 health. The log submitted 822 triangles for enemy 2272 at 36 m in both runs. Enemy visibility throughout the level remains unverified.
 
 SSAM_001.60 SHA-256 `da3ea7825d6aed39207f6095d3d09be9c7abb3a7d77dc4bcd0a6a32e62b4c407`. ps2-usbhdl accepted the 138,199-sector CD install plan.
+
+## Smooth gameplay audit 001.61–001.62
+
+Reviewed the v5 C++ audit, the companion patch document, and the smooth-gameplay playbook against 001.60. Ran the new switches independently on SSAM_001.61 in PCSX2 Software with FX Lite, 640×448 480i and null host audio. Controller-driven runs covered the opening ramp and early combat, with emulator-assisted checkpoints for repeatable corridor and pool sampling. The first mixed statistics window was excluded from each corridor sample.
+
+| Sector 33 arm | Windows | Median FPS | Median busy ms | Median world-clip ms/frame | Median world-clip us/call | Worst sampled frame |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 10 | 7 | 135 | 37.05 | 699.0 | 191 ms |
+| Reciprocal and degenerate-motion guard | 11 | 7 | 139 | 38.72 | 704.1 | 207 ms |
+| Two ticks per ServerLoop call | 10 | 7 | 135 | 37.05 | 699.0 | 191 ms |
+| Polygon plane rejection, 0.01 margin | 11 | 7 | 141 | 32.68 | 642.4 | 202 ms |
+
+The per-call cap encountered zero calls requesting more than two ticks. The baseline processed 2.21 authoritative ticks per rendered frame on average because TimerLoop can invoke ServerLoop several times before a render. Keep stream acknowledgements and timer semantics intact. Reciprocal math gave no steady gain. Plane rejection still saved roughly 4.4 ms per frame of clipping in this heavier checkpoint, with overlapping FPS results. The prefetch bounds check was present in all arms.
+
+The 18 m and 30 m enemy LOD bias took enemy 2272 from 822 to 30 triangles at 36 m in two paired opening passes. Both modes settled at 20 FPS and 46 ms busy with a 59–60 ms worst sample. The overly coarse silhouette is a poor trade for this workload. The 001.60 Colt and knife cache improvement still applies.
+
+The pool comparison used four confirmed restores with the player and both sampling sectors checked. One preliminary replay series contained stale player pointers after shutdown and was excluded. Packed-read serialization waited 14.7–14.9 ms when exercised. With 320 KiB ready at the door, the worst entry frame fell from 768 to 651 ms. With 448 KiB ready, it fell from 701 to 584 ms. Pool timing overlaps across the four runs. This tests the packed texture read path, including the cache writeback and the completed-chunk error check. Other synchronous GRO consumers and physical PS2/OPL still need validation.
+
+The 8-SFX prewarm loaded every file and added about 0.26 s before input on its cold boot. First-room memory recovery released idle PCM. Jump, Land, and Weapon then loaded again during gameplay at 164, 95, and 165 ms. Boot-only prewarming with the current eviction behavior does not address these stutters.
+
+The compressed 001.61 and ZIP_STORED 001.62 discs used the same ELF and byte-identical level payload. Each had two fresh boots. Session start to input-ready measured 38.32–39.18 s compressed and 38.33–39.17 s stored. Both reported 22,357,704 bytes of used heap at session-ready. The stored image added 2,527,232 bytes. ps2-usbhdl parsed 138,200 and 139,434 sectors respectively as CD layouts.
+
+Existing PS2 code already checks the full particle index stored in each four-slot projection cache, retains local brush vector capacity across frames, prunes idle model batches under a 20-cache-entry limit with 14 active batches, and guards DualShock mode setup. The card log path clears on the first open failure and has one registration in runtime startup. The fast sound path uses 22.05 kHz and SetFormat calls in the playable route occur at session start and shutdown. The scene and model Texture caches retain distinct owners and staging budgets. Filename-only texture matching, multiplayer checksum bypass, global precision flags, new voice limits, and DVD placement were outside these headless comparisons.
+
+ISO SHA-256 for SSAM_001.61 `6a7d439b9f5cd5ec277118f698824cd239251174be00a3bb8804677e204c9ae3` and SSAM_001.62 `9ca17bbe858ea13c097ac59f91b92c8fbed576c83ec7eb69b5c2810ffc4c8902`.
