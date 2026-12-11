@@ -146,15 +146,13 @@ reload_checkpoint() {
 }
 
 exit_play() {
-    local attempt
-    for attempt in 1 2 3; do
-        hold_key Return 0.65
-        if grep -qF 'SSPS2 PLAY: final health' "$run/emu.log"; then return 0; fi
-        sleep 0.6
-        if grep -qF 'SSPS2 PLAY: final health' "$run/emu.log"; then return 0; fi
-    done
-    echo "Start input did not exit gameplay" >&2
-    return 1
+    # The game may be loading the level when the route ends. Hold Start
+    # until the next input poll sees it, using the emulator's overall timeout.
+    xdotool keydown Return
+    local result=0
+    wait_marker 'SSPS2 PLAY: final health' || result=$?
+    xdotool keyup Return || true
+    return "$result"
 }
 
 skip_intro() {

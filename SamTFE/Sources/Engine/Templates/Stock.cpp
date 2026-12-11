@@ -103,7 +103,7 @@ void CStock_TYPE::FreeUnused(void)
   BOOL bAnyRemoved;
   // repeat
   do {
-#ifdef PLATFORM_DREAMCAST
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
     // Remove swaps in the last element. Recheck that slot and avoid an
     // allocation for temporary pointers when called under memory pressure.
     bAnyRemoved = FALSE;

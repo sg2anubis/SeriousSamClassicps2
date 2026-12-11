@@ -87,35 +87,56 @@ void EmitParticles(INDEX count, const INDEX_T* indices, const GFXVertex* vertice
     used = 0;
     return true;
   };
+  // The engine emits quads as two indexed triangles. Reuse the projection
+  // of their shared corners without retaining an entire particle batch.
+  struct ProjectedVertex {
+    INDEX_T index;
+    bool seen = false;
+    bool valid = false;
+    float x, y;
+    GSPRIMSTQPOINT gsPoint;
+  };
+  ProjectedVertex projected[4];
+  const float centerX = gs->Width * 0.5f;
+  const float centerY = gs->Height * 0.5f;
   for (INDEX i = 0; i + 2 < count && context.triangles < MaxTriangles; i += 3) {
     if (rain && context.rainTriangles >= MaxRainTriangles) break;
     GSPRIMSTQPOINT triangle[3];
     float left = 4096, top = 4096, right = -4096, bottom = -4096;
     bool valid = true;
     for (unsigned j = 0; j < 3; ++j) {
-      const INDEX index = indices[i + j];
-      const auto& vertex = vertices[index];
-      if (!(vertex.z <= -NearClip)) {
+      const INDEX_T index = indices[i + j];
+      auto& cached = projected[index & 3];
+      if (!cached.seen || cached.index != index) {
+        cached.index = index;
+        cached.seen = true;
+        const auto& vertex = vertices[index];
+        cached.valid = vertex.z <= -NearClip;
+        if (cached.valid) {
+          const float q = -1.0f / vertex.z;
+          cached.x = centerX + context.focal * vertex.x * q;
+          cached.y = centerY - context.focal * vertex.y * q;
+          cached.valid = std::isfinite(cached.x) && std::isfinite(cached.y);
+          if (cached.valid) {
+            const auto& c = colors[index].ub;
+            const auto& uv = coordinates[index].st;
+            cached.gsPoint.xyz2 = vertex_to_XYZ2(gs, cached.x, cached.y,
+                                                RoomDepthValue(context.layer, NearClip, q));
+            cached.gsPoint.rgbaq = color_to_RGBAQ((c.r + 1) / 2, (c.g + 1) / 2,
+                                                (c.b + 1) / 2, (c.a + 1) / 2, q);
+            cached.gsPoint.stq = vertex_to_STQ(uv.s * q, uv.t * q);
+          }
+        }
+      }
+      if (!cached.valid) {
         valid = false;
         break;
       }
-      const float q = -1.0f / vertex.z;
-      const float x = gs->Width * 0.5f + context.focal * vertex.x * q;
-      const float y = gs->Height * 0.5f - context.focal * vertex.y * q;
-      if (!std::isfinite(x) || !std::isfinite(y)) {
-        valid = false;
-        break;
-      }
-      left = std::min(left, x);
-      right = std::max(right, x);
-      top = std::min(top, y);
-      bottom = std::max(bottom, y);
-      const auto& c = colors[index].ub;
-      const auto& uv = coordinates[index].st;
-      triangle[j].xyz2 = vertex_to_XYZ2(gs, x, y, RoomDepthValue(context.layer, NearClip, q));
-      triangle[j].rgbaq = color_to_RGBAQ((c.r + 1) / 2, (c.g + 1) / 2,
-                                        (c.b + 1) / 2, (c.a + 1) / 2, q);
-      triangle[j].stq = vertex_to_STQ(uv.s * q, uv.t * q);
+      left = std::min(left, cached.x);
+      right = std::max(right, cached.x);
+      top = std::min(top, cached.y);
+      bottom = std::max(bottom, cached.y);
+      triangle[j] = cached.gsPoint;
     }
     if (!valid || right < 0 || left >= gs->Width || bottom < 0 || top >= gs->Height) continue;
     for (const auto& vertex : triangle) output[used++] = vertex;

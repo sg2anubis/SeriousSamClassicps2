@@ -661,8 +661,8 @@ extern void FreeUnusedStock(void)
   _pAnimStock->FreeUnused();
 }
 
-#ifdef PLATFORM_DREAMCAST
-void DCReleaseUnusedWeaponStock(void)
+#if defined(PLATFORM_DREAMCAST) || defined(PLATFORM_PS2)
+static void ReleaseWeaponTableAssets(void)
 {
   extern CDLLEntityClass CPlayerWeapons_DLLClass, CPlayerAnimator_DLLClass;
   CDLLEntityClass *classes[] = {&CPlayerWeapons_DLLClass, &CPlayerAnimator_DLLClass};
@@ -704,6 +704,13 @@ void DCReleaseUnusedWeaponStock(void)
     _pModelStock->FreeUnused();
     _pTextureStock->FreeUnused();
   }
+}
+#endif
+
+#ifdef PLATFORM_DREAMCAST
+void DCReleaseUnusedWeaponStock(void)
+{
+  ReleaseWeaponTableAssets();
 }
 #endif
 
@@ -1625,6 +1632,11 @@ void CNetworkLibrary::StopGame(void)
 
   // rewind the timer
   _pTimer->SetCurrentTick(0.0f);
+#ifdef PLATFORM_PS2
+  // Release the old encounter's stock before NewGame opens the next world.
+  ReleaseWeaponTableAssets();
+  FreeUnusedStock();
+#endif
 }
 
 // initiate level change

@@ -9,9 +9,12 @@
 #include <Engine/Base/Input.h>
 #include <Engine/Brushes/Brush.h>
 #include <Engine/Entities/EntityProperties.h>
+#include <Engine/Light/LensFlares.h>
+#include <Engine/Light/LightSource.h>
 #include <Engine/Math/Geometry.h>
 #include <Engine/Network/Network.h>
 #include <Engine/World/World.h>
+#include <Engine/World/WorldRayCasting.h>
 
 #include "runtime_render.h"
 #include "runtime_models.h"
@@ -24,6 +27,7 @@
 
 #include <dmaKit.h>
 #include <gsTexManager.h>
+#include <gsInline.h>
 #include <malloc.h>
 #include <unistd.h>
 #include <algorithm>
@@ -39,6 +43,35 @@ const CTFileName* EngineTextureName(const CBrushPolygonTexture& layer)
   }
   const CTFileName& name = layer.bpt_toTexture.GetName();
   return name == "" ? nullptr : &name;
+}
+
+struct SkyFlare {
+  CEntityPointer entity;
+  float opacity = 0.0f;
+  TIME lastUpdate = 0.0f;
+  TIME nextVisibilityCheck = 0.0f;
+  bool visible = false;
+};
+
+void DrawFlareQuad(GSGLOBAL* gs, GSTEXTURE& texture, float centerX, float centerY,
+                   float width, float height, ANGLE angle, gs_rgbaq color)
+{
+  constexpr unsigned order[] = {0, 1, 2, 0, 2, 3};
+  constexpr float u[] = {0.0f, 0.0f, 1.0f, 1.0f};
+  constexpr float v[] = {0.0f, 1.0f, 1.0f, 0.0f};
+  const float c = CosFast(angle);
+  const float s = SinFast(angle);
+  GSPRIMSTQPOINT vertices[6];
+  for (unsigned i = 0; i < 6; ++i) {
+    const unsigned corner = order[i];
+    const float x = (u[corner] - 0.5f) * width;
+    const float y = (v[corner] - 0.5f) * height;
+    vertices[i].xyz2 = vertex_to_XYZ2(gs, centerX + x * c - y * s, centerY + x * s + y * c, 0);
+    vertices[i].stq = vertex_to_STQ(u[corner], v[corner]);
+    vertices[i].rgbaq = color;
+  }
+  EnsureRoomQueueSpace(gs, sizeof(vertices));
+  gsKit_prim_list_triangle_goraud_texture_stq_3d(gs, &texture, 6, vertices);
 }
 
 class RuntimeSectorRenderer {
@@ -62,6 +95,9 @@ public:
   {
     ClearSector();
     ClearViewModel();
+    hud.Reset();
+    skyFlares.clear();
+    tracedSkyFlare = false;
     current = nullptr;
     backgroundViewer = nullptr;
     worldName = "";
@@ -74,6 +110,13 @@ public:
     worldName = world.wo_fnmFileName;
     backgroundViewer = world.GetBackgroundViewer();
     if (!usePortals || !backgroundViewer) return;
+    FOREACHINDYNAMICCONTAINER(world.wo_cenEntities, CEntity, candidate) {
+      if (!(candidate->en_ulFlags & ENF_BACKGROUND)) continue;
+      auto* light = candidate->GetLightSource();
+      if (light && light->ls_plftLensFlare) skyFlares.push_back({&*candidate});
+    }
+    if (!skyFlares.empty()) TraceRoom("SSPS2 SKY: %u authored flare lights",
+                                      static_cast<unsigned>(skyFlares.size()));
     const auto eye = FLOATtoDOUBLE(backgroundViewer->GetPlacement().pl_PositionVector);
     const auto& sectors = world.wo_baBrushes.ba_apbsc;
     const auto ownerOf = [](const CBrushSector& sector) {
@@ -187,6 +230,106 @@ public:
     return particles.Draw(world, viewer, player, view, focal, scene.visibleSectors, backgroundViewer);
   }
 
+  void ProjectSkyFlares(CWorld& world, CEntity& viewer, const CameraTransform& camera)
+  {
+    if (skyFlares.empty() || !backgroundViewer) return;
+    auto* gs = graphics.get();
+    const auto& rotation = backgroundViewer->GetRotationMatrix();
+    const auto skyEye = backgroundViewer->GetPlacement().pl_PositionVector;
+    const CameraTransform sky{skyEye, camera.right * rotation, camera.up * rotation,
+                              camera.forward * rotation, camera.focal};
+    const float centerX = gs->Width * 0.5f;
+    const float centerY = gs->Height * 0.5f;
+    const TIME now = _pTimer->GetLerpedCurrentTick();
+    unsigned drawn = 0;
+    for (auto& flare : skyFlares) {
+      CEntity* entity = flare.entity;
+      if (entity->en_ulFlags & (ENF_DELETED | ENF_HIDDEN)) continue;
+      const auto* light = entity->GetLightSource();
+      if (!light || !light->ls_plftLensFlare) continue;
+      const FLOAT3D source = entity->GetLerpedPlacement().pl_PositionVector;
+      const auto point = sky.ToCamera(source - sky.eye);
+      const float distance = point(3);
+      const float dt = Clamp(now - flare.lastUpdate, 0.0f, 0.1f);
+      flare.lastUpdate = now;
+      if (distance <= 0.12f) {
+        flare.opacity = 0.0f;
+        continue;
+      }
+      const float dx = point(1) * sky.focal / distance;
+      const float dy = -point(2) * sky.focal / distance;
+      if (fabsf(dx) > centerX || fabsf(dy) > centerY) {
+        flare.opacity = 0.0f;
+        flare.nextVisibilityCheck = now;
+        continue;
+      }
+      if (now >= flare.nextVisibilityCheck) {
+        // Check the light in sky space and the corresponding sightline
+        // through the playable brushes without reading GS depth back to EE.
+        CCastRay skyRay(backgroundViewer, sky.eye, source);
+        skyRay.cr_ttHitModels = CCastRay::TT_NONE;
+        skyRay.cr_bHitTranslucentPortals = FALSE;
+        skyRay.Cast(&world);
+        const auto viewDirection = (camera.forward * distance + camera.right * point(1)
+                                  + camera.up * point(2)).Normalize();
+        CCastRay viewRay(&viewer, camera.eye, camera.eye + viewDirection * 2048.0f);
+        viewRay.cr_ttHitModels = CCastRay::TT_NONE;
+        viewRay.cr_bHitTranslucentPortals = FALSE;
+        viewRay.Cast(&world);
+        flare.visible = !skyRay.cr_penHit && !viewRay.cr_penHit;
+        flare.nextVisibilityCheck = now + 0.1f;
+      }
+      flare.opacity = Clamp(flare.opacity + dt * (flare.visible ? 5.0f : -10.0f), 0.0f, 1.0f);
+      if (flare.opacity < 0.01f) continue;
+      const float centerFade = Max(0.0f, 1.0f - sqrtf(dx * dx + dy * dy) / centerX);
+      UBYTE red, green, blue;
+      light->GetLightColor(red, green, blue);
+      const float luminance = (static_cast<float>(red) + green + blue) / 3.0f;
+      const auto& reflections = light->ls_plftLensFlare->lft_aolfFlares;
+      for (INDEX i = 0; i < reflections.Count(); ++i) {
+        const auto& element = reflections[i];
+        const float falloff = light->ls_rFallOff * element.oft_fFallOffFactor;
+        const float hotspot = light->ls_rHotSpot * element.oft_fFallOffFactor;
+        if (distance >= falloff) continue;
+        float fade = flare.opacity;
+        if (distance > hotspot) fade *= (falloff - distance) / (falloff - hotspot);
+        if (element.olf_ulFlags & OLF_FADEOFCENTER) fade *= centerFade;
+        const float size = gs->Width * (element.olf_ulFlags & OLF_FADESIZE ? fade : 1.0f);
+        const float intensity = element.olf_fLightAmplification
+            * (element.olf_ulFlags & OLF_FADEINTENSITY ? fade : flare.opacity);
+        const float width = element.olf_fSizeIOverScreenSizeI * size;
+        const float height = element.olf_fSizeJOverScreenSizeI * size;
+        if (intensity < 0.01f || width < 2.0f || height < 2.0f) continue;
+        if (!drawn) {
+          EnsureRoomQueueSpace(gs, 0);
+          gsKit_set_test(gs, GS_ZTEST_OFF);
+          gsKit_set_clamp(gs, GS_CMODE_CLAMP);
+          gsKit_set_primalpha(gs, GS_SETREG_ALPHA(0, 2, 2, 1, 0x80), GS_SETTING_OFF);
+          gs->PrimAlphaEnable = GS_SETTING_ON;
+        }
+        auto* material = FindOrDecodeTexture(element.olf_toTexture.GetName(), scene.materials, true);
+        BindRoomTexture(gs, *material);
+        const auto channel = [&](UBYTE value) {
+          return static_cast<unsigned>(Clamp(Lerp(static_cast<float>(value), luminance,
+                                            element.olf_fLightDesaturation) * intensity * 0.5f, 0.0f, 128.0f));
+        };
+        const float offset = 1.0f - element.olf_fReflectionPosition;
+        DrawFlareQuad(gs, material->texture, centerX + dx * offset, centerY + dy * offset,
+                      width, height, element.olf_aRotationFactor * dx / gs->Width,
+                      color_to_RGBAQ(channel(red), channel(green), channel(blue), 0x80, 1.0f));
+        ++drawn;
+      }
+    }
+    if (!drawn) return;
+    gs->PrimAlphaEnable = GS_SETTING_OFF;
+    gsKit_set_clamp(gs, GS_CMODE_REPEAT);
+    gsKit_set_test(gs, GS_ZTEST_ON);
+    if (!tracedSkyFlare) {
+      TraceRoom("SSPS2 SKY: rendered %u authored flare sprites", drawn);
+      tracedSkyFlare = true;
+    }
+  }
+
   double TakeModelTransformSeconds() { return models.TakeTransformSeconds(); }
 
   unsigned ProjectViewModel(CPlayer& player)
@@ -232,6 +375,7 @@ public:
       particles.TrimTextures();
       brushes.TrimTextures();
       ReleaseUploadedRoomTextures(viewModel.materials, 96 * 1024);
+      hud.TrimTextures();
     }
     gsKit_TexManager_nextFrame(gs);
     return hudTriangles;
@@ -273,6 +417,8 @@ private:
   CTFileName worldName;
   CEntity* backgroundViewer = nullptr;
   CBrushSector* current = nullptr;
+  std::vector<SkyFlare> skyFlares;
+  bool tracedSkyFlare = false;
   RoomScene scene;
   RoomScene viewModel;
   INDEX activeWeapon = -1;
@@ -387,11 +533,13 @@ void PlayLoadedSession(CGame& game)
       auto* player = input ? static_cast<CPlayer*>(_pNetwork->GetLocalPlayerEntity(input)) : nullptr;
       if (player && player->GetHealth() <= 0) {
         const CTFileName world = _pNetwork->ga_World.wo_fnmFileName;
-        auto properties = *static_cast<const CSessionProperties*>(_pNetwork->GetSessionProperties());
+        CUniversalSessionProperties properties;
+        std::memcpy(properties.usp_aubDummy, _pNetwork->GetSessionProperties(),
+                    sizeof(properties.usp_aubDummy));
         renderer.ResetWorld();
         previousSector = -1;
         TraceRoom("SSPS2 PLAY: restarting level after death without a checkpoint");
-        if (!game.NewGame(world, world, properties)) throw "could not restart the local game";
+        if (!game.NewGame(world, world, properties.usp_sp)) throw "could not restart the local game";
         restarted = true;
       } else {
         TraceRoom("SSPS2 PLAY: no checkpoint available");
@@ -484,6 +632,7 @@ void PlayLoadedSession(CGame& game)
     if (particleTriangles && particleFrames++ == 0) {
       TraceRoom("SSPS2 PLAY: first world particle frame rendered %u triangles", particleTriangles);
     }
+    renderer.ProjectSkyFlares(world, *viewer, camera);
     const CTimerValue particleEnd = _pTimer->GetHighPrecisionTimer();
     const unsigned viewTriangles = renderer.ProjectViewModel(*player);
     const CTimerValue now = _pTimer->GetHighPrecisionTimer();

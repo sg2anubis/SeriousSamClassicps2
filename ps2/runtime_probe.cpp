@@ -264,10 +264,10 @@ void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mod
     sio_puts("SSPS2 SESSION: resuming the latest single-player checkpoint");
     if (!game->LoadGame(checkpoint)) throw "could not resume the checkpoint";
   } else {
-    CSessionProperties properties;
-    game->SetSinglePlayerSession(properties);
+    CUniversalSessionProperties properties;
+    game->SetSinglePlayerSession(properties.usp_sp);
     sio_puts("SSPS2 SESSION: starting a local single-player game");
-    if (!game->NewGame(world, world, properties)) throw "could not start the local game";
+    if (!game->NewGame(world, world, properties.usp_sp)) throw "could not start the local game";
     VerifyNewSession(*game);
   }
 

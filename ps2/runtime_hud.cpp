@@ -10,6 +10,7 @@
 
 #include "runtime_hud.h"
 
+#include <dmaKit.h>
 #include <gsInline.h>
 #include <gsTexManager.h>
 #include <cmath>
@@ -36,8 +37,7 @@ void DrawHudTriangles(INDEX count, const INDEX_T* indices, const GFXVertex* vert
     auto* material = FindOrDecodeTexture(textureData->GetName(), activeHud->materials, true);
     if (!material) return;
     texture = &material->texture;
-    EnsureRoomQueueSpace(gs, 0);
-    gsKit_TexManager_bind(gs, texture);
+    BindRoomTexture(gs, *material);
   }
 
   for (INDEX i = 0; i + 2 < count; i += 3) {
@@ -106,11 +106,22 @@ void DrawCenterMessage(CDrawPort& drawPort, const CPlayer& player, const GSGLOBA
 
 } // namespace
 
-RuntimeHud::~RuntimeHud()
+RuntimeHud::~RuntimeHud() { Reset(); }
+
+void RuntimeHud::Reset()
 {
+  if (!materials.empty()) dmaKit_wait_fast();
   for (const auto& material : materials) {
     gsKit_TexManager_free(graphics, &material->texture);
   }
+  materials.clear();
+}
+
+void RuntimeHud::TrimTextures()
+{
+  // The GS keeps its resident copies. Keep staging space bounded as weapon
+  // and pickup icons appear and disappear during play.
+  ReleaseUploadedRoomTextures(materials, 256 * 1024);
 }
 
 unsigned RuntimeHud::Draw(const RuntimeHudView& view)

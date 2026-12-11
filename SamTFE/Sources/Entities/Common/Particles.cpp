@@ -1736,6 +1736,10 @@ void Particles_Rain(CEntity *pen, FLOAT fGridSize, INDEX ctGrids, FLOAT fFactor,
   FLOAT fSizeZ = boxRainMap.Size()(3);
   PIX pixRainMapW = 1;
   PIX pixRainMapH = 1;
+#ifdef PLATFORM_PS2
+  const ULONG *rainPixels = NULL;
+  INDEX rainFirstMip = 0;
+#endif
 #ifdef PLATFORM_DREAMCAST
   const UBYTE *rainHeights = NULL;
   bool triedRainHeights = false;
@@ -1745,6 +1749,13 @@ void Particles_Rain(CEntity *pen, FLOAT fGridSize, INDEX ctGrids, FLOAT fFactor,
   {
     pixRainMapW = ptdRainMap->GetPixWidth();
     pixRainMapH = ptdRainMap->GetPixHeight();
+#ifdef PLATFORM_PS2
+    // The height map is static. Resolve its CPU texels once for this pass.
+    rainPixels = ptdRainMap->GetRowPointer(0);
+    pixRainMapW = ptdRainMap->GetPixWidth();
+    pixRainMapH = ptdRainMap->GetPixHeight();
+    rainFirstMip = ptdRainMap->td_iFirstMipLevel;
+#endif
 #ifdef PLATFORM_DREAMCAST
     // Once first sampled, use native dimensions as the full CPU map would.
     if (ptdRainMap->td_pubRainHeights != NULL) {
@@ -1799,7 +1810,12 @@ void Particles_Rain(CEntity *pen, FLOAT fGridSize, INDEX ctGrids, FLOAT fFactor,
           if (rainHeights != NULL) height = rainHeights[pixZ * ptdRainMap->GetWidth() + pixX];
           else
 #endif
+#ifdef PLATFORM_PS2
+          height = (UBYTE)(ByteSwap(rainPixels[(pixZ >> rainFirstMip) * pixRainMapW
+                                                + (pixX >> rainFirstMip)]) >> 8);
+#else
           height = (UBYTE)(ptdRainMap->GetTexel(pixX, pixZ) >> 8);
+#endif
           FLOAT fRainMapY = fMinY+height/255.0f*fSizeY;
 
           FLOAT fRainY = vRender(2);

@@ -194,10 +194,33 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
   texture.Height = Min(height, MaxTextureSide);
   const bool quantizeColor = texture.PSM == GS_PSM_T8 && !material.shadeDetail;
   texture.Filter = GS_FILTER_LINEAR;
-  const auto bytes = gsKit_texture_size(texture.Width, texture.Height, quantizeColor ? GS_PSM_CT16 : texture.PSM);
+  const int decodeFormat = quantizeColor ? GS_PSM_CT16 : texture.PSM;
   const unsigned clutBytes = material.shadeDetail ? gsKit_texture_size(16, 16, GS_PSM_CT32) : 0;
-  material.pixels.reset(static_cast<u32*>(memalign(128, bytes + clutBytes)));
-  if (!material.pixels) throw "could not allocate decoded room texture";
+  const unsigned initialWidth = texture.Width;
+  const unsigned initialHeight = texture.Height;
+  unsigned bytes;
+  while (true) {
+    bytes = gsKit_texture_size(texture.Width, texture.Height, decodeFormat);
+    material.pixels.reset(static_cast<u32*>(memalign(128, bytes + clutBytes)));
+    if (material.pixels) break;
+    if (texture.Width <= 8 && texture.Height <= 8) {
+      const auto heap = mallinfo();
+      TraceRoom("SSPS2 ROOM ALLOCATION: %s needs %u B; heap %u B used, %u B free, %u B top",
+                static_cast<const char*>(material.filename), bytes + clutBytes,
+                static_cast<unsigned>(heap.uordblks), static_cast<unsigned>(heap.fordblks),
+                static_cast<unsigned>(heap.keepcost));
+      throw "could not allocate decoded room texture";
+    }
+    // Preserve the authored UV scale while fitting a smaller image into a
+    // fragmented EE heap. This also keeps alpha-tested surfaces drawable.
+    texture.Width = Max(1u, texture.Width / 2);
+    texture.Height = Max(1u, texture.Height / 2);
+  }
+  if (texture.Width != initialWidth || texture.Height != initialHeight) {
+    TraceRoom("SSPS2 ROOM ALLOCATION: %s reduced %ux%u to %ux%u",
+              static_cast<const char*>(material.filename), initialWidth, initialHeight,
+              static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height));
+  }
   material.pixelBytes = bytes + clutBytes;
   texture.Mem = material.pixels.get();
   if (material.shadeDetail) {

@@ -24,6 +24,8 @@ public:
   explicit RuntimeHud(GSGLOBAL* graphics) : graphics(graphics) {}
   ~RuntimeHud();
 
+  void Reset();
+  void TrimTextures();
   unsigned Draw(const RuntimeHudView& view);
 
 private:
