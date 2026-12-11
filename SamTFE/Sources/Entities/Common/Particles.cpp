@@ -259,6 +259,10 @@ void CloseParticles(void)
   _toMetalSprayTexture.SetData(NULL);
 }
 
+#if defined(PLATFORM_PS2)
+bool ps2ReducedParticles = false;
+#endif
+
 void Particles_ViewerLocal(CEntity *penView)
 {
   ASSERT(penView!=NULL);
@@ -289,7 +293,8 @@ void Particles_ViewerLocal(CEntity *penView)
       Particles_Rain( penView, 1.75f, 22, fStormFactor, ptdRainMap, boxRainMap);
 #elif defined(PLATFORM_PS2)
       // Cover the same 40 m square with fewer heightmap and projection samples.
-      Particles_Rain( penView, 2.5f, 16, fStormFactor, ptdRainMap, boxRainMap);
+      const INDEX gridCount = ps2ReducedParticles ? 8 : 16;
+      Particles_Rain(penView, 40.0f / gridCount, gridCount, fStormFactor, ptdRainMap, boxRainMap);
 #else
       Particles_Rain( penView, 1.25f, 32, fStormFactor, ptdRainMap, boxRainMap);
 #endif
@@ -918,7 +923,11 @@ void Particles_BloodTrail(CEntity *pen)
   FLOAT fGA = ((CMovableEntity *)pen)->en_fGravityA;
   FLOAT3D vGDir = ((CMovableEntity *)pen)->en_vGravityDir;
 
-  for( INDEX iPos=0; iPos<plp->lp_ctUsed; iPos++)
+  INDEX step = 1;
+#ifdef PLATFORM_PS2
+  if (ps2ReducedParticles) step = 2;
+#endif
+  for (INDEX iPos = 0; iPos < plp->lp_ctUsed; iPos += step)
   {
     Particle_SetTexturePart( 256, 256, iPos%8, 0);
     FLOAT3D vPos = plp->GetPosition(iPos);
@@ -2745,7 +2754,11 @@ void Particles_BloodSpray(enum SprayParticlesType sptType, CEntity *penSpray, FL
     }
 
   FLOAT fT=(fNow-tmStarted);
-  for( INDEX iSpray=0; iSpray<BLOOD_SPRAYS; iSpray++)
+  INDEX step = 1;
+#ifdef PLATFORM_PS2
+  if (ps2ReducedParticles && (sptType == SPT_BLOOD || sptType == SPT_SLIME)) step = 2;
+#endif
+  for (INDEX iSpray = 0; iSpray < BLOOD_SPRAYS; iSpray += step)
   {
     if( (sptType==SPT_FEATHER) && (iSpray==BLOOD_SPRAYS/2) )
     {

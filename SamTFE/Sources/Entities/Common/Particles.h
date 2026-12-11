@@ -20,6 +20,9 @@ void DECL_DLL InitParticles(void);
 void DECL_DLL CloseParticles(void);
 // function for rendering local viewer particles
 void DECL_DLL Particles_ViewerLocal(CEntity *penView);
+#ifdef PLATFORM_PS2
+extern bool ps2ReducedParticles;
+#endif
 // different particle effects
 void DECL_DLL Particles_RomboidTrail(CEntity *pen);
 void DECL_DLL Particles_RomboidTrail_Prepare(CEntity *pen);

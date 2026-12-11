@@ -13,6 +13,7 @@ struct RuntimeHudView {
   unsigned worstFrameMs = 0;
   unsigned busyMs = 0;
   const char* diagnostic = nullptr;
+  const char* effects = nullptr;
   bool vu1Projection = false;
   bool cinematic = false;
   bool widescreen = false;

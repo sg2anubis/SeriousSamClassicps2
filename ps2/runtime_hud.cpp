@@ -178,6 +178,7 @@ unsigned RuntimeHud::Draw(const RuntimeHudView& view)
     const int top = graphics->Height < 400 ? 20 : 34;
     drawPort.PutText(timing, left, top, C_WHITE | 0xff);
     drawPort.PutText(video, left, top + 12, C_WHITE | 0xff);
+    if (view.effects) drawPort.PutText(view.effects, left, top + 24, C_WHITE | 0xff);
   }
   return context.triangles;
 }

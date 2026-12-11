@@ -4,6 +4,7 @@
 #include <GameMP/StdAfx.h>
 #define DECL_DLL
 #include <Entities/Camera.h>
+#include <Entities/Common/Particles.h>
 #undef DECL_DLL
 
 #include <Engine/Base/Input.h>
@@ -505,7 +506,7 @@ void PlayLoadedSession(CGame& game)
   unsigned hudFrames = 0;
   unsigned reloads = 0;
   CTimerValue fpsStart = _pTimer->GetHighPrecisionTimer();
-  unsigned fpsFrames = 0;
+  unsigned fpsFrames = 0, particleTrianglesPerWindow = 0;
   unsigned decodesAtWindowStart = RoomTextureDecodes();
   unsigned packReadsAtWindowStart = RoomTexturePackReads();
   double roomSeconds = 0, particleSeconds = 0, gameSeconds = 0, soundSeconds = 0;
@@ -516,12 +517,15 @@ void PlayLoadedSession(CGame& game)
   double vsyncWait = 0;
   unsigned busyMs = 0;
   unsigned statsSeconds = 0;
-  bool upHeld = false, downHeld = false;
+  bool upHeld = false, downHeld = false, leftHeld = false, rightHeld = false;
   long health = 0;
   long kills = 0;
   INDEX previousSector = -1;
   CPlacement3D lastView;
   if (!game.gm_lpLocalPlayers[0].lp_pplsPlayerSource) throw "the game has no local player input source";
+  const auto effectsLabel = [] { return ps2ReducedParticles ? "FX LITE" : "FX FULL"; };
+  ps2ReducedParticles = true;
+  TraceRoom("SSPS2 FX: %s (D-pad left for Full, right for Lite)", effectsLabel());
   TraceRoom("SSPS2 PLAY: input ready");
 
   while (game.gm_bGameOn) {
@@ -566,10 +570,22 @@ void PlayLoadedSession(CGame& game)
     const bool down = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2Down) != 0;
     if (up && !upHeld) CycleUvMode(1);
     if (down && !downHeld) CycleUvMode(-1);
+    const bool left = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2Left) != 0;
+    const bool right = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2Right) != 0;
+    const bool selectFull = left && !leftHeld;
+    const bool selectLite = right && !rightHeld;
+    const bool effectsChanged = (selectFull && ps2ReducedParticles)
+                             || (selectLite && !selectFull && !ps2ReducedParticles);
+    if (effectsChanged) {
+      ps2ReducedParticles = !selectFull;
+      TraceRoom("SSPS2 FX: %s", effectsLabel());
+    }
+    leftHeld = left;
+    rightHeld = right;
     // Save the log to the memory card when the mode changes, so each test
     // leaves a record even if the console is switched off afterwards.
     // Don't count the write against the next frame's time.
-    if (((up && !upHeld) || (down && !downHeld)) && FlushTraceLog()) {
+    if (((up && !upHeld) || (down && !downHeld) || effectsChanged) && FlushTraceLog()) {
       lastFrame = _pTimer->GetHighPrecisionTimer();
     }
     upHeld = up;
@@ -640,9 +656,10 @@ void PlayLoadedSession(CGame& game)
     const CTimerValue now = _pTimer->GetHighPrecisionTimer();
     const auto frameMs = static_cast<unsigned>((now - lastFrame).GetSeconds() * 1000.0 + 0.5);
     lastFrame = now;
-    if (loadCheckpoint || restarted || player->m_penCamera != nullptr) {
+    if (loadCheckpoint || restarted || effectsChanged || player->m_penCamera != nullptr) {
       fpsStart = now;
       fpsFrames = 0;
+      particleTrianglesPerWindow = 0;
       fps = 0;
       worstFrameMs = 0;
       vsyncWait = 0;
@@ -652,6 +669,7 @@ void PlayLoadedSession(CGame& game)
       renderer.TakeModelTransformSeconds();
     } else {
       ++fpsFrames;
+      particleTrianglesPerWindow += particleTriangles;
       gameSeconds += (gameEnd - gameStart).GetSeconds();
       soundSeconds += (soundEnd - soundStart).GetSeconds();
       roomSeconds += (particleStart - roomStart).GetSeconds();
@@ -678,9 +696,12 @@ void PlayLoadedSession(CGame& game)
                     static_cast<unsigned>(gameSeconds * 1000000.0 / fpsFrames),
                     static_cast<unsigned>(soundSeconds * 1000000.0 / fpsFrames),
                     RoomTexturePackReads() - packReadsAtWindowStart);
+          TraceRoom("SSPS2 FX PROFILE: %s, %u particle triangles per frame",
+                    effectsLabel(), particleTrianglesPerWindow / fpsFrames);
         }
         if (statsSeconds % 60 == 0 && FlushTraceLog()) lastFrame = _pTimer->GetHighPrecisionTimer();
         fpsFrames = 0;
+        particleTrianglesPerWindow = 0;
         worstFrameMs = 0;
         fpsStart = now;
         roomSeconds = particleSeconds = gameSeconds = soundSeconds = 0;
@@ -692,6 +713,7 @@ void PlayLoadedSession(CGame& game)
     hudView.worstFrameMs = worstFrameMsShown;
     hudView.busyMs = busyMs;
     hudView.diagnostic = UvModeLabel();
+    hudView.effects = effectsLabel();
     hudView.vu1Projection = RoomUsedVu1Projection();
     hudView.cinematic = player->m_penCamera != nullptr;
     hudView.widescreen = widescreen;
