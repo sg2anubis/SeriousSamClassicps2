@@ -83,6 +83,11 @@ Two matched PCSX2 disc starts per variant measured 2.64–2.95 seconds from inpu
 
 The PS2SDK advises using POSIX file calls through its C library. Its FILEIO implementation takes care of unaligned portions. The native texture upload buffer is directly aligned, and the existing GS DMA fence still controls its lifetime. [PS2SDK FILEIO implementation](https://github.com/ps2dev/ps2sdk/blob/master/ee/kernel/src/fileio.c) · [PS2SDK fileXio header guidance](https://github.com/ps2dev/ps2sdk/blob/master/common/include/fileXio.h)
 
+### Additional renderer experiments
+
+- Frustum outcodes skipped unnecessary clipping planes in the 001.14 trial. All four paired emulator routes reached gameplay and exited. Warm median FPS remained 15–16 across both paths, and the room/model timing ranges overlapped. The 001.13 release uses the existing clipper.
+- The 001.15 trial sampled the original brush lights under live enemy models and applied a single diffuse color per mesh. The full intro and first fight passed. Enemy bodies were substantially darker in the storm, and a single diffuse color lacked the original per-surface variation. The release uses the authored model colors and restores full camera-facing mesh rendering.
+
 ### Measurements and follow-up
 
 - In matched warm PCSX2 samples with both renderers using the same assets, the optional COP2 model transform reduced the measured transform subset from 0.456 ms to 0.304 ms at the opening view. Later samples were about 0.21 ms on the EE and 0.15 ms on VU0. Frame rates were similar. The console build keeps the scalar path and the validated librw VU1 ramp. Enable `SSPS2_MODEL_VU0=ON` in CMake to reproduce the optional test.
