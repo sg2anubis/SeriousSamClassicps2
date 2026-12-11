@@ -830,6 +830,9 @@ RoomGraphics InitRoomGraphics(int oneshotBytes, int persistentBytes)
   gsKit_set_test(gs, GS_ATEST_OFF);
   gsKit_set_test(gs, GS_ZTEST_ON);
   gsKit_set_clamp(gs, GS_CMODE_REPEAT);
+#ifdef SSPS2_VU1_BUFFER_TEST
+  courtyard_librw::ReservePressureTexture(gs);
+#endif
   gsKit_TexManager_init(gs);
   gsKit_TexManager_setmode(gs, ETM_INLINE);
   return context;

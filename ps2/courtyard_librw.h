@@ -25,6 +25,34 @@ alignas(64) Quad packet[32 + MaxTriangles * 3 * InputSize +
                         (MaxTriangles * 3 / VerticesPerKick + 1) * 24];
 State state = State::Uninitialized;
 
+#ifdef SSPS2_VU1_BUFFER_TEST
+constexpr unsigned BatchInputQuads = VerticesPerKick * InputSize;
+constexpr unsigned OutputQuads = 1 + VerticesPerKick * 3;
+constexpr unsigned SecondOutput = OutputAddress + OutputQuads;
+static_assert(2 * BatchInputQuads <= OutputAddress);
+static_assert(SecondOutput + OutputQuads <= 0x3d0);
+constexpr unsigned PressureWidth = 256;
+constexpr unsigned PressureHeight = 128;
+alignas(128) u32 pressurePixels[PressureWidth * PressureHeight]{};
+u32 pressureVram = GSKIT_ALLOC_ERROR;
+
+void ReservePressureTexture(GSGLOBAL* gs)
+{
+  pressureVram = gsKit_vram_alloc(gs,
+      gsKit_texture_size(PressureWidth, PressureHeight, GS_PSM_CT32), GSKIT_ALLOC_USERBUFFER);
+}
+
+bool QueuePressureUpload(GSGLOBAL* gs)
+{
+  if (pressureVram == GSKIT_ALLOC_ERROR) return false;
+  gsKit_texture_send_inline(gs, pressurePixels, PressureWidth, PressureHeight, pressureVram,
+                            GS_PSM_CT32, PressureWidth / 64, GS_CLUT_NONE);
+  gsKit_queue_exec(gs);
+  return (*reinterpret_cast<volatile u32*>(0x1000a000) & 0x100u) != 0;
+}
+#endif
+
+
 bool Fail(const char* reason)
 {
   state = State::Failed;
@@ -83,10 +111,24 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomV
   if (eligible.none() || !Ready()) return 0;
   courtyard_xgkick::FinishPath3(gs, material.texture);
 
+#ifdef SSPS2_VU1_BUFFER_TEST
+  static unsigned probeStep = 0;
+  const bool probeDraw = eligible.count() > 2 * VerticesPerKick / 3;
+  const bool alternating = probeDraw && probeStep != 0;
+  const bool stress = probeDraw && probeStep == 2 && pressureVram != GSKIT_ALLOC_ERROR;
+  const auto previousGifMode = GIF_REG_MODE;
+  bool path3Active = false;
+#endif
+
   auto* write = packet;
   // Set the VIF input base. Upload the selected texture to the current GS
   // context through Path 2 before the microprogram emits Path 1 vertices.
-  *write++ = {{0x01000101, 0x05000000, 0x03000000, 0x02000000}};
+#ifdef SSPS2_VU1_BUFFER_TEST
+  const unsigned offset = alternating ? BatchInputQuads : 0;
+#else
+  constexpr unsigned offset = 0;
+#endif
+  *write++ = {{0x01000101, 0x05000000, 0x03000000, 0x02000000 | offset}};
   *write++ = {{0, 0, 0, 0x50000002}};
   const u64 stateTag = GIF_TAG_AD(1);
   *write++ = GifQuad(stateTag, GIF_AD);
@@ -113,20 +155,34 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomV
   *write++ = Floats(1, 1, 1, 1);
   *write++ = {};
   *write++ = Unpack(0x3ff, 1);
+#ifdef SSPS2_VU1_BUFFER_TEST
+  *write++ = {{ProjectionEntry, OutputAddress, alternating ? SecondOutput : OutputAddress, 0}};
+  if (alternating) {
+    *write++ = Unpack(OutputAddress, 1);
+    *write++ = {};
+    *write++ = Unpack(SecondOutput, 1);
+    *write++ = {};
+  }
+#else
   *write++ = {{ProjectionEntry, OutputAddress, OutputAddress, 0}};
+#endif
 
   unsigned sent = 0;
   const unsigned selected = eligible.count();
   unsigned chunkVertices = 0;
   Quad* header = nullptr;
   unsigned lastChunk = 0;
+  unsigned chunkCount = 0;
+  unsigned expectedTags[2]{};
   const float recipWidth = 1.0f / material.mexWidth;
   const float recipHeight = 1.0f / material.mexHeight;
   for (unsigned i = 0; i < triangles; ++i) {
     if (!eligible.test(i)) continue;
     if (chunkVertices == 0) {
-      *write++ = Unpack(OutputAddress, 1);
-      *write++ = {};
+      if (!offset) {
+        *write++ = Unpack(OutputAddress, 1);
+        *write++ = {};
+      }
       header = write++;
     }
     for (unsigned corner = 0; corner < 3; ++corner) {
@@ -140,24 +196,56 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomV
     ++sent;
     if (chunkVertices == VerticesPerKick || sent == selected) {
       const unsigned padded = (chunkVertices + 3) & ~3u;
-      *header = Unpack(0, padded * InputSize);
+      *header = Unpack(offset ? 0x8000 : 0, padded * InputSize);
       for (unsigned j = chunkVertices; j < padded; ++j) {
         for (unsigned slot = 0; slot < InputSize; ++slot) *write++ = {};
       }
-      *write++ = {{0x04000000 | chunkVertices, 0x15000000, 0x13000000, 0}};
+      const bool last = sent == selected;
+      const u32 kick = offset ? (chunkCount ? 0x17000000 : 0x14000000) : 0x15000000;
+      *write++ = {{0x04000000 | chunkVertices, kick, (!offset || last) ? 0x13000000u : 0, 0}};
+      expectedTags[offset ? chunkCount % 2 : 0] = chunkVertices;
+      ++chunkCount;
       lastChunk = chunkVertices;
       chunkVertices = 0;
     }
   }
-  if (!courtyard_xgkick::SendPacket(packet, write - packet)) {
+#ifdef SSPS2_VU1_BUFFER_TEST
+  if (stress) {
+    GIF_REG_MODE = previousGifMode | GIF_SET_MODE(0, 1);
+    path3Active = QueuePressureUpload(gs);
+  }
+  const auto start = _pTimer->GetHighPrecisionTimer();
+#endif
+  const bool complete = courtyard_xgkick::SendPacket(packet, write - packet);
+#ifdef SSPS2_VU1_BUFFER_TEST
+  auto elapsed = _pTimer->GetHighPrecisionTimer() - start;
+  if (stress) GIF_REG_MODE = previousGifMode;
+#endif
+  if (!complete) {
     Fail("Path 1 transfer timed out");
     return 0;
   }
-  if ((courtyard_xgkick::ReadVuData(OutputAddress).words[0] & 0x7fff) != lastChunk) {
+  const unsigned tagA = courtyard_xgkick::ReadVuData(OutputAddress).words[0] & 0x7fff;
+#ifdef SSPS2_VU1_BUFFER_TEST
+  const unsigned tagB = alternating
+      ? courtyard_xgkick::ReadVuData(SecondOutput).words[0] & 0x7fff : 0;
+  if (tagA != expectedTags[0] || tagB != expectedTags[1]) {
+#else
+  if (tagA != lastChunk) {
+#endif
     Fail("VU1 output tag mismatch");
     return 0;
   }
 
+#ifdef SSPS2_VU1_BUFFER_TEST
+  if (probeDraw && probeStep < 3) {
+    TraceRoom("SSPS2 VU1 BUFFER: %s, %u kicks, tags %u/%u, GIF DMA active %d, send/wait %u us",
+              stress ? "Path 3 pressure" : alternating ? "resident alternating" : "resident serialized",
+              chunkCount, tagA, tagB, path3Active,
+              static_cast<unsigned>(elapsed.GetSeconds() * 1000000.0));
+    ++probeStep;
+  }
+#endif
   drawn = eligible;
   static unsigned projected = 0;
   if (++projected == 1 || projected == 8) {
