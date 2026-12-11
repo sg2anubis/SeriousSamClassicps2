@@ -87,6 +87,15 @@ void PCMWaveInput::CopyData_t(CTStream *pCstrInput)
 {
   // for all input data (mono and stereo)
   ULONG ulDataCount = GetDataLength() * pwi_wfeWave.nChannels;
+#if defined(PLATFORM_PS2)
+  // The EE and RIFF PCM both store signed 16-bit samples little-endian.
+  // Read a whole block when neither the rate nor the sample size changes.
+  if (pwi_wfeWave.wBitsPerSample == 16 && ulDataCount > 0) {
+    pCstrInput->Read_t(pwi_pswMemory, ulDataCount * sizeof(SWORD));
+    pwi_pswMemory += ulDataCount;
+    return;
+  }
+#endif
   while (ulDataCount > 0) {
     StoreData(GetData_t(pCstrInput));   // read and store data from input (hidden BitsPerSample conversion!)
     ulDataCount--;                      // to next data
