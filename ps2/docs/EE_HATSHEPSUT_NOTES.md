@@ -461,3 +461,5 @@ Sector 9 automatically stages the 23 entries from the 001.70 replay manifest, to
 The ps2-usbhdl dry run identified `SSAM_001.71` as a 138,251-sector single-layer CD with disc type `0x12`. SHA-256 `49702648858ca3c969400d4dfe39dde0029e433c2a297f16917d317aa79245e1`.
 
 The exact disc booted into playable Hatshepsut and exited cleanly in headless PCSX2. The scripted route held the camera in sector 9 and the disc staged all 23 textures with its built-in settings. The first sector 33 frame took 250 ms with one packed read and no source decodes. The approach profiler recorded a 751 ms maximum on this route. Console and HDD performance remain to be measured.
+
+Console photos show the opening courtyard and ramp intact, followed by rainbow blocks on world surfaces and enemy meshes while the HUD and Colt stay legible. The photos include an affected 640×448 480p view at 24 FPS / 142 ms MAX and an affected 480i view at 15 FPS / 77 ms MAX. The scene and camera differ, so these are individual readings. The first affected sector and cause are unconfirmed. Compare with staging disabled on the identical fixture before tying this to the new default.
