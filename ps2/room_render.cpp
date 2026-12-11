@@ -58,6 +58,8 @@ constexpr int ForegroundDepth = 128;
 constexpr int ViewModelDepth = 64512;
 constexpr unsigned MaxTextureSide = 128;
 constexpr unsigned TextureStagingBudget = 160 * 1024;
+constexpr std::size_t RecentRegionTextures = 8;
+constexpr unsigned RecentRegionFrames = 90;
 unsigned roomFrame = 0;
 unsigned textureDecodes = 0;
 unsigned texturePackReads = 0;
@@ -1404,10 +1406,28 @@ void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushT
   scene.meshes.erase(std::remove_if(scene.meshes.begin(), scene.meshes.end(), [&](const RoomMesh& mesh) {
     return std::find(sectors.begin(), sectors.end(), mesh.sector) == sectors.end();
   }), scene.meshes.end());
+  // Keep a small set of recently sampled textures across portal boundaries.
+  // Their EE copies still compete for the normal staging budget.
+  const auto inUse = [&](const RoomTexture* material) {
+    return UsesTexture(scene.meshes, material) || UsesTexture(scene.background, material)
+        || UsesTexture(scene.models, material);
+  };
+  std::vector<RoomTexture*> recent;
+  if (deferTextures) {
+    for (const auto& material : scene.materials) {
+      if (material->lastUsed && roomFrame - material->lastUsed <= RecentRegionFrames
+          && (material->pixels || material->texture.Vram) && !inUse(material.get())) {
+        recent.push_back(material.get());
+      }
+    }
+    std::stable_sort(recent.begin(), recent.end(), [](const RoomTexture* left, const RoomTexture* right) {
+      return left->lastUsed > right->lastUsed;
+    });
+    if (recent.size() > RecentRegionTextures) recent.resize(RecentRegionTextures);
+  }
   scene.materials.erase(
       std::remove_if(scene.materials.begin(), scene.materials.end(), [&](const std::unique_ptr<RoomTexture>& m) {
-        if (UsesTexture(scene.meshes, m.get()) || UsesTexture(scene.background, m.get())
-            || UsesTexture(scene.models, m.get())) return false;
+        if (inUse(m.get()) || std::find(recent.begin(), recent.end(), m.get()) != recent.end()) return false;
         gsKit_TexManager_free(gs, &m->texture);
         return true;
       }), scene.materials.end());
