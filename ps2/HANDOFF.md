@@ -102,6 +102,7 @@ PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
 
 - The runner needs PCSX2, Xvfb, xauth, xdotool, xwd. The ISO packer needs genisoimage. On the VM, xdotool and genisoimage aren't installed system-wide; their .debs are in `~/codex-work/x11-tools` and `~/codex-work/ss-iso-rrK20q/iso-tools`. Extract them and set PATH/LD_LIBRARY_PATH.
 - Fixture (owner's private files, never commit): `~/codex-work/ps2-xgkick-clean-IxSbRa/extracted/Serious Sam PS2 XGKICK`, verified by its SHA256SUMS.txt. For a host run put the ELF beside the assets and omit `PCSX2_MEDIA`.
+- 2026-12-11: to free disk space, the owner archived `~/codex-work` folders last changed before 2026-12-10 (190 folders, ~26 GB) to their Windows drive. `~/archive-for-H/MANIFEST.txt` lists them until the copy is confirmed. Still on the VM: pcsx2-test, ss-iso-rrK20q, x11-tools, ps2-vorbis-script-M9aU95, ps2-runtime-candidate and everything newer. Ask the owner if you need an archived folder back.
 - PCSX2 creates blank (unformatted) memory cards, so mc0 writes fail in a fresh headless profile. Copy a formatted card into `$profile/memcards/Mcd001.ps2` before launch; Codex's save tests left some under `~/codex-work/ss-iso-rrK20q/save-runs/`. `strings` on the card image shows the log text.
 - Fixed-camera PCSX2 baseline: 40 warm-up and 120 measured frames, whole scene about 30 FPS. Triangle counts are reliable in PCSX2; FPS is noisy.
 
