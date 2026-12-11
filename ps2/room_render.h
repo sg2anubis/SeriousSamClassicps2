@@ -101,6 +101,7 @@ const char* UvModeLabel();
 void BeginRoomFrame();
 bool RoomUsedVu1Projection();
 unsigned RoomTextureDecodes();
+unsigned RoomTexturePackReads();
 std::size_t CacheCourtyardRamp(std::vector<DrawSurface>& surfaces, std::size_t bytesAvailable);
 void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
 // Trace lines are also buffered in RAM. Once a path is set, FlushTraceLog

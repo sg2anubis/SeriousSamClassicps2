@@ -359,6 +359,7 @@ void PlayLoadedSession(CGame& game)
   CTimerValue fpsStart = _pTimer->GetHighPrecisionTimer();
   unsigned fpsFrames = 0;
   unsigned decodesAtWindowStart = RoomTextureDecodes();
+  unsigned packReadsAtWindowStart = RoomTexturePackReads();
   double roomSeconds = 0, particleSeconds = 0, gameSeconds = 0, soundSeconds = 0;
   unsigned fps = 0;
   CTimerValue lastFrame = fpsStart;
@@ -496,6 +497,7 @@ void PlayLoadedSession(CGame& game)
       vsyncWait = 0;
       roomSeconds = particleSeconds = gameSeconds = soundSeconds = 0;
       decodesAtWindowStart = RoomTextureDecodes();
+      packReadsAtWindowStart = RoomTexturePackReads();
       renderer.TakeModelTransformSeconds();
     } else {
       ++fpsFrames;
@@ -521,9 +523,10 @@ void PlayLoadedSession(CGame& game)
                     static_cast<unsigned>(transformSeconds * 1000000.0 / fpsFrames),
                     static_cast<unsigned>(particleSeconds * 1000000.0 / fpsFrames),
                     RoomTextureDecodes() - decodesAtWindowStart, fpsFrames);
-          TraceRoom("SSPS2 CPU: game %u us, sound %u us",
+          TraceRoom("SSPS2 CPU: game %u us, sound %u us, %u packed texture reads",
                     static_cast<unsigned>(gameSeconds * 1000000.0 / fpsFrames),
-                    static_cast<unsigned>(soundSeconds * 1000000.0 / fpsFrames));
+                    static_cast<unsigned>(soundSeconds * 1000000.0 / fpsFrames),
+                    RoomTexturePackReads() - packReadsAtWindowStart);
         }
         if (statsSeconds % 60 == 0 && FlushTraceLog()) lastFrame = _pTimer->GetHighPrecisionTimer();
         fpsFrames = 0;
@@ -531,6 +534,7 @@ void PlayLoadedSession(CGame& game)
         fpsStart = now;
         roomSeconds = particleSeconds = gameSeconds = soundSeconds = 0;
         decodesAtWindowStart = RoomTextureDecodes();
+        packReadsAtWindowStart = RoomTexturePackReads();
       }
     }
     RuntimeHudView hudView{*player, view, viewFocal, fps};

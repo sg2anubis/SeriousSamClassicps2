@@ -12,6 +12,7 @@
 #include <Engine/Templates/StaticArray.cpp>
 
 #include "room_render.h"
+#include "DataPath.h"
 
 #include <dmaKit.h>
 #include <gsInline.h>
@@ -56,10 +57,110 @@ constexpr unsigned MaxTextureSide = 128;
 constexpr unsigned TextureStagingBudget = 160 * 1024;
 unsigned roomFrame = 0;
 unsigned textureDecodes = 0;
+unsigned texturePackReads = 0;
+
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+struct PackedRoomTexture {
+  char name[128];
+  u32 width, height, psm, clutPsm, mexWidth, mexHeight, texels, palette, offset;
+};
+
+class RoomTexturePack {
+public:
+  RoomTexturePack()
+  {
+    constexpr u32 version = 1;
+    constexpr u32 maxEntries = 512;
+    char path[512];
+    const char* executable = _fnmApplicationPath;
+    const char* name = PS2IsDiscPath(executable) ? "ROOMTEX.PAK;1" : "ROOMTEX.PAK";
+    if (!PS2BuildDataPath(executable, name, path, sizeof(path))) return;
+    file.reset(std::fopen(path, "rb"));
+    if (!file) return;
+    u32 header[3];
+    if (std::fread(header, sizeof(header), 1, file.get()) != 1 || header[0] != 0x31584554u
+        || header[1] != version || !header[2] || header[2] > maxEntries) return;
+    entries.resize(header[2]);
+    if (std::fread(entries.data(), sizeof(PackedRoomTexture), entries.size(), file.get()) != entries.size()
+        || std::fseek(file.get(), 0, SEEK_END) != 0 || (bytes = std::ftell(file.get())) < 0) {
+      entries.clear();
+      return;
+    }
+    TraceRoom("SSPS2 TEXTURE PACK: %u entries, %ld bytes", header[2], bytes);
+  }
+
+  bool Load(RoomTexture& material)
+  {
+    GSTEXTURE& texture = material.texture;
+    const auto entry = std::find_if(entries.begin(), entries.end(), [&](const PackedRoomTexture& item) {
+      return item.name[sizeof(item.name) - 1] == 0
+          && item.psm == static_cast<u32>(texture.PSM) && stricmp(item.name, material.filename) == 0;
+    });
+    if (entry == entries.end() || !entry->width || !entry->height
+        || entry->width > MaxTextureSide || entry->height > MaxTextureSide
+        || (entry->width & (entry->width - 1)) || (entry->height & (entry->height - 1))
+        || entry->mexWidth < entry->width || entry->mexHeight < entry->height
+        || entry->texels != gsKit_texture_size(entry->width, entry->height, texture.PSM)) return false;
+    const unsigned paletteBytes = texture.PSM == GS_PSM_T8 ? gsKit_texture_size(16, 16, GS_PSM_CT32) : 0;
+    if (entry->palette != paletteBytes || (paletteBytes && entry->clutPsm != GS_PSM_CT32)) return false;
+    const unsigned size = entry->texels + paletteBytes;
+    const unsigned end = static_cast<unsigned>(bytes);
+    if (entry->offset > end || size > end - entry->offset) return false;
+    std::unique_ptr<u32, decltype(&free)> pixels(static_cast<u32*>(memalign(128, size)), free);
+    if (!pixels || std::fseek(file.get(), entry->offset, SEEK_SET) != 0
+        || std::fread(pixels.get(), 1, size, file.get()) != size) return false;
+
+    material.pixels = std::move(pixels);
+    material.pixelBytes = size;
+    material.mexWidth = entry->mexWidth;
+    material.mexHeight = entry->mexHeight;
+    texture.Width = entry->width;
+    texture.Height = entry->height;
+    texture.Filter = GS_FILTER_LINEAR;
+    texture.Mem = material.pixels.get();
+    if (paletteBytes) {
+      texture.ClutPSM = entry->clutPsm;
+      texture.Clut = reinterpret_cast<u32*>(reinterpret_cast<u8*>(material.pixels.get()) + entry->texels);
+    }
+    return true;
+  }
+
+private:
+  std::unique_ptr<std::FILE, decltype(&std::fclose)> file{nullptr, std::fclose};
+  std::vector<PackedRoomTexture> entries;
+  long bytes = 0;
+};
+#endif
+
+#ifdef SSPS2_CAPTURE_ROOM_TEXTURES
+void ExportRoomTexture(const RoomTexture& material)
+{
+  const GSTEXTURE& texture = material.texture;
+  const auto* name = static_cast<const char*>(material.filename);
+  const unsigned texels = gsKit_texture_size(texture.Width, texture.Height, texture.PSM);
+  const unsigned header[] = {static_cast<unsigned>(std::strlen(name)), texture.Width, texture.Height,
+      static_cast<unsigned>(texture.PSM), static_cast<unsigned>(texture.ClutPSM),
+      static_cast<unsigned>(material.mexWidth), static_cast<unsigned>(material.mexHeight),
+      texels, material.pixelBytes - texels};
+  std::FILE* file = std::fopen("host:room-texels.bin", "ab");
+  if (!file) return;
+  fwrite(header, sizeof(header), 1, file);
+  fwrite(name, 1, header[0], file);
+  fwrite(material.pixels.get(), 1, material.pixelBytes, file);
+  fclose(file);
+}
+#endif
 
 void DecodeTexture(RoomTexture& material, bool preserveAlpha)
 {
   const bool firstDecode = material.texture.Width == 0;
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  static RoomTexturePack pack;
+  if (pack.Load(material)) {
+    ++texturePackReads;
+    return;
+  }
+#endif
   ++textureDecodes;
   CTFileStream source;
   source.Open_t(material.filename);
@@ -160,6 +261,9 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
     if (firstDecode) TraceRoom("COURTYARD CLUT: %s vram=%u direct=%u", static_cast<const char*>(material.filename),
               texBytes + clutBytes, gsKit_texture_size(texture.Width, texture.Height, GS_PSM_CT16));
   }
+#ifdef SSPS2_CAPTURE_ROOM_TEXTURES
+  if (firstDecode) ExportRoomTexture(material);
+#endif
   if (firstDecode) TraceRoom("SSPS2 ROOM: texture %s %ux%u", static_cast<const char*>(material.filename),
         static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height));
 }
@@ -484,6 +588,11 @@ void BeginRoomFrame()
 unsigned RoomTextureDecodes()
 {
   return textureDecodes;
+}
+
+unsigned RoomTexturePackReads()
+{
+  return texturePackReads;
 }
 
 bool RoomUsedVu1Projection()
