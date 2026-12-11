@@ -63,7 +63,7 @@ bool VisibleSurface(const MappingSurface& surface, ULONG colorMask)
 }
 
 std::vector<DrawSurface>* ModelSurfaces(RoomScene& scene, const CTFileName& name,
-                                        bool alphaTest, unsigned blend)
+                                        bool alphaTest, unsigned blend, CTextureData* fire)
 {
   auto it = std::find_if(scene.models.begin(), scene.models.end(), [&](const RoomMesh& mesh) {
     const auto& surface = mesh.surfaces.front();
@@ -84,7 +84,8 @@ std::vector<DrawSurface>* ModelSurfaces(RoomScene& scene, const CTFileName& name
     if (idle == scene.models.end()) return nullptr;
     scene.models.erase(idle);
   }
-  auto* material = FindOrDecodeTexture(name, scene.materials, alphaTest || blend == STXF_BLEND_ALPHA);
+  auto* material = fire ? FindRoomFireTexture(*fire, scene)
+      : FindOrDecodeTexture(name, scene.materials, alphaTest || blend == STXF_BLEND_ALPHA);
   scene.models.push_back({-1, {{material, {}, {}, alphaTest}}});
   auto& batch = scene.models.back().surfaces.front();
   batch.style.blend = blend;
@@ -324,7 +325,13 @@ void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placeme
   const CModelData* const data = model.GetData();
   if (!data || mipIndex < 0 || mipIndex >= data->md_MipCt || data->md_FramesCt < 1 || !(color & CT_AMASK)) return;
   CTextureData* texture = static_cast<CTextureData*>(model.mo_toTexture.GetData());
-  if (texture && texture->td_ptegEffect) texture = texture->td_ptdBaseTexture;
+  // Fire03's base image is a palette. Its authored animation turns that
+  // palette into the texture sampled by the torch model.
+  CTextureData* fire = nullptr;
+  if (texture && texture->td_ptegEffect) {
+    if (stricmp(texture->GetName(), "Models/Effects/Fire03/Fire.tex") == 0) fire = texture;
+    else texture = texture->td_ptdBaseTexture;
+  }
   if (!texture || texture->GetName() == "") return;
 
   const auto& mip = data->md_MipInfos[mipIndex];
@@ -393,12 +400,13 @@ void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placeme
       const unsigned blend = surface.ms_sttTranslucencyType == STT_ADD ? STXF_BLEND_ADD
         : fades || surface.ms_sttTranslucencyType == STT_TRANSLUCENT ? STXF_BLEND_ALPHA : STXF_BLEND_OPAQUE;
       const bool alphaTest = !fades && surface.ms_sttTranslucencyType == STT_TRANSPARENT;
-      auto* const batches = ModelSurfaces(scene, texture->GetName(), alphaTest, blend);
+      auto* const batches = ModelSurfaces(scene, texture->GetName(), alphaTest, blend, fire);
       if (!batches) {
         start += count;
         continue;
       }
       auto* const material = batches->front().material;
+      if (fire) UpdateRoomFireTexture(*material, *fire);
       auto batch = batches->end();
       for (INDEX element = start; element < start + count; ++element) {
         if (batch == batches->end() || batch->mesh.size() == ModelVerticesPerBatch) {

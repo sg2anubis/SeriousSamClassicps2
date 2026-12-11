@@ -3,6 +3,7 @@
 #include <Engine/Base/ListIterator.inl>
 #include <Engine/Brushes/Brush.h>
 #include <Engine/Graphics/Texture.h>
+#include <Engine/Graphics/TextureEffects.h>
 #include <Engine/Entities/Entity.h>
 #include <Engine/World/World.h>
 #include <Engine/World/WorldSettings.h>
@@ -882,6 +883,55 @@ RoomTexture* FindOrDecodeTexture(const CTFileName& name,
   return material;
 }
 
+RoomTexture* FindRoomFireTexture(CTextureData& source, RoomScene& scene)
+{
+  return FindRoomTexture(source.GetName(), scene.materials, true);
+}
+
+void UpdateRoomFireTexture(RoomTexture& material, CTextureData& source)
+{
+  const auto tick = _pTimer->CurrentTick();
+  if (material.pixels && material.effectTick == tick) return;
+
+  auto& texture = material.texture;
+  if (!texture.Width) {
+    texture.Width = source.GetPixWidth();
+    texture.Height = source.GetPixHeight();
+    texture.Filter = GS_FILTER_LINEAR;
+    material.mexWidth = source.GetWidth();
+    material.mexHeight = source.GetHeight();
+    material.pixelBytes = gsKit_texture_size(texture.Width, texture.Height, texture.PSM);
+    TraceRoom("SSPS2 FIRE: animated %s at %ux%u",
+              static_cast<const char*>(source.GetName()), texture.Width, texture.Height);
+  }
+  if (!material.pixels) {
+    material.pixels.reset(static_cast<u32*>(memalign(128, material.pixelBytes)));
+    if (!material.pixels) throw "could not allocate animated fire texture";
+    std::memset(material.pixels.get(), 0, material.pixelBytes);
+    texture.Mem = material.pixels.get();
+  } else {
+    dmaKit_wait_fast();
+  }
+
+  auto& effect = *source.td_ptegEffect;
+  if (!source.td_pulFrames) {
+    source.td_slFrameSize = texture.Width * texture.Height * sizeof(ULONG);
+    source.td_pulFrames = static_cast<ULONG*>(AllocMemory(source.td_slFrameSize));
+  }
+  if (effect.teg_updTexture.LastUpdateTime() != tick) {
+    effect.Animate();
+    effect.Render(source.td_iFirstMipLevel, texture.Width, texture.Height);
+  }
+  const bool alpha = (source.td_ptdBaseTexture->td_ulFlags & TEX_ALPHACHANNEL) != 0;
+  for (unsigned i = 0; i < texture.Width * texture.Height; ++i) {
+    const ULONG pixel = source.td_pulFrames[i];
+    const ULONG opacity = alpha ? ((pixel >> 24) + 1u) / 2u : 0x80u;
+    material.pixels.get()[i] = (pixel & 0x00ffffffu) | (opacity << 24);
+  }
+  material.effectTick = tick;
+  material.effectUploadPending = true;
+}
+
 std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
                                       std::vector<std::unique_ptr<RoomTexture>>& materials,
                                       RoomTextureName textureName, bool deferTextures,
@@ -993,6 +1043,10 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
   material.lastUsed = roomFrame;
   if (!material.pixels && !texture.Vram) DecodeTexture(material, texture.PSM == GS_PSM_CT32);
   EnsureRoomQueueSpace(gs, 0);
+  if (material.effectUploadPending) {
+    gsKit_TexManager_invalidate(gs, &texture);
+    material.effectUploadPending = false;
+  }
   const bool uploaded = gsKit_TexManager_bind(gs, &texture) != 0;
   if (!texture.Vram) throw "room texture could not be uploaded to the GS";
   return uploaded;

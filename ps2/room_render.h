@@ -9,6 +9,7 @@
 
 class CBrushPolygonTexture;
 class CWorld;
+class CTextureData;
 
 struct CameraPlane {
   FLOAT3D normal;
@@ -32,6 +33,8 @@ struct RoomTexture {
   bool shadeDetail = false;
   unsigned pixelBytes = 0;
   unsigned lastUsed = 0;
+  float effectTick = -1.0f;
+  bool effectUploadPending = false;
   float mexWidth = 1.0f;
   float mexHeight = 1.0f;
 };
@@ -117,6 +120,8 @@ CameraTransform MakeRoomCamera(GSGLOBAL* gs, const FLOAT3D& eye, float heading, 
 RoomTexture* FindOrDecodeTexture(const CTFileName& name,
                                  std::vector<std::unique_ptr<RoomTexture>>& materials,
                                  bool preserveAlpha = false);
+RoomTexture* FindRoomFireTexture(CTextureData& source, RoomScene& scene);
+void UpdateRoomFireTexture(RoomTexture& material, CTextureData& source);
 std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
                                      std::vector<std::unique_ptr<RoomTexture>>& materials,
                                      RoomTextureName textureName, bool deferTextures = false,
