@@ -380,3 +380,22 @@ Both combined runs confirmed a live cap. It limited 226 and 229 frames and dropp
 SSAM_001.64 ISO SHA-256 `dead1866122d741ca96fa9e19b3cf4a362894c3421cf37108037f40e8c07b8fe`. The ps2-usbhdl dry run identified a 138,200-sector CD. Physical timing and final-level behavior remain unverified.
 
 Two assisted doorway and pool passes per arm isolated the cap with plane rejection and sqrtf on throughout. The doorway worst frame remained about 1.17–1.19 seconds, with 17 packed reads and about 0.78 s in the room phase in all four passes. The cap dropped 130 and 121 ticks in the two enabled doorway and pool passes. Each replay reached the pool camera and shut down cleanly.
+
+## Prioritize sector 24 in the async pool zone 001.66
+
+The 001.65 exact packed-read trace found that all 15 first-frame sector 24 pack requests were already covered once the existing zone had finished loading. This ruled out a separate synchronous prewarm cache for that case. The 001.66 experiment gives those existing sector 24 assets first access to the async reader. It reuses the same zone buffer and exact filename and PSM checks. A chunk is available only after CDVD reports success and its cache range is invalidated. Textures that straddle chunks wait for all of their chunks. The packed-read serialization guard was enabled in both arms.
+
+The test used PCSX2 Software at 640×448 with FX Lite and null host audio. It restored the same corridor checkpoint for each pass, used the same disc and kept the tick cap off. The selected one-based 64 KiB chunk order for this pack was `6, 8, 11, 10, 5, 9, 1, 7, 2, 3, 4, 12`. The harness supplied this order. The experimental priority flag defaults off.
+
+| Rushed doorway with async active | Bytes ready at door | Packed reads on worst doorway frame | Room preparation | Worst doorway frame |
+| --- | ---: | ---: | ---: | ---: |
+| Sequential 1 | 327,680 | 13 | 588 ms | 768 ms |
+| Doorway priority 1 | 327,680 | 3 | 303 ms | 667 ms |
+| Doorway priority 2 | 327,680 | 3 | 303 ms | 667 ms |
+| Sequential 2 | 327,680 | 10 | 590 ms | 868 ms |
+
+An initial fixed-duration sequential replay missed the async toggle and was excluded. The confirmed replays waited for the enable marker and a measured zone-read threshold. With the full 736 KiB ready, both orders produced zero doorway packed reads and about 9 ms in room preparation. Their total doorway maxima were 367 and 434 ms, and both approach samples had a 6 FPS median. Longest async service in the matched rushed runs was 316 us in the priority runs and 450–454 us in the sequential runs. No idle PCM releases were logged in those four passes. Each reached the pool and shut down cleanly.
+
+A separate priority run compared all 753,664 bytes of the completed EE zone against the pack. Both SHA-256 values were `f3ecaada0dc21bd0c3867df70359b39c8a5de061b34a605430f02ad7576b0741`. Physical PS2/OPL remains pending. Out-of-order reads can incur different seek costs on physical discs.
+
+SSAM_001.66 ISO SHA-256 `73044e9057b8d9559adbd6dccc52d1c311fe445fef616b1343f1757c3adc2196`. The ps2-usbhdl dry run identified a 138,200-sector CD.

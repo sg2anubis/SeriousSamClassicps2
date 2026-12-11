@@ -50,6 +50,7 @@ extern unsigned ps2BrushPlaneRejectCandidates;
 extern unsigned ps2AuthoritativeTicks;
 extern unsigned ps2PredictedTicks;
 extern bool ps2KeepViewModelTextures;
+extern bool ps2TraceDoorwayPack;
 extern bool ps2CapServerFrame;
 extern unsigned ps2ServerCappedFrames;
 extern unsigned ps2ServerTicksDropped;
@@ -884,6 +885,7 @@ void PlayLoadedSession(CGame& game)
     BeginRoomTextureTiming(atPoolEntry);
     renderer.SetWorld(world);
     auto* const sector = FindCameraSector(*viewer, view.pl_PositionVector);
+    ps2TraceDoorwayPack = profileHatshepsut && sector && sector->bsc_iInWorld == 24;
     renderer.SetSector(sector);
     if (profileHatshepsut && !poolPrefetchEnabled && _pInput->GetButtonState(FIRST_JOYBUTTON + PS2R3)) {
       poolPrefetchEnabled = true;

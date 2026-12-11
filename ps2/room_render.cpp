@@ -50,6 +50,11 @@
 #endif
 
 bool ps2SerializePackedZoneReads = false;
+bool ps2DoorChunkPriority = false;
+bool ps2TraceDoorwayPack = false;
+
+// One-based zone chunk numbers for a manifest derived from this disc.
+unsigned ps2DoorChunkOrder[16]{};
 
 namespace {
 
@@ -131,6 +136,7 @@ public:
     ReserveZone();
     if (!zone || lseek(descriptor, zoneRange[0], SEEK_SET) < 0 || !ReadAll(zone.get(), zoneRange[1])) return 0;
     readyBytes = zoneRange[1];
+    readyChunks = ChunkMask(0, readyBytes);
     return readyBytes;
   }
 
@@ -146,6 +152,7 @@ public:
         || zoneRange[0] > file.size || zoneRange[1] > file.size - zoneRange[0]) return false;
     zoneLba = file.lsn + zoneRange[0] / sectorBytes;
     readyBytes = 0;
+    readyChunks = 0;
     pendingBytes = 0;
     async = true;
     return true;
@@ -161,11 +168,24 @@ public:
     }
 
     constexpr unsigned sectorBytes = 2048;
-    constexpr unsigned chunkBytes = 64 * 1024;
-    const unsigned size = std::min(chunkBytes, zoneRange[1] - readyBytes);
-    auto* const data = reinterpret_cast<u8*>(zone.get()) + readyBytes;
-    if (sceCdRead(zoneLba + readyBytes / sectorBytes, size / sectorBytes, data, &readMode)) {
+    const unsigned chunkCount = (zoneRange[1] + ChunkBytes - 1) / ChunkBytes;
+    unsigned chunk = 0;
+    if (ps2DoorChunkPriority) {
+      for (const unsigned oneBased : ps2DoorChunkOrder) {
+        if (oneBased != 0 && oneBased <= chunkCount && !(readyChunks & (1u << (oneBased - 1)))) {
+          chunk = oneBased - 1;
+          break;
+        }
+      }
+    }
+    while (readyChunks & (1u << chunk)) ++chunk;
+    const unsigned offset = chunk * ChunkBytes;
+    const unsigned size = std::min(ChunkBytes, zoneRange[1] - offset);
+    auto* const data = reinterpret_cast<u8*>(zone.get()) + offset;
+    if (sceCdRead(zoneLba + offset / sectorBytes, size / sectorBytes, data, &readMode)) {
+      pendingOffset = offset;
       pendingBytes = size;
+      if (ps2DoorChunkPriority) TraceRoom("SSPS2 DOOR PRIORITY: queued chunk %u", chunk + 1);
     }
   }
 
@@ -176,6 +196,7 @@ public:
     if (pendingBytes != 0) sceCdSync(0);
     pendingBytes = 0;
     readyBytes = 0;
+    readyChunks = 0;
     async = false;
     zone.reset();
   }
@@ -209,7 +230,11 @@ public:
     if (entry->offset > end || size > end - entry->offset) return false;
     const bool inZone = zone && entry->offset >= zoneRange[0];
     const unsigned relative = inZone ? entry->offset - zoneRange[0] : 0;
-    const auto isReady = [&] { return inZone && relative <= readyBytes && size <= readyBytes - relative; };
+    const bool withinZone = inZone && size && relative <= zoneRange[1] && size <= zoneRange[1] - relative;
+    const unsigned requiredChunks = withinZone ? ChunkMask(relative, size) : 0;
+    const auto isReady = [&] {
+      return withinZone && (readyChunks & requiredChunks) == requiredChunks;
+    };
     if (!isReady() && ps2SerializePackedZoneReads && pendingBytes != 0) {
       const auto start = _pTimer->GetHighPrecisionTimer();
       if (!FinishPendingRead(true) && pendingBytes != 0) return false;
@@ -231,6 +256,11 @@ public:
       material.pixels = std::move(pixels);
     }
     if (capturePool) poolRequests[entry - entries.begin()] = true;
+    if (ps2TraceDoorwayPack) {
+      TraceRoom("SSPS2 DOOR PACK: %u PSM %u %u B %s %s",
+                static_cast<unsigned>(entry - entries.begin()) + 1, entry->psm, size,
+                fromZone ? "zone" : "disc", entry->name);
+    }
 
     material.pixelBytes = size;
     material.mexWidth = entry->mexWidth;
@@ -247,6 +277,15 @@ public:
   }
 
 private:
+  static constexpr unsigned ChunkBytes = 64 * 1024;
+
+  static unsigned ChunkMask(unsigned offset, unsigned size)
+  {
+    const unsigned first = offset / ChunkBytes;
+    const unsigned last = (offset + size - 1) / ChunkBytes;
+    return ((1u << (last - first + 1)) - 1u) << first;
+  }
+
   bool FinishPendingRead(bool wait)
   {
     if (pendingBytes == 0) return true;
@@ -259,8 +298,9 @@ private:
       TraceRoom("SSPS2 PREFETCH: async read error %d", error);
       return false;
     }
-    auto* const data = reinterpret_cast<u8*>(zone.get()) + readyBytes;
+    auto* const data = reinterpret_cast<u8*>(zone.get()) + pendingOffset;
     InvalidDCache(data, data + completed);
+    readyChunks |= ChunkMask(pendingOffset, completed);
     readyBytes += completed;
     return true;
   }
@@ -285,6 +325,8 @@ private:
   sceCdRMode readMode{4, SCECdSpinNom, SCECdSecS2048, 0};
   unsigned zoneLba = 0;
   unsigned readyBytes = 0;
+  unsigned readyChunks = 0;
+  unsigned pendingOffset = 0;
   unsigned pendingBytes = 0;
   bool async = false;
   std::vector<bool> poolRequests;
