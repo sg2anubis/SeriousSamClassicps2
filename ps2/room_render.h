@@ -30,6 +30,8 @@ struct RoomTexture {
   CTFileName filename;
   GSTEXTURE texture{};
   std::unique_ptr<u32, decltype(&free)> pixels{nullptr, free};
+  std::shared_ptr<u32> zonePixels;
+  bool HasPixels() const { return pixels || zonePixels; }
   bool shadeDetail = false;
   unsigned pixelBytes = 0;
   unsigned lastUsed = 0;

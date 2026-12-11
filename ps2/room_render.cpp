@@ -118,7 +118,7 @@ public:
     const unsigned size = zoneRange[1];
     if (zone || entries.empty() || !size || size > limit || zoneRange[0] > static_cast<unsigned>(bytes)
         || size > static_cast<unsigned>(bytes) - zoneRange[0]) return;
-    zone.reset(static_cast<u32*>(memalign(128, size)));
+    if (auto* data = static_cast<u32*>(memalign(128, size))) zone.reset(data, free);
   }
 
   unsigned WarmZone()
@@ -212,31 +212,32 @@ public:
     const unsigned size = entry->texels + paletteBytes;
     const unsigned end = static_cast<unsigned>(bytes);
     if (entry->offset > end || size > end - entry->offset) return false;
-    std::unique_ptr<u32, decltype(&free)> pixels(static_cast<u32*>(memalign(128, size)), free);
-    // Pack payloads begin on disc sectors and the upload buffer is aligned.
-    // Ask the IOP to read the whole range instead of using small stdio fills.
-    if (!pixels) return false;
     const unsigned relative = entry->offset - zoneRange[0];
     fromZone = zone && relative <= readyBytes && size <= readyBytes - relative;
+    u32* source = nullptr;
     if (fromZone) {
-      std::memcpy(pixels.get(), reinterpret_cast<const u8*>(zone.get()) + relative, size);
+      source = reinterpret_cast<u32*>(reinterpret_cast<u8*>(zone.get()) + relative);
+      // Keep the backing range alive even after the corridor cache is dropped.
+      material.zonePixels = std::shared_ptr<u32>(zone, source);
       ++poolHits;
-    } else if (lseek(descriptor, entry->offset, SEEK_SET) < 0 || !ReadAll(pixels.get(), size)) {
-      return false;
+    } else {
+      std::unique_ptr<u32, decltype(&free)> pixels(static_cast<u32*>(memalign(128, size)), free);
+      if (!pixels || lseek(descriptor, entry->offset, SEEK_SET) < 0 || !ReadAll(pixels.get(), size)) return false;
+      source = pixels.get();
+      material.pixels = std::move(pixels);
     }
     if (capturePool) poolRequests[entry - entries.begin()] = true;
 
-    material.pixels = std::move(pixels);
     material.pixelBytes = size;
     material.mexWidth = entry->mexWidth;
     material.mexHeight = entry->mexHeight;
     texture.Width = entry->width;
     texture.Height = entry->height;
     texture.Filter = GS_FILTER_LINEAR;
-    texture.Mem = material.pixels.get();
+    texture.Mem = source;
     if (paletteBytes) {
       texture.ClutPSM = entry->clutPsm;
-      texture.Clut = reinterpret_cast<u32*>(reinterpret_cast<u8*>(material.pixels.get()) + entry->texels);
+      texture.Clut = reinterpret_cast<u32*>(reinterpret_cast<u8*>(source) + entry->texels);
     }
     return true;
   }
@@ -258,7 +259,7 @@ private:
   std::vector<PackedRoomTexture> entries;
   long bytes = 0;
   unsigned zoneRange[2]{};
-  std::unique_ptr<u32, decltype(&free)> zone{nullptr, free};
+  std::shared_ptr<u32> zone;
   sceCdRMode readMode{4, SCECdSpinNom, SCECdSecS2048, 0};
   unsigned zoneLba = 0;
   unsigned readyBytes = 0;
@@ -1087,7 +1088,7 @@ RoomTexture* FindOrDecodeTexture(const CTFileName& name,
                                  bool preserveAlpha)
 {
   auto* material = FindRoomTexture(name, materials, preserveAlpha);
-  if (!material->pixels && !material->texture.Vram) DecodeTexture(*material, preserveAlpha);
+  if (!material->HasPixels() && !material->texture.Vram) DecodeTexture(*material, preserveAlpha);
   return material;
 }
 
@@ -1185,7 +1186,7 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransfo
       const bool engineMapping = background || layerIndex || style.clamp;
       if (engineMapping) layer.GetMapping().MakeMappingVectors(basis, mapped);
       RoomTexture* const material = FindRoomTexture(*name, materials, alpha, shadeDetail);
-      if (!deferTextures && !material->pixels && !material->texture.Vram) DecodeTexture(*material, alpha);
+      if (!deferTextures && !material->HasPixels() && !material->texture.Vram) DecodeTexture(*material, alpha);
       auto surface = std::find_if(surfaces.begin(), surfaces.end(), [&](const DrawSurface& s) {
         return s.material == material && s.style == style;
       });
@@ -1253,7 +1254,7 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
 {
   auto& texture = material.texture;
   material.lastUsed = roomFrame;
-  if (!material.pixels && !texture.Vram) DecodeTexture(material, texture.PSM == GS_PSM_CT32);
+  if (!material.HasPixels() && !texture.Vram) DecodeTexture(material, texture.PSM == GS_PSM_CT32);
   EnsureRoomQueueSpace(gs, 0);
   if (material.effectUploadPending) {
     gsKit_TexManager_invalidate(gs, &texture);

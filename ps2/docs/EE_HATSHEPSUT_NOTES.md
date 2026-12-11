@@ -270,3 +270,18 @@ The comparison used the same 001.56 disc, PCSX2 save state and fixed camera rout
 Both full async passes logged one packed read in the worst doorway frame and zero in the worst pool-entry frame. The short-lead pass fell back to 16 packed reads at the door and finished staging while the camera was inside. One runtime texture decode remained in the worst pool-entry frame even with async complete. Async timing measures start and poll calls, not the time the disc spent transferring the data. These camera samples do not establish sustained gameplay FPS.
 
 The debugger comparison matched all 753,664 bytes, SHA-256 `f3ecaada0dc21bd0c3867df70359b39c8a5de061b34a605430f02ad7576b0741`. SSAM_001.56 ISO SHA-256 `cae2de775a10107a66b7ff54026e0ef345fb39fdc1729e974379d827a945c611`. The ps2-usbhdl dry-run parser verified the 138,194-sector install plan. Verify physical CD/HDD behavior, audio, and faster controller approaches before enabling this by default.
+
+## Resident pool texture binding 001.57
+
+Completed packed textures now alias immutable texels in the reserved pool zone. Materials keep the backing allocation alive while they reference it. The regular texture staging budget tracks separately allocated copies, while packed entries outside the completed range use the usual path.
+
+The texture pack was byte-identical to 001.56. Two eligible headless PCSX2 replays used 640×448 480i and FX Lite, with the same fixed corridor, door and pool cameras used in the 001.56 comparison. Startup gameplay varied between disc builds. One preliminary repeat was discarded because controller sampling began before the save state had restored the player. Both eligible replays exited cleanly and the inspected pool capture retained the same visible materials.
+
+| Build and mode | Doorway maximum | Pool maximum | Pool reads and fallback decodes |
+| --- | ---: | ---: | ---: |
+| 001.56, async | 334 ms | 567 ms | 0 reads, 1 decode |
+| 001.57, async | 300 ms | 317–334 ms | 0 reads, 0 decodes |
+
+001.56 repeatedly logged Pillar02 loading through the fallback path despite its format being in the pack. It also logged ZIP memory recovery at the same transition. 001.57's two slowest pool frames had zero fallback texture time and 245–253 ms in game update work. The corridor windows still sampled 6–7 FPS. Those readings motivate profiling the game loop and collision path independently. The 001.56 first-use sound loads for Jump, Land and Weapon were 163, 55 and 165 ms. Prewarming them was outside this comparison.
+
+SSAM_001.57 ISO SHA-256 `220f1f7e5ef1b0f1408c4603e4e7129a0681b38ae62258baf1aefebae2623a75`. The ps2-usbhdl host parser verified the 138,198-sector CD plan. Physical PS2, OPL and full-level completion remain pending.
