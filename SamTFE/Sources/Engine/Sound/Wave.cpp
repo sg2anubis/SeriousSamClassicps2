@@ -18,6 +18,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #include <Engine/Base/Stream.h>
 #include <Engine/Base/ErrorReporting.h>
 #include <Engine/Sound/Wave.h>
+#include <algorithm>
 
 /* ====================================================
  *
@@ -111,6 +112,33 @@ void PCMWaveInput::CopyData_t(CTStream *pCstrInput)
 void PCMWaveInput::ShrinkData_t(CTStream *pCstrInput)
 {
   ASSERT(pwi_dRatio>1.0);
+
+#ifdef PLATFORM_PS2
+  if (pwi_dRatio == 2.0 && pwi_wfeWave.wBitsPerSample == 16) {
+    const ULONG channels = pwi_wfeWave.nChannels;
+    ULONG frames = GetDataLength();
+    alignas(64) SWORD input[2048];
+    const ULONG framesPerRead = sizeof(input) / sizeof(input[0]) / channels;
+    while (frames > 1) {
+      // Read complete pairs. A final odd frame is copied unchanged.
+      const ULONG count = std::min(frames & ~ULONG{1}, framesPerRead);
+      pCstrInput->Read_t(input, count * channels * sizeof(input[0]));
+      for (ULONG index = 0; index < count * channels; index += channels * 2) {
+        for (ULONG channel = 0; channel < channels; channel++) {
+          // Match the rounding of the generic unsigned 24-bit mixer.
+          const int sum = input[index + channel] + input[index + channels + channel];
+          *pwi_pswMemory++ = (sum + 65536) / 2 - 32768;
+        }
+      }
+      frames -= count;
+    }
+    if (frames) {
+      pCstrInput->Read_t(pwi_pswMemory, channels * sizeof(*pwi_pswMemory));
+      pwi_pswMemory += channels;
+    }
+    return;
+  }
+#endif
 
   // *** MONO ***
   if (pwi_wfeWave.nChannels == 1) {
