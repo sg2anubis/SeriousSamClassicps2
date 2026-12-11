@@ -463,7 +463,7 @@ void RuntimeModels::AppendModelTree(CModelObject& model, const CPlacement3D& pla
 }
 
 // Opt-in for the same-disc weapon-switch comparison.
-bool ps2KeepViewModelTextures = false;
+bool ps2KeepViewModelTextures = true;
 
 unsigned RuntimeModels::ProjectViewModel(GSGLOBAL* gs, CPlayer& player, RoomScene& scene,
                                          INDEX& activeWeapon)

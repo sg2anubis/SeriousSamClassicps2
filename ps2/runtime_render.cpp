@@ -50,12 +50,11 @@ extern unsigned ps2BrushPlaneRejectCandidates;
 extern unsigned ps2AuthoritativeTicks;
 extern unsigned ps2PredictedTicks;
 extern bool ps2KeepViewModelTextures;
-extern bool ps2UseCollisionReciprocal;
-extern bool ps2CapServerBurst;
-extern unsigned ps2ServerBurstCandidates;
+extern bool ps2CapServerFrame;
+extern unsigned ps2ServerCappedFrames;
 extern unsigned ps2ServerTicksDropped;
-extern bool ps2BiasEnemyLod;
-extern bool ps2SerializePackedZoneReads;
+extern INDEX ps2ServerActionsThisFrame;
+extern bool ps2ServerFrameAlreadyCapped;
 bool ps2PrewarmExtraSounds = false;
 
 namespace {
@@ -764,6 +763,9 @@ void PlayLoadedSession(CGame& game)
   constexpr const char* sections[] = {"courtyard", "doorway", "pool", "final chamber"};
 
   while (game.gm_bGameOn) {
+    // TimerLoop can call ServerLoop multiple times before one render.
+    ps2ServerActionsThisFrame = 0;
+    ps2ServerFrameAlreadyCapped = false;
     const auto tickStart = _pTimer->GetHighPrecisionTimer();
     const auto startMover = ps2MoverTime;
     const auto startClip = ps2WorldClipTime;
@@ -985,9 +987,9 @@ void PlayLoadedSession(CGame& game)
                     ps2UseFloatCollisionSqrt ? "on" : "off");
           TraceRoom("SSPS2 SIMULATION: %u authoritative ticks, %u predicted ticks in %u frames",
                     ps2AuthoritativeTicks, ps2PredictedTicks, fpsFrames);
-          TraceRoom("SSPS2 SMOOTH AUDIT: cap %d, burst loops %u, dropped ticks %u, reciprocal %d, LOD %d, extra audio %d, serialized pack %d",
-                    ps2CapServerBurst, ps2ServerBurstCandidates, ps2ServerTicksDropped,
-                    ps2UseCollisionReciprocal, ps2BiasEnemyLod, ps2PrewarmExtraSounds, ps2SerializePackedZoneReads);
+          TraceRoom("SSPS2 FRAME BUDGET: cap %d, capped frames %u, dropped ticks %u, weapon cache %d, sphere %u B",
+                    ps2CapServerFrame, ps2ServerCappedFrames, ps2ServerTicksDropped,
+                    ps2KeepViewModelTextures, static_cast<unsigned>(sizeof(CMovingSphere)));
           TraceRoom("SSPS2 TICK HANDLERS: %u us per frame",
                     static_cast<unsigned>(tickHandlerSeconds * 1000000.0 / fpsFrames));
           TraceRoom("SSPS2 FX PROFILE: %s, %u particle triangles per frame",

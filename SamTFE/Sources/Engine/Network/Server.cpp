@@ -710,9 +710,11 @@ ULONG CServer::MaskOfPlayersOnClient(INDEX iClient)
  * Handle network messages.
  */
 #ifdef PLATFORM_PS2
-bool ps2CapServerBurst = false;
-unsigned ps2ServerBurstCandidates = 0;
+bool ps2CapServerFrame = false;
+unsigned ps2ServerCappedFrames = 0;
 unsigned ps2ServerTicksDropped = 0;
+INDEX ps2ServerActionsThisFrame = 0;
+bool ps2ServerFrameAlreadyCapped = false;
 #endif
 
 void CServer::ServerLoop(void)
@@ -759,13 +761,16 @@ void CServer::ServerLoop(void)
       INDEX iSpeed = ClampDn(INDEX(srv_fServerStep), (INDEX)1);
       srv_fServerStep -= iSpeed;
 #ifdef PLATFORM_PS2
-      if (iSpeed > 2 && !_pNetwork->IsNetworkEnabled()) {
-        ++ps2ServerBurstCandidates;
-        if (ps2CapServerBurst) {
-          ps2ServerTicksDropped += iSpeed - 2;
-          iSpeed = 2;
-          srv_fServerStep = 0;
+      if (ps2CapServerFrame && !_pNetwork->IsNetworkEnabled()) {
+        constexpr INDEX maxLocalActionsPerFrame = 2;
+        const INDEX remaining = maxLocalActionsPerFrame - ps2ServerActionsThisFrame;
+        if (iSpeed > remaining) {
+          if (!ps2ServerFrameAlreadyCapped) ++ps2ServerCappedFrames;
+          ps2ServerFrameAlreadyCapped = true;
+          ps2ServerTicksDropped += iSpeed - remaining;
+          iSpeed = remaining;
         }
+        ps2ServerActionsThisFrame += iSpeed;
       }
 #endif
 

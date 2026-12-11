@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Frame tick budget 001.64.** VM branch `ps2-hatshepsut-001.64-frame-tick-budget` tested plane rejection and sqrtf together with a local-server budget of two new actions per rendered frame. In the heavy corridor, the cap raised median FPS from 5 to 7 and reduced the worst sampled frame from 304 to 203 ms relative to the same collision settings. It dropped 286–289 ticks per replay and advanced about 29% less game time. Doorway frames still took around 1.17–1.19 seconds. Weapon retention stayed enabled and the original 64-byte collision spheres stayed active. The cap defaults off. [Results](docs/EE_HATSHEPSUT_NOTES.md#local-server-tick-budget-per-rendered-frame-00164)
+
 **Smooth gameplay audit 001.61–001.62.** VM branch `ps2-hatshepsut-001.61-smooth-audit` tested the three audit documents headless. Serializing pending packed reads shortened matched rushed doorway frames by about 117 ms, leaving 584–651 ms spikes. Plane rejection saved about 4.4 ms of clipping with a 7 FPS median in the loaded corridor. The server cap never triggered. Reciprocal math, aggressive enemy LOD, boot audio prewarm, and ZIP_STORED gave no useful gameplay gain in these runs. [Results and disc hashes](docs/EE_HATSHEPSUT_NOTES.md#smooth-gameplay-audit-0016100162)
 
 **Viewmodel cache test 001.60.** VM branch `ps2-hatshepsut-001.60-viewmodel-cache` alternated Colt and knife in four headless PCSX2 replays. Keeping the cached materials reduced repeat switches from 245–385 ms to 2.16–2.35 ms in viewmodel projection and eliminated their packed reads and decodes. First knife use still decoded a texture. Two controller passes crossed the opening ramp with collision plane rejection off and on. Weapon retention defaults off on this experiment. [Results and disc hash](docs/EE_HATSHEPSUT_NOTES.md#viewmodel-texture-cache-comparison-00160)
@@ -108,6 +110,9 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Profile the remaining pool doorway reads with the tick cap off. Any follow-up simulation pacing experiment should compare game-time advance as well as frame pacing.
+
+
 Carry the weapon-cache experiment into a physical test. For the doorway, inventory the remaining packed reads and validate the serialized path against other GRO reads on OPL. Keep the three small player/pickup PCM assets available through first-room memory recovery before repeating sound prewarm.
 
 
@@ -180,6 +185,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Verified that 001.64 capped the local server across rendered frames, and compared corridor pacing, game-time advance, and doorway hitches with the weapon cache enabled.
 
 - Codex. Reviewed the three gameplay audit documents and ran matched LOD, clipping, server tick, pool read, PCM, and level archive comparisons on 001.61–001.62.
 

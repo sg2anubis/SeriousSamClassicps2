@@ -360,3 +360,23 @@ The compressed 001.61 and ZIP_STORED 001.62 discs used the same ELF and byte-ide
 Existing PS2 code already checks the full particle index stored in each four-slot projection cache, retains local brush vector capacity across frames, prunes idle model batches under a 20-cache-entry limit with 14 active batches, and guards DualShock mode setup. The card log path clears on the first open failure and has one registration in runtime startup. The fast sound path uses 22.05 kHz and SetFormat calls in the playable route occur at session start and shutdown. The scene and model Texture caches retain distinct owners and staging budgets. Filename-only texture matching, multiplayer checksum bypass, global precision flags, new voice limits, and DVD placement were outside these headless comparisons.
 
 ISO SHA-256 for SSAM_001.61 `6a7d439b9f5cd5ec277118f698824cd239251174be00a3bb8804677e204c9ae3` and SSAM_001.62 `9ca17bbe858ea13c097ac59f91b92c8fbed576c83ec7eb69b5c2810ffc4c8902`.
+
+## Local server tick budget per rendered frame 001.64
+
+Built on 001.61 with the original 64-byte collision spheres. Weapon texture retention remained enabled for every arm. A separate controller switch check warmed Colt and knife and measured repeat projection at 2.15–2.35 ms with zero packed reads or decodes.
+
+The 001.61 cap applied to each ServerLoop call and never fired. The 001.64 option caps generation of new local actions at two per rendered frame, across all ServerLoop calls. It drops excess whole ticks before creating their network stream blocks, preserving the normal sequence and acknowledgement path. The cap defaults off.
+
+Two replays per arm restored the same assisted sector 33 checkpoint and fixed the camera. The first potentially mixed window was excluded. The three modes used the same CD, PCSX2 Software and FX Lite at 640×448 480i with null host audio.
+
+| Mode | Windows | Median FPS | Worst sampled frame | Median busy | Median movers | Median world clipping | Authoritative ticks per frame |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original collision and pacing | 14 | 4 | 332 ms | 250 ms | 174.99 ms | 104.99 ms | 3.34 |
+| Plane rejection and sqrtf | 14 | 5 | 304 ms | 213.5 ms | 147.18 ms | 83.51 ms | 2.83 |
+| Plane rejection, sqrtf and tick cap | 13 | 7 | 203 ms | 140 ms | 72.61 ms | 41.24 ms | 2.05 |
+
+Both combined runs confirmed a live cap. It limited 226 and 229 frames and dropped 286 and 289 ticks in the respective sampled intervals. At the same 14 seconds of host time in unlimited PCSX2, the capped arms advanced 28.25–29.70 seconds of game time and the same collision settings without a cap advanced 40.55–41.30 seconds. This is about 29% less simulation progress. The guest accumulated no prediction ticks in the sampled windows. The capped result is a frame-pacing tradeoff and remains experimental. Disassembly confirms sqrt.s in the selected float branches.
+
+SSAM_001.64 ISO SHA-256 `dead1866122d741ca96fa9e19b3cf4a362894c3421cf37108037f40e8c07b8fe`. The ps2-usbhdl dry run identified a 138,200-sector CD. Physical timing and final-level behavior remain unverified.
+
+Two assisted doorway and pool passes per arm isolated the cap with plane rejection and sqrtf on throughout. The doorway worst frame remained about 1.17–1.19 seconds, with 17 packed reads and about 0.78 s in the room phase in all four passes. The cap dropped 130 and 121 ticks in the two enabled doorway and pool passes. Each replay reached the pool camera and shut down cleanly.
