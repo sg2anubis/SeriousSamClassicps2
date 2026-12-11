@@ -93,7 +93,7 @@ public:
 
   // constructor
   CLayerMixer( CBrushShadowMap *pbsm, INDEX iFirstMip, INDEX iLastMip, BOOL bDynamic);
-#ifdef PLATFORM_DREAMCAST
+#if defined(PLATFORM_DREAMCAST) || defined(SSPS2_ROOM_STATIC_SHADOWS)
   CLayerMixer(CBrushShadowMap *pbsm, INDEX iMipmap, ULONG *destination);
 #endif
 
@@ -2704,13 +2704,57 @@ CLayerMixer::CLayerMixer( CBrushShadowMap *pbsm, INDEX iFirstMip, INDEX iLastMip
 }
 
 
-#ifdef PLATFORM_DREAMCAST
+#if defined(PLATFORM_DREAMCAST) || defined(SSPS2_ROOM_STATIC_SHADOWS)
 CLayerMixer::CLayerMixer(CBrushShadowMap *pbsm, INDEX iMipmap, ULONG *destination)
   : lm_bDynamic(FALSE)
 {
   MixOneMipmap(pbsm, iMipmap, destination);
 }
+#endif
 
+#ifdef SSPS2_ROOM_STATIC_SHADOWS
+BOOL CBrushShadowMap::SampleStaticLighting(COLOR& color)
+{
+  const CBrushPolygon& polygon = *GetBrushPolygon();
+  if (polygon.bpo_ulFlags & (BPOF_FULLBRIGHT | BPOF_DYNAMICLIGHTSONLY)) return FALSE;
+  if (GetBakedColor(color)) return TRUE;
+
+  FOREACHINLIST(CBrushShadowLayer, bsl_lnInShadowMap, bsm_lhLayers, it) {
+    const CLightSource* light = it->bsl_plsLightSource;
+    if (!light || light->ls_ulFlags & LSF_DYNAMIC) continue;
+    if (!light->ls_penEntity || light->ls_ulFlags & LSF_NONPERSISTENT || light->ls_penEntity->IsTargetable()
+        || (light->ls_paoLightAnimation && light->ls_paoLightAnimation->GetData())
+        || (light->ls_paoAmbientLightAnimation && light->ls_paoAmbientLightAnimation->GetData())) return FALSE;
+  }
+
+  ULONG samples[64]{};
+  if (sm_iFirstMipLevel < 0 || sm_iLastMipLevel >= 31 || sm_mexWidth <= 0 || sm_mexHeight <= 0) return FALSE;
+  INDEX mip = sm_iFirstMipLevel;
+  for (; mip <= sm_iLastMipLevel; ++mip) {
+    const int64_t size = int64_t(sm_mexWidth >> mip) * (sm_mexHeight >> mip);
+    if (size <= ARRAYCOUNT(samples)) break;
+  }
+  if (mip > sm_iLastMipLevel || !(sm_mexWidth >> mip) || !(sm_mexHeight >> mip)) return FALSE;
+
+  CLayerMixer mixer(this, mip, samples);
+  const INDEX count = mixer.lm_pixPolygonSizeU * mixer.lm_pixPolygonSizeV;
+  if (!count) return FALSE;
+  ULONG sumR = 0, sumG = 0, sumB = 0;
+  for (INDEX y = 0; y < mixer.lm_pixPolygonSizeV; ++y) {
+    for (INDEX x = 0; x < mixer.lm_pixPolygonSizeU; ++x) {
+      UBYTE red, green, blue;
+      ColorToRGB(ByteSwap(samples[y * mixer.lm_pixCanvasSizeU + x]), red, green, blue);
+      sumR += red;
+      sumG += green;
+      sumB += blue;
+    }
+  }
+  color = RGBToColor(sumR / count, sumG / count, sumB / count);
+  return TRUE;
+}
+#endif
+
+#ifdef PLATFORM_DREAMCAST
 INDEX CBrushShadowMap::BakeStaticLighting()
 {
   COLOR cached;

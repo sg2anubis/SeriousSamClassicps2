@@ -457,6 +457,9 @@ public:
 #ifdef PLATFORM_DREAMCAST
   INDEX BakeStaticLighting();
 #endif
+#ifdef SSPS2_ROOM_STATIC_SHADOWS
+  BOOL SampleStaticLighting(COLOR& color);
+#endif
 
   // get number of shadow layers
   INDEX GetShadowLayersCount(void) { return bsm_lhLayers.Count(); };

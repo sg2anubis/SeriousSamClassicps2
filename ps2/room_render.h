@@ -44,12 +44,13 @@ struct BrushMaterialStyle {
   unsigned scroll = 0;
   unsigned clamp = 0;
   unsigned shadowBlend = 0;
+  COLOR staticShade = 0x808080ff;
 
   bool operator==(const BrushMaterialStyle& other) const
   {
     return world == other.world && tint == other.tint && layer == other.layer
       && blend == other.blend && scroll == other.scroll && clamp == other.clamp
-      && shadowBlend == other.shadowBlend;
+      && shadowBlend == other.shadowBlend && staticShade == other.staticShade;
   }
 };
 

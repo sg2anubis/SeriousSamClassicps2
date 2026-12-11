@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if (( $# < 5 || $# > 6 )); then
-    printf 'Usage: %s ELF FIXTURE_DIR OUTPUT_ISO SSAM_000.NN VOLUME_LABEL [LIBRW_LICENSE]\n' "$0" >&2
+    printf 'Usage: %s ELF FIXTURE_DIR OUTPUT_ISO SSAM_NNN.NN VOLUME_LABEL [LIBRW_LICENSE]\n' "$0" >&2
     exit 2
 fi
 
@@ -12,8 +12,8 @@ fixture=$(realpath -e -- "$2")
 iso=$(realpath -m -- "$3")
 disc_id=$4
 volume=$5
-if [[ ! $disc_id =~ ^SSAM_000\.[0-9]{2}$ || ! $volume =~ ^[A-Z0-9_]{1,32}$ ]]; then
-    printf 'Use an SSAM_000.NN disc ID and a 1-32 character uppercase volume label.\n' >&2
+if [[ ! $disc_id =~ ^SSAM_[0-9]{3}\.[0-9]{2}$ || ! $volume =~ ^[A-Z0-9_]{1,32}$ ]]; then
+    printf 'Use an SSAM_NNN.NN disc ID and a 1-32 character uppercase volume label.\n' >&2
     exit 2
 fi
 if [[ -e $iso ]]; then

@@ -859,8 +859,19 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransfo
       if (layerIndex && !alpha && blend != STXF_BLEND_ADD) continue;
       const unsigned shadow = polygon->bpo_ulFlags & BPOF_FULLBRIGHT
           ? 0 : polygon->bpo_bppProperties.bpp_ubShadowBlend;
-      const BrushMaterialStyle style{world, layer.s.bpt_colColor, layerIndex, layer.s.bpt_ubBlend,
+      BrushMaterialStyle style{world, layer.s.bpt_colColor, layerIndex, layer.s.bpt_ubBlend,
                                     layer.s.bpt_ubScroll, layer.s.bpt_ubFlags & 3u, shadow};
+#ifdef SSPS2_ROOM_STATIC_SHADOWS
+      if (!background && layers == BrushLayers::Layered && !layerIndex && world
+          && world->wo_atbTextureBlendings[polygon->bpo_bppProperties.bpp_ubShadowBlend].tb_ubBlendingType
+              == STXF_BLEND_SHADE) {
+        COLOR shade;
+        if (polygon->bpo_smShadowMap.SampleStaticLighting(shade)) {
+          // Round the low-resolution shade to limit material splits.
+          style.staticShade = (shade & 0xf8f8f800u) | CT_OPAQUE;
+        }
+      }
+#endif
       CMappingVectors basis;
       basis.FromPlane_DOUBLE(polygon->bpo_pbplPlane->GetPreciseRelative());
       CMappingVectors mapped;
@@ -983,8 +994,10 @@ static u32 BrushModulation(const BrushMaterialStyle& style)
   }
   UBYTE r, g, b, a;
   ColorToRGBA(color, r, g, b, a);
-  return ((r + 1u) / 2) | (((g + 1u) / 2) << 8)
-      | (((b + 1u) / 2) << 16) | (((a + 1u) / 2) << 24);
+  UBYTE sr, sg, sb;
+  ColorToRGB(style.staticShade, sr, sg, sb);
+  return ((r * sr + 127u) / 255u) | (((g * sg + 127u) / 255u) << 8)
+      | (((b * sb + 127u) / 255u) << 16) | (((a + 1u) / 2) << 24);
 }
 
 bool BindRoomTexture(GSGLOBAL* gs, RoomTexture& material)
