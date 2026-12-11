@@ -174,3 +174,21 @@ The first prototype cached the current vertex color and repacked the geometry as
 At the fixed opening view, the same disc alternated 16 inline draws with 16 REF draws. Both submitted 56 triangles in three kicks, with the expected 48/60 final GIFtag counts. The inline packet rebuilt 11,232 bytes per draw and averaged 40.9 µs of packet construction. REF rebuilt 592 bytes and averaged 5.9 µs of construction, excluding the one-time cache setup, the visibility test and the common Path 3 fence. Measured send-and-drain time was 12.8 µs inline and 12.6 µs with REF. The DMAC still reads the cached vertex bytes. These measurements show reduced EE packing work for one batch. Whole-frame and physical-console gains remain unmeasured.
 
 The exact disc cleared two opening enemies and exited cleanly. Code commit `ddc5d83`. ps2-usbhdl verified 137,738 sectors. ISO SHA-256 `a34a6a87731157e5352826c40a99a287524642a253a1b779446322200528fc20`.
+
+## 001.48 Hatshepsut route test
+
+Tested the shipped 001.48 ISO from code `ddc5d83`, SHA-256 `a34a6a87731157e5352826c40a99a287524642a253a1b779446322200528fc20`, using headless PCSX2 Software, 640×448, 480i, FX Lite. The replay skipped the intro and used controller movement and combat throughout. The harness restored health in emulator memory 40 times. The game logged seven kills, 7,855 rendered gameplay frames, and a clean startup and shutdown. The replay reached the far end of the final chamber but the exit did not open on the attempts made, and `IsGameFinished()` stayed false.
+
+The engine logs one-second samples at five-second game-time intervals. The 99 sampled windows ranged from 3 to 28 FPS, with a 14 FPS median. These are emulator readings.
+
+| Route section | Sampled FPS | Worst observed frame |
+| --- | ---: | ---: |
+| Courtyard and raised terrace | 4–20 | 452 ms |
+| Entering torch corridor | 3–6 | 397 ms |
+| Fighting at the pool door | 5–19 | 458 ms |
+| Pool crossing and far bank | 9–28 | 639 ms |
+| Final chamber fight | 3–12 | 787 ms |
+
+The 639 ms pool window logged six packed texture reads. The 787 ms final-fight window logged two texture decodes, zero packed reads, and elevated entity tick and mover costs. A separate camera-assisted pass recorded 1,256 ms alongside 16 packed reads at the pool door. Profile cold texture reads and decodes separately from final-wave tick and mover costs before extending the VIF1 ramp optimization. Hardware timing and level completion are pending.
+
+VM logs are under `~/codex-work/ssam-librw-experiment/courtyard-build/overnight/release-001.48/` in `retry/run-p295Zr/emu.log` and the directory named in `full-run/current`.

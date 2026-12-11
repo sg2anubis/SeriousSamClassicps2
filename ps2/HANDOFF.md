@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Hatshepsut route test 001.48.** The shipped ISO reached the pool and final chamber with controller movement in headless PCSX2 Software at 640×448, 480i, FX Lite. The harness restored health 40 times, with no position edits in that pass. The game logged seven kills and a clean shutdown. The exit remained unverified and the completion flag was clear. Ninety-nine sampled windows had a 14 FPS median, a 3–28 FPS range, and a 787 ms worst frame. [Route results](docs/EE_HATSHEPSUT_NOTES.md#00148-hatshepsut-route-test)
+
 **VIF1 reference-chain diagnostic 001.48.** The VM branch `ps2-hatshepsut-001.47-vu1-ref` (code `ddc5d83`) caches the ramp's 168 vertices with live storm tint in the draw constants. Sixteen alternating PCSX2 comparisons per path reduced rewritten packet bytes from 11,232 to 592 and EE construction from 40.9 to 5.9 µs. Send/wait time remained about 13 µs. The same ramp tags matched and two opening enemies were killed before a clean exit. The reference path remains opt-in with the VU1 buffer diagnostic. Physical testing is pending. [Disc hash and timings](docs/EE_HATSHEPSUT_NOTES.md)
 
 **Hatshepsut torches and sector stalls 001.37.** Code commit `c166136` is on Ubuntu VM branch `ps2-hatshepsut-001.37`. Authored Fire03 textures now animate on torch models. The renderer also keeps up to eight recent textures across boundaries and reuses the room if the camera leaves zoning then returns to the same sector. In one matched eight-second PCSX2 camera stress test, corridor 33 loaded once on 001.37 and 13 times on 001.36. Sampled windows reached 28–30 FPS with a 50 ms maximum after entry, compared with 3–6 FPS and up to 1,802 ms during repeated loads. The test used an emulator-assisted camera and does not measure combat or hardware. The exact disc rendered the original courtyard ramp through VU1, displayed an animated torch in the corridor, and exited cleanly. ps2-usbhdl checked all 137,737 sectors. ISO SHA-256 `ba3e21b084f375aee1eb75ed61054fae6889d55c78993eb01a1a5cd79d7f0362`. See [the Emotion Engine and timing notes](docs/EE_HATSHEPSUT_NOTES.md).
@@ -88,6 +90,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Reproduce the final fight from the pool exit. Trace entity tick handlers, mover updates, and cold texture work in the 3 FPS window. Repeat the route through the exit and verify level completion.
+
 Compare 001.48 against 001.44 on hardware using the same courtyard view. Profile submission over several static brush batches before extending the cache.
 
 Measure individual first-use texture reads and decodes alongside mover timings through the first enemy wave. Compare 001.40 with 001.37 on hardware before moving further collision math to VU0.
@@ -154,6 +158,7 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 
 ## Log
 
+- Codex. Profiled 001.48 through the final chamber in PCSX2 and documented the exit and frame-time results.
 - Codex. Verified cached ramp geometry and the librw MSCNT continuation with VIF1 source chains in 001.48.
 
 - Codex. Measured mover and world clip cost and verified deferred particle mip evaluation over four disc boots (9856a52).
