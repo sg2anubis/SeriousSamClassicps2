@@ -147,7 +147,7 @@ enum class Projection { Drawn, Clipped, Unavailable };
 
 Projection DrawMesh(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomVertex>& mesh,
                     const CameraTransform& camera,
-                    float nearClip, float depthBase, float depthRange)
+                    float nearClip, float depthBase, float depthRange, u32 modulation)
 {
   const unsigned vertices = mesh.size();
   if (!vertices || vertices > MaxVertices || state == State::Failed) {
@@ -175,7 +175,7 @@ Projection DrawMesh(GSGLOBAL* gs, const RoomTexture& material, const std::vector
   packet[9] = FloatQuad(camera.focal / (gs->Width * 0.5f),
                         camera.focal / (gs->Height * 0.5f), nearClip);
   packet[10] = FloatQuad(1.0f / material.mexWidth, 1.0f / material.mexHeight, depthRange);
-  packet[11] = {{0x80, 0x80, 0x80, 0x80}};
+  packet[11] = {{modulation & 0xff, (modulation >> 8) & 0xff, (modulation >> 16) & 0xff, modulation >> 24}};
   for (unsigned i = 0; i < vertices; ++i) {
     const auto& vertex = mesh[i];
     packet[12 + 2 * i] = FloatQuad(vertex.point(1), vertex.point(2), vertex.point(3));

@@ -67,7 +67,7 @@ bool InView(const CameraTransform& camera, const RoomVertex& vertex,
 
 unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomVertex>& mesh,
               const CameraTransform& camera, float nearClip, float halfX, float halfY,
-              float depthBase, float depthRange, TriangleMask& drawn)
+              float depthBase, float depthRange, u32 modulation, TriangleMask& drawn)
 {
   const unsigned triangles = mesh.size() / 3;
   if (triangles == 0 || triangles > MaxTriangles || state == State::Failed) return 0;
@@ -133,7 +133,7 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomV
       const auto& vertex = mesh[3 * i + corner];
       *write++ = Floats(vertex.point(1), vertex.point(2), vertex.point(3), 0);
       *write++ = Floats(vertex.s * recipWidth, vertex.t * recipHeight, 0, 0);
-      *write++ = {{0x80, 0x80, 0x80, 0x80}};
+      *write++ = {{modulation & 0xff, (modulation >> 8) & 0xff, (modulation >> 16) & 0xff, modulation >> 24}};
       *write++ = {}; // Unlit geometry still has the normal slot in librw's layout.
     }
     chunkVertices += 3;

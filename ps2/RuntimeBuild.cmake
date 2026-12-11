@@ -63,6 +63,7 @@ set(SSPS2_LIBRW_VU_DIR "" CACHE PATH "Directory containing the extracted librw V
 if(SSPS2_RAMP_PATH STREQUAL "librw" AND NOT EXISTS "${SSPS2_LIBRW_VU_DIR}/courtyard_librw_program.h")
   message(FATAL_ERROR "Set SSPS2_LIBRW_VU_DIR to the extracted librw VU program directory")
 endif()
+option(SSPS2_MODEL_VU0 "Apply model placement with a VU0 macro-mode batch" OFF)
 option(SSPS2_COURTYARD_DIRECT16 "Use direct-color courtyard textures for the hardware diagnostic" OFF)
 
 option(SSPS2_CAPTURE_LIBRW_RAMP "Export the opening ramp fixture to PCSX2 host storage" OFF)
@@ -73,7 +74,7 @@ set(SSPS2_COURTYARD_FIXTURE "" CACHE PATH "Directory containing courtyard-data.i
 foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
   add_executable(${target} EXCLUDE_FROM_ALL
     runtime_probe.cpp runtime_render.cpp runtime_models.cpp runtime_hud.cpp
-    runtime_brushes.cpp room_render.cpp "${static_symbols}")
+    runtime_brushes.cpp runtime_particles.cpp room_render.cpp "${static_symbols}")
   add_dependencies(${target} ps2-static-symbols)
   set_target_properties(${target} PROPERTIES SUFFIX ".elf")
   target_include_directories(${target} PRIVATE "${PS2_GENERATED_DIR}")
@@ -91,6 +92,9 @@ foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
   elseif(SSPS2_RAMP_PATH STREQUAL "librw")
     target_compile_definitions(${target} PRIVATE SSPS2_RAMP_LIBRW=1)
     target_include_directories(${target} PRIVATE "${SSPS2_LIBRW_VU_DIR}")
+  endif()
+  if(SSPS2_MODEL_VU0)
+    target_compile_definitions(${target} PRIVATE SSPS2_MODEL_VU0=1)
   endif()
   if(SSPS2_COURTYARD_DIRECT16)
     target_compile_definitions(${target} PRIVATE SSPS2_COURTYARD_DIRECT16=1)

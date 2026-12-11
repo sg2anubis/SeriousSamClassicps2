@@ -8,6 +8,7 @@
 #include <vector>
 
 class CBrushPolygonTexture;
+class CWorld;
 
 struct CameraPlane {
   FLOAT3D normal;
@@ -28,8 +29,28 @@ struct RoomTexture {
   CTFileName filename;
   GSTEXTURE texture{};
   std::unique_ptr<u32, decltype(&free)> pixels{nullptr, free};
+  bool shadeDetail = false;
+  unsigned pixelBytes = 0;
+  unsigned lastUsed = 0;
   float mexWidth = 1.0f;
   float mexHeight = 1.0f;
+};
+
+struct BrushMaterialStyle {
+  const CWorld* world = nullptr;
+  COLOR tint = 0xffffffffu;
+  unsigned layer = 0;
+  unsigned blend = 0;
+  unsigned scroll = 0;
+  unsigned clamp = 0;
+  unsigned shadowBlend = 0;
+
+  bool operator==(const BrushMaterialStyle& other) const
+  {
+    return world == other.world && tint == other.tint && layer == other.layer
+      && blend == other.blend && scroll == other.scroll && clamp == other.clamp
+      && shadowBlend == other.shadowBlend;
+  }
 };
 
 struct DrawSurface {
@@ -38,6 +59,7 @@ struct DrawSurface {
   std::vector<GSPRIMSTQPOINT> vertices;
   bool alphaTest = false;
   std::vector<RoomVertex> centeredMesh;
+  BrushMaterialStyle style;
 };
 
 struct PortalEdge {
@@ -61,6 +83,7 @@ struct RoomScene {
   std::vector<RoomMesh> meshes;
   std::vector<RoomMesh> background;
   std::vector<RoomMesh> models;
+  std::vector<INDEX> visibleSectors;
 };
 
 constexpr int MaxPortalEdges = 8;
@@ -70,12 +93,14 @@ using RoomGraphics = std::unique_ptr<GSGLOBAL, decltype(&gsKit_deinit_global)>;
 using RoomTextureName = const CTFileName* (*)(const CBrushPolygonTexture&);
 enum class RoomDepth { Background, World, ViewModel };
 enum class RoomOutput { Cached, Immediate };
+enum class BrushLayers { Base, Layered, Background };
 
 // Cycles the texture-coordinate hardware diagnostic and names the active mode.
 void CycleUvMode(int direction);
 const char* UvModeLabel();
 void BeginRoomFrame();
 bool RoomUsedVu1Projection();
+unsigned RoomTextureDecodes();
 std::size_t CacheCourtyardRamp(std::vector<DrawSurface>& surfaces, std::size_t bytesAvailable);
 void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
 // Trace lines are also buffered in RAM. Once a path is set, FlushTraceLog
@@ -92,15 +117,20 @@ RoomTexture* FindOrDecodeTexture(const CTFileName& name,
                                  bool preserveAlpha = false);
 std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
                                      std::vector<std::unique_ptr<RoomTexture>>& materials,
-                                     RoomTextureName textureName, bool deferTextures = false);
+                                     RoomTextureName textureName, bool deferTextures = false,
+                                     BrushLayers layers = BrushLayers::Base);
 unsigned ProjectRoom(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
                      const CameraPlane* aperture = nullptr, int apertureCount = 0,
                      RoomDepth layer = RoomDepth::World, float nearClip = 0.12f,
                      RoomOutput output = RoomOutput::Cached);
+void SetRoomDepthWrite(GSGLOBAL* gs, bool enabled);
+unsigned RoomDepthValue(RoomDepth layer, float nearClip, float reciprocalZ);
 void EnsureRoomQueueSpace(GSGLOBAL* gs, std::size_t bytes);
 unsigned DrawRoomSurfaces(GSGLOBAL* gs, std::vector<DrawSurface>& surfaces);
 
 unsigned TextureBytes(const RoomScene& scene);
+bool BindRoomTexture(GSGLOBAL* gs, RoomTexture& material);
+void ReleaseUploadedRoomTextures(std::vector<std::unique_ptr<RoomTexture>>& materials, unsigned budget);
 void ReleaseUploadedRoomTextures(RoomScene& scene);
 void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushTransform& transform,
                     INDEX center, bool usePortals, RoomScene& scene, RoomTextureName textureName,

@@ -32,8 +32,15 @@ void RuntimeBrushes::Reset()
   cachedMeshBytes = 0;
 }
 
+void RuntimeBrushes::TrimTextures()
+{
+  constexpr unsigned BrushStagingBudget = 192 * 1024;
+  ReleaseUploadedRoomTextures(materials, BrushStagingBudget);
+}
+
 unsigned RuntimeBrushes::Project(CBrushSector& sector, const CameraTransform& camera,
-                                 RoomTextureName textureName)
+                                 RoomTextureName textureName,
+                                 const std::vector<INDEX>& visibleSectors)
 {
   constexpr std::size_t maxCachedMeshBytes = 512 * 1024;
   FLOATmatrix3D identity;
@@ -42,9 +49,22 @@ unsigned RuntimeBrushes::Project(CBrushSector& sector, const CameraTransform& ca
   const float horizontal = graphics->Width * 0.5f / camera.focal;
   const float vertical = graphics->Height * 0.5f / camera.focal;
   unsigned triangles = 0;
-  FOREACHDSTOFSRC(sector.bsc_rsEntities, CEntity, en_rdSectors, entity)
-    if (entity->GetRenderType() != CEntity::RT_BRUSH
-        || (entity->en_ulFlags & (ENF_ZONING | ENF_BACKGROUND | ENF_DELETED | ENF_HIDDEN))) continue;
+  localBrushes.clear();
+  const auto collect = [&](CBrushSector& source) {
+    FOREACHDSTOFSRC(source.bsc_rsEntities, CEntity, en_rdSectors, entity)
+      if (entity->GetRenderType() == CEntity::RT_BRUSH
+          && !(entity->en_ulFlags & (ENF_ZONING | ENF_BACKGROUND | ENF_DELETED | ENF_HIDDEN))
+          && std::find(localBrushes.begin(), localBrushes.end(), &*entity) == localBrushes.end()) {
+        localBrushes.push_back(&*entity);
+      }
+    ENDFOR
+  };
+  collect(sector);
+  const auto& worldSectors = sector.bsc_pbmBrushMip->bm_pbrBrush->br_penEntity->GetWorld()->wo_baBrushes.ba_apbsc;
+  for (const INDEX index : visibleSectors) {
+    if (index != sector.bsc_iInWorld) collect(*worldSectors[index]);
+  }
+  for (CEntity* entity : localBrushes) {
     CBrush3D* const brush = entity->GetBrush();
     if (!brush || brush->br_lhBrushMips.IsEmpty()) continue;
     CBrushMip* const mip = brush->GetFirstMip();
@@ -70,7 +90,7 @@ unsigned RuntimeBrushes::Project(CBrushSector& sector, const CameraTransform& ca
     std::vector<DrawSurface> transientSurfaces;
     if (cached == brushes.end()) {
       for (INDEX i = 0; i < mip->bm_abscSectors.Count(); ++i) {
-        auto batch = LoadSurfaces(mip->bm_abscSectors[i], local, materials, textureName, true);
+        auto batch = LoadSurfaces(mip->bm_abscSectors[i], local, materials, textureName, true, BrushLayers::Layered);
         transientSurfaces.insert(transientSurfaces.end(), std::make_move_iterator(batch.begin()),
                         std::make_move_iterator(batch.end()));
       }
@@ -152,6 +172,6 @@ unsigned RuntimeBrushes::Project(CBrushSector& sector, const CameraTransform& ca
       : ProjectRoom(graphics, localCamera, *surfaces, nullptr, 0,
                                            RoomDepth::World, 0.12f, RoomOutput::Immediate);
     triangles += projected;
-  ENDFOR
+  }
   return triangles;
 }

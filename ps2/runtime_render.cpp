@@ -2,15 +2,20 @@
 #include "experiments/librw/courtyard-capture.h"
 #endif
 #include <GameMP/StdAfx.h>
+#define DECL_DLL
+#include <Entities/Camera.h>
+#undef DECL_DLL
 
 #include <Engine/Base/Input.h>
 #include <Engine/Brushes/Brush.h>
+#include <Engine/Entities/EntityProperties.h>
 #include <Engine/Math/Geometry.h>
 #include <Engine/Network/Network.h>
 #include <Engine/World/World.h>
 
 #include "runtime_render.h"
 #include "runtime_models.h"
+#include "runtime_particles.h"
 #include "runtime_hud.h"
 #include "DataPath.h"
 #include "runtime_brushes.h"
@@ -71,18 +76,57 @@ public:
     if (!usePortals || !backgroundViewer) return;
     const auto eye = FLOATtoDOUBLE(backgroundViewer->GetPlacement().pl_PositionVector);
     const auto& sectors = world.wo_baBrushes.ba_apbsc;
+    const auto ownerOf = [](const CBrushSector& sector) {
+      return sector.bsc_pbmBrushMip->bm_pbrBrush->br_penEntity;
+    };
+    const auto isBackground = [&](const CBrushSector& sector) {
+      const auto* owner = ownerOf(sector);
+      return owner && (owner->en_ulFlags & ENF_BACKGROUND)
+        && !(owner->en_ulFlags & (ENF_DELETED | ENF_HIDDEN))
+        && sector.bsc_pbmBrushMip == sector.bsc_pbmBrushMip->bm_pbrBrush->GetFirstMip();
+    };
+    std::vector<CBrushSector*> connected;
     for (INDEX i = 0; i < sectors.Count(); ++i) {
-      auto& sector = *sectors[i];
-      auto* brush = sector.bsc_pbmBrushMip->bm_pbrBrush;
-      const auto* owner = brush->br_penEntity;
-      if (!owner || !(owner->en_ulFlags & ENF_BACKGROUND)
-          || (owner->en_ulFlags & (ENF_DELETED | ENF_HIDDEN))
-          || sector.bsc_pbmBrushMip != brush->GetFirstMip()
-          || !sector.bsc_bspBSPTree.bt_pbnRoot
-          || sector.bsc_bspBSPTree.TestSphere(eye, 0.01) < 0) continue;
-      const RoomBrushTransform transform{owner->GetPlacement().pl_PositionVector, owner->GetRotationMatrix()};
-      scene.background.push_back({i, LoadSurfaces(sector, transform, scene.materials, EngineTextureName, true)});
+      auto* sector = sectors[i];
+      if (isBackground(*sector) && sector->bsc_bspBSPTree.bt_pbnRoot
+          && sector->bsc_bspBSPTree.TestSphere(eye, 0.01) >= 0) connected.push_back(sector);
     }
+    const auto seeds = connected.size();
+    // Sky volumes can be split into bands. The viewer's own sector may
+    // contain only a thin strip around the horizon.
+    for (std::size_t i = 0; i < connected.size(); ++i) {
+      FOREACHINSTATICARRAY(connected[i]->bsc_abpoPolygons, CBrushPolygon, polygon) {
+        if (!(polygon->bpo_ulFlags & BPOF_PORTAL)) continue;
+        FOREACHDSTOFSRC(polygon->bpo_rsOtherSideSectors, CBrushSector, bsc_rdOtherSidePortals, next)
+          if (isBackground(*next)
+              && std::find(connected.begin(), connected.end(), &*next) == connected.end()) {
+            connected.push_back(&*next);
+          }
+        ENDFOR
+      }
+    }
+    if (!connected.empty()) {
+      scene.background.push_back({connected.front()->bsc_iInWorld, {}});
+      auto& surfaces = scene.background.back().surfaces;
+      for (auto* sector : connected) {
+        const auto* owner = ownerOf(*sector);
+        const RoomBrushTransform transform{owner->GetPlacement().pl_PositionVector, owner->GetRotationMatrix()};
+        for (auto& surface : LoadSurfaces(*sector, transform, scene.materials, EngineTextureName,
+                                          true, BrushLayers::Background)) {
+          surfaces.push_back(std::move(surface));
+        }
+      }
+      const auto drawOrder = [&](const DrawSurface& surface) {
+        const unsigned blend = world.wo_atbTextureBlendings[surface.style.blend].tb_ubBlendingType;
+        if (blend != STXF_BLEND_ALPHA && blend != STXF_BLEND_ADD) return 0u;
+        return surface.style.layer + 1;
+      };
+      std::stable_sort(surfaces.begin(), surfaces.end(), [&](const DrawSurface& left, const DrawSurface& right) {
+        return drawOrder(left) < drawOrder(right);
+      });
+    }
+    TraceRoom("SSPS2 SKY: %u connected sectors from %u viewer sectors",
+              static_cast<unsigned>(connected.size()), static_cast<unsigned>(seeds));
   }
 
   void SetSector(CBrushSector* sector)
@@ -129,7 +173,7 @@ public:
         current->bsc_iInWorld, scene, throughPortal,
         usePortals ? RoomOutput::Immediate : RoomOutput::Cached);
     if (usePortals) {
-      brushTriangles = brushes.Project(*current, camera, EngineTextureName);
+      brushTriangles = brushes.Project(*current, camera, EngineTextureName, scene.visibleSectors);
 #if defined(SSPS2_CAPTURE_LIBRW_COURTYARD)
       if (capture) EndCourtyardCapture();
 #endif
@@ -137,6 +181,13 @@ public:
     }
     return triangles;
   }
+
+  unsigned ProjectParticles(CWorld& world, CEntity& viewer, CEntity& player, const CPlacement3D& view, float focal)
+  {
+    return particles.Draw(world, viewer, player, view, focal, scene.visibleSectors, backgroundViewer);
+  }
+
+  double TakeModelTransformSeconds() { return models.TakeTransformSeconds(); }
 
   unsigned ProjectViewModel(CPlayer& player)
   {
@@ -176,7 +227,12 @@ public:
     const CTimerValue waitStart = _pTimer->GetHighPrecisionTimer();
     gsKit_sync_flip(gs);
     vsyncWaitSeconds += (_pTimer->GetHighPrecisionTimer() - waitStart).GetSeconds();
-    if (usePortals) ReleaseUploadedRoomTextures(scene);
+    if (usePortals) {
+      ReleaseUploadedRoomTextures(scene);
+      particles.TrimTextures();
+      brushes.TrimTextures();
+      ReleaseUploadedRoomTextures(viewModel.materials, 96 * 1024);
+    }
     gsKit_TexManager_nextFrame(gs);
     return hudTriangles;
   }
@@ -202,6 +258,8 @@ private:
       }
     }
     brushes.Reset();
+    particles.Reset();
+    scene.visibleSectors.clear();
     scene.meshes.clear();
     scene.background.clear();
     scene.models.clear();
@@ -220,6 +278,7 @@ private:
   INDEX activeWeapon = -1;
   RuntimeModels models;
   RuntimeHud hud{graphics.get()};
+  RuntimeParticles particles{graphics.get()};
   RuntimeBrushes brushes{graphics.get()};
 };
 
@@ -291,6 +350,7 @@ void PlayLoadedSession(CGame& game)
   unsigned frames = 0;
   unsigned portalFrames = 0;
   unsigned backgroundFrames = 0;
+  unsigned particleFrames = 0;
   unsigned modelFrames = 0;
   unsigned brushFrames = 0;
   unsigned viewModelFrames = 0;
@@ -298,6 +358,8 @@ void PlayLoadedSession(CGame& game)
   unsigned reloads = 0;
   CTimerValue fpsStart = _pTimer->GetHighPrecisionTimer();
   unsigned fpsFrames = 0;
+  unsigned decodesAtWindowStart = RoomTextureDecodes();
+  double roomSeconds = 0, particleSeconds = 0, gameSeconds = 0, soundSeconds = 0;
   unsigned fps = 0;
   CTimerValue lastFrame = fpsStart;
   unsigned worstFrameMs = 0;
@@ -316,18 +378,32 @@ void PlayLoadedSession(CGame& game)
   while (game.gm_bGameOn) {
     _pTimer->HandleTimerHandlers();
     bool loadCheckpoint = _pShell->GetINDEX("gam_bQuickLoad") != 0;
-    if (loadCheckpoint && PS2IsDiscPath(_fnmApplicationPath)
-        && !FileExists(game.GetQuickSaveName(FALSE))) {
+    bool restarted = false;
+    if (loadCheckpoint && !FileExists(game.GetQuickSaveName(FALSE))) {
       _pShell->SetINDEX("gam_bQuickLoad", 0);
       loadCheckpoint = false;
-      TraceRoom("SSPS2 PLAY: no checkpoint on memory card");
+      auto* input = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
+      auto* player = input ? static_cast<CPlayer*>(_pNetwork->GetLocalPlayerEntity(input)) : nullptr;
+      if (player && player->GetHealth() <= 0) {
+        const CTFileName world = _pNetwork->ga_World.wo_fnmFileName;
+        auto properties = *static_cast<const CSessionProperties*>(_pNetwork->GetSessionProperties());
+        renderer.ResetWorld();
+        previousSector = -1;
+        TraceRoom("SSPS2 PLAY: restarting level after death without a checkpoint");
+        if (!game.NewGame(world, world, properties)) throw "could not restart the local game";
+        restarted = true;
+      } else {
+        TraceRoom("SSPS2 PLAY: no checkpoint available");
+      }
     }
     if (loadCheckpoint) {
       renderer.ResetWorld();
       previousSector = -1;
       TraceRoom("SSPS2 PLAY: loading checkpoint");
     }
+    const CTimerValue gameStart = _pTimer->GetHighPrecisionTimer();
     game.GameMainLoop();
+    const CTimerValue gameEnd = _pTimer->GetHighPrecisionTimer();
     if (loadCheckpoint) {
       if (!game.gm_bGameOn) throw "could not load the checkpoint";
       ++reloads;
@@ -358,44 +434,75 @@ void PlayLoadedSession(CGame& game)
     CPlacement3D view;
     player->GetLerpedAbsoluteViewPlacement(view);
     CEntity* viewer = player->GetViewEntity();
+    float viewFocal = focal;
+    COLOR cameraFade = 0;
+    bool widescreen = false;
     if (player->m_penCamera != nullptr) {
-      viewer = player->m_penCamera.ep_pen;
-      view = viewer->GetLerpedPlacement();
+      auto* sceneCamera = static_cast<CCamera*>(player->m_penCamera.ep_pen);
+      viewer = sceneCamera;
+      view = sceneCamera->GetLerpedPlacement();
+      const float fov = Lerp(sceneCamera->m_fLastFOV, sceneCamera->m_fFOV, _pTimer->GetLerpFactor());
+      viewFocal = renderer.Graphics()->Width * 0.5f
+                / std::tan(Clamp(fov, 1.0f, 160.0f) * 3.14159265f / 360.0f);
+      const float ratio = sceneCamera->m_tmDelta > 0.001f
+        ? (_pTimer->GetLerpedCurrentTick() - sceneCamera->m_tmAtMarker) / sceneCamera->m_tmDelta : 0;
+      cameraFade = LerpColor(sceneCamera->m_colFade0, sceneCamera->m_colFade1, Clamp(ratio, 0.0f, 1.0f));
+      widescreen = sceneCamera->m_bWideScreen;
     }
     if (!viewer) viewer = player;
+    const CTimerValue soundStart = _pTimer->GetHighPrecisionTimer();
     player->ListenFromEntity(viewer, view);
     _pSound->UpdateSounds();
     _pSound->MixSounds();
+    const CTimerValue soundEnd = _pTimer->GetHighPrecisionTimer();
 
     CWorld& world = *viewer->GetWorld();
+    if (world.wo_pecWorldBaseClass && world.wo_pecWorldBaseClass->ec_pdecDLLClass
+        && world.wo_pecWorldBaseClass->ec_pdecDLLClass->dec_OnWorldRender) {
+      world.wo_pecWorldBaseClass->ec_pdecDLLClass->dec_OnWorldRender(&world);
+    }
     renderer.SetWorld(world);
     auto* const sector = FindCameraSector(*viewer, view.pl_PositionVector);
     renderer.SetSector(sector);
     FLOATmatrix3D rotation;
     MakeRotationMatrixFast(rotation, view.pl_OrientationAngle);
     const CameraTransform camera{view.pl_PositionVector, FLOAT3D(1, 0, 0) * rotation,
-                                 FLOAT3D(0, 1, 0) * rotation, FLOAT3D(0, 0, -1) * rotation, focal};
+                                 FLOAT3D(0, 1, 0) * rotation, FLOAT3D(0, 0, -1) * rotation, viewFocal};
     BeginRoomFrame();
     renderer.BeginFrame(world.wo_colBackground);
     unsigned throughPortal, background, modelTriangles, brushTriangles;
+    const CTimerValue roomStart = _pTimer->GetHighPrecisionTimer();
     const unsigned triangles = renderer.Project(camera, viewer, throughPortal, background,
                                                 modelTriangles, brushTriangles,
                                                 player->m_penCamera ? player : nullptr);
     if (brushTriangles > 0 && brushFrames++ == 0) {
       TraceRoom("SSPS2 PLAY: first detail brush frame rendered %u triangles", brushTriangles);
     }
+    const CTimerValue particleStart = _pTimer->GetHighPrecisionTimer();
+    const unsigned particleTriangles = renderer.ProjectParticles(world, *viewer, *player, view, viewFocal);
+    if (particleTriangles && particleFrames++ == 0) {
+      TraceRoom("SSPS2 PLAY: first world particle frame rendered %u triangles", particleTriangles);
+    }
+    const CTimerValue particleEnd = _pTimer->GetHighPrecisionTimer();
     const unsigned viewTriangles = renderer.ProjectViewModel(*player);
     const CTimerValue now = _pTimer->GetHighPrecisionTimer();
     const auto frameMs = static_cast<unsigned>((now - lastFrame).GetSeconds() * 1000.0 + 0.5);
     lastFrame = now;
-    if (loadCheckpoint || player->m_penCamera != nullptr) {
+    if (loadCheckpoint || restarted || player->m_penCamera != nullptr) {
       fpsStart = now;
       fpsFrames = 0;
       fps = 0;
       worstFrameMs = 0;
       vsyncWait = 0;
+      roomSeconds = particleSeconds = gameSeconds = soundSeconds = 0;
+      decodesAtWindowStart = RoomTextureDecodes();
+      renderer.TakeModelTransformSeconds();
     } else {
       ++fpsFrames;
+      gameSeconds += (gameEnd - gameStart).GetSeconds();
+      soundSeconds += (soundEnd - soundStart).GetSeconds();
+      roomSeconds += (particleStart - roomStart).GetSeconds();
+      particleSeconds += (particleEnd - particleStart).GetSeconds();
       worstFrameMs = std::max(worstFrameMs, frameMs);
       const double elapsed = (now - fpsStart).GetSeconds();
       if (elapsed >= 1.0) {
@@ -403,28 +510,42 @@ void PlayLoadedSession(CGame& game)
         busyMs = static_cast<unsigned>(std::max(0.0, elapsed - vsyncWait) * 1000.0 / fpsFrames + 0.5);
         vsyncWait = 0;
         worstFrameMsShown = worstFrameMs;
-        // One line every 5 seconds for hardware logs (serial today, PS2Link later).
+        const double transformSeconds = renderer.TakeModelTransformSeconds();
+        // Log every five seconds for hardware logs (serial today, PS2Link later).
         if (++statsSeconds % 5 == 0) {
           TraceRoom("SSPS2 STATS: %u fps, worst %u ms, busy %u ms, %u triangles, sector %ld, %s, heap %ld B",
                     fps, worstFrameMs, busyMs, triangles, static_cast<long>(sector ? sector->bsc_iInWorld : -1),
                     UvModeLabel(), static_cast<long>(mallinfo().uordblks));
+          TraceRoom("SSPS2 PROFILE: room/models %u us, model transform %u us, particles %u us, %u texture decodes in %u frames",
+                    static_cast<unsigned>(roomSeconds * 1000000.0 / fpsFrames),
+                    static_cast<unsigned>(transformSeconds * 1000000.0 / fpsFrames),
+                    static_cast<unsigned>(particleSeconds * 1000000.0 / fpsFrames),
+                    RoomTextureDecodes() - decodesAtWindowStart, fpsFrames);
+          TraceRoom("SSPS2 CPU: game %u us, sound %u us",
+                    static_cast<unsigned>(gameSeconds * 1000000.0 / fpsFrames),
+                    static_cast<unsigned>(soundSeconds * 1000000.0 / fpsFrames));
         }
         if (statsSeconds % 60 == 0 && FlushTraceLog()) lastFrame = _pTimer->GetHighPrecisionTimer();
         fpsFrames = 0;
         worstFrameMs = 0;
         fpsStart = now;
+        roomSeconds = particleSeconds = gameSeconds = soundSeconds = 0;
+        decodesAtWindowStart = RoomTextureDecodes();
       }
     }
-    RuntimeHudView hudView{*player, view, focal, fps};
+    RuntimeHudView hudView{*player, view, viewFocal, fps};
     hudView.worstFrameMs = worstFrameMsShown;
     hudView.busyMs = busyMs;
     hudView.diagnostic = UvModeLabel();
     hudView.vu1Projection = RoomUsedVu1Projection();
-    const unsigned hudTriangles = renderer.EndFrame(player->m_penCamera == nullptr ? &hudView : nullptr);
+    hudView.cinematic = player->m_penCamera != nullptr;
+    hudView.widescreen = widescreen;
+    hudView.fade = cameraFade;
+    const unsigned hudTriangles = renderer.EndFrame(&hudView);
     vsyncWait += renderer.TakeVsyncWait();
     health = static_cast<long>(player->GetHealth());
     kills = static_cast<long>(player->m_psLevelStats.ps_iKills);
-    if (hudTriangles > 0 && hudFrames++ == 0) {
+    if (!hudView.cinematic && hudTriangles > 0 && hudFrames++ == 0) {
       TraceRoom("SSPS2 PLAY: in-game HUD rendered %u triangles", hudTriangles);
     }
     if (throughPortal > 0) ++portalFrames;

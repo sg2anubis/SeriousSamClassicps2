@@ -286,10 +286,11 @@ extern void gfxFlushElements(void);
 extern void gfxFlushQuads(void);
 
 #ifdef PS2_RUNTIME_UI
-// The PS2 runtime installs this sink only while drawing the engine's 2D UI.
+// The PS2 runtime installs this sink while drawing UI or world particles.
 extern void (*gfxPS2DrawTriangles)(INDEX count, const INDEX_T*, const GFXVertex*,
                                    const GFXTexCoord*, const GFXColor*);
 extern CTextureData* gfxPS2QuadTexture;
+extern INDEX gfxPS2ParticleBlend;
 #endif
 
 

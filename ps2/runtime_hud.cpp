@@ -95,6 +95,15 @@ public:
   }
 };
 
+void DrawCenterMessage(CDrawPort& drawPort, const CPlayer& player, const GSGLOBAL& gs)
+{
+  if (_pTimer->CurrentTick() >= player.m_tmCenterMessageEnd || player.m_strCenterMessage == "") return;
+  drawPort.SetFont(_pfdDisplayFont);
+  drawPort.SetTextScaling(static_cast<float>(gs.Width) / 640.0f);
+  drawPort.SetTextAspect(1.0f);
+  drawPort.PutTextCXY(player.m_strCenterMessage, gs.Width * 0.5f, gs.Height * 0.85f, C_WHITE | 0xdd);
+}
+
 } // namespace
 
 RuntimeHud::~RuntimeHud()
@@ -107,11 +116,30 @@ RuntimeHud::~RuntimeHud()
 unsigned RuntimeHud::Draw(const RuntimeHudView& view)
 {
   CPlayer& player = view.player;
-  if (!player.m_penWeapons) return 0;
+  if (!view.cinematic && !player.m_penWeapons) return 0;
   CRaster raster(graphics->Width, graphics->Height, 0);
   HudDrawContext context{graphics, materials};
   HudDrawScope scope(context);
   auto& drawPort = raster.ra_MainDrawPort;
+  if (view.cinematic) {
+    const int barHeight = (graphics->Height - graphics->Width * 9 / 16) / 2;
+    if (view.widescreen && barHeight >= 5) {
+      EnsureRoomQueueSpace(graphics, 128);
+      const u64 black = GS_SETREG_RGBAQ(0, 0, 0, 0x80, 0);
+      gsKit_prim_sprite(graphics, 0, 0, graphics->Width, barHeight, 65535, black);
+      gsKit_prim_sprite(graphics, 0, graphics->Height - barHeight,
+                        graphics->Width, graphics->Height, 65535, black);
+    }
+    if (view.fade & CT_AMASK) {
+      UBYTE red, green, blue, alpha;
+      ColorToRGBA(view.fade, red, green, blue, alpha);
+      EnsureRoomQueueSpace(graphics, 64);
+      gsKit_prim_sprite(graphics, 0, 0, graphics->Width, graphics->Height, 65535,
+                        GS_SETREG_RGBAQ(red, green, blue, (alpha + 1) / 2, 0));
+    }
+    DrawCenterMessage(drawPort, player, *graphics);
+    return context.triangles;
+  }
   if (player.GetFlags() & ENF_ALIVE) {
     CPerspectiveProjection3D projection;
     const float width = graphics->Width;
@@ -124,6 +152,7 @@ unsigned RuntimeHud::Draw(const RuntimeHudView& view)
     static_cast<CPlayerWeapons&>(*player.m_penWeapons).RenderCrosshair(projection, &drawPort, placement);
   }
   DrawHUD(&player, &drawPort, FALSE);
+  DrawCenterMessage(drawPort, player, *graphics);
   if (view.fps || view.diagnostic) {
     CTString timing, video;
     timing.PrintF("%u FPS  %u MS MAX  %u MS BUSY", view.fps, view.worstFrameMs, view.busyMs);

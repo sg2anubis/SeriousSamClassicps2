@@ -116,6 +116,9 @@ INDEX Particle_GetDrawPortID(void)
 
 void Particle_PrepareTexture( CTextureObject *pto, enum ParticleBlendType pbt)
 {
+#ifdef PS2_RUNTIME_UI
+  if (gfxPS2DrawTriangles) gfxPS2ParticleBlend = pbt;
+#endif
   // determine blend type
   switch( pbt) {
   case PBT_BLEND:

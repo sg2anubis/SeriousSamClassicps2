@@ -55,6 +55,12 @@ inline Box Measure(const std::vector<u16>& colors, const u16* counts, unsigned b
   return box;
 }
 
+// GS CSM1 swaps logical CLUT index bits 3 and 4.
+constexpr unsigned ClutSlot(unsigned index)
+{
+  return (index & ~0x18u) | ((index & 8u) << 1) | ((index & 16u) >> 1);
+}
+
 inline void Quantize(const u16* input, unsigned count, u8* indices, u32* clut)
 {
   constexpr unsigned colorCount = 1 << 15;
@@ -105,9 +111,7 @@ inline void Quantize(const u16* input, unsigned count, u8* indices, u32* clut)
     const unsigned r = (sum[0] + box.population / 2) / box.population;
     const unsigned g = (sum[1] + box.population / 2) / box.population;
     const unsigned b = (sum[2] + box.population / 2) / box.population;
-    // GS CSM1 swaps the logical index's bits 3 and 4 in the uploaded CLUT.
-    const unsigned slot = (i & ~0x18u) | ((i & 8u) << 1) | ((i & 16u) >> 1);
-    clut[slot] = 0x80000000u | (r << 3) | (g << 11) | (b << 19);
+    clut[ClutSlot(i)] = 0x80000000u | (r << 3) | (g << 11) | (b << 19);
   }
   for (unsigned i = 0; i < count; ++i) indices[i] = lookup[input[i] & (colorCount - 1)];
 }

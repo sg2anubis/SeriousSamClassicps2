@@ -3,6 +3,10 @@
 #include <Engine/Base/ListIterator.inl>
 #include <Engine/Brushes/Brush.h>
 #include <Engine/Graphics/Texture.h>
+#include <Engine/Entities/Entity.h>
+#include <Engine/World/World.h>
+#include <Engine/World/WorldSettings.h>
+#include <Engine/Graphics/RenderScene.h>
 #include <Engine/Templates/BSP.h>
 #include <Engine/Templates/BSP_internal.h>
 #include <Engine/Templates/StaticArray.cpp>
@@ -49,9 +53,14 @@ constexpr int MaxClippedVertices = 3 + 5 + MaxAperturePlanes;
 constexpr int ForegroundDepth = 128;
 constexpr int ViewModelDepth = 64512;
 constexpr unsigned MaxTextureSide = 128;
+constexpr unsigned TextureStagingBudget = 160 * 1024;
+unsigned roomFrame = 0;
+unsigned textureDecodes = 0;
 
 void DecodeTexture(RoomTexture& material, bool preserveAlpha)
 {
+  const bool firstDecode = material.texture.Width == 0;
+  ++textureDecodes;
   CTFileStream source;
   source.Open_t(material.filename);
   source.ExpectID_t("TVER");
@@ -82,12 +91,22 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
   material.mexHeight = info.height;
   texture.Width = Min(width, MaxTextureSide);
   texture.Height = Min(height, MaxTextureSide);
-  const bool indexed = texture.PSM == GS_PSM_T8;
+  const bool quantizeColor = texture.PSM == GS_PSM_T8 && !material.shadeDetail;
   texture.Filter = GS_FILTER_LINEAR;
-  const auto bytes = gsKit_texture_size(texture.Width, texture.Height, indexed ? GS_PSM_CT16 : texture.PSM);
-  material.pixels.reset(static_cast<u32*>(memalign(128, bytes)));
+  const auto bytes = gsKit_texture_size(texture.Width, texture.Height, quantizeColor ? GS_PSM_CT16 : texture.PSM);
+  const unsigned clutBytes = material.shadeDetail ? gsKit_texture_size(16, 16, GS_PSM_CT32) : 0;
+  material.pixels.reset(static_cast<u32*>(memalign(128, bytes + clutBytes)));
   if (!material.pixels) throw "could not allocate decoded room texture";
+  material.pixelBytes = bytes + clutBytes;
   texture.Mem = material.pixels.get();
+  if (material.shadeDetail) {
+    texture.ClutPSM = GS_PSM_CT32;
+    auto* palette = reinterpret_cast<u32*>(reinterpret_cast<u8*>(material.pixels.get()) + bytes);
+    for (unsigned i = 0; i < 256; ++i) palette[courtyard::ClutSlot(i)] = std::min(i, 128u) << 24;
+    texture.Clut = palette;
+    if (firstDecode) TraceRoom("SSPS2 DETAIL: %s indexed alpha uses %u bytes",
+                               static_cast<const char*>(material.filename), material.pixelBytes);
+  }
   const unsigned stepX = width / texture.Width;
   const unsigned stepY = height / texture.Height;
   const unsigned sourcePixelBytes = version == 3 ? 2 : (alpha ? 4 : 3);
@@ -103,7 +122,13 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
       const unsigned index = x * stepX;
       const ULONG pixel = version == 4 ? rgba[index] : DecodeTextureV3Pixel(packed[index], alpha);
       const unsigned destination = y * texture.Width + x;
-      if (preserveAlpha) {
+      if (material.shadeDetail) {
+        // GS ALPHA darkens the destination with a source-alpha mask.
+        // The palette stores every opacity the GS can use.
+        const int luma = (54 * (pixel & 0xffu) + 183 * ((pixel >> 8) & 0xffu)
+                         + 19 * ((pixel >> 16) & 0xffu)) >> 8;
+        reinterpret_cast<u8*>(material.pixels.get())[destination] = std::max(0, 128 - luma);
+      } else if (preserveAlpha) {
         const ULONG opacity = alpha ? ((pixel >> 24) + 1u) / 2u : 0x80u;
         material.pixels.get()[destination] = (pixel & 0x00ffffffu) | (opacity << 24);
       } else {
@@ -116,7 +141,7 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
       source.Seek_t((stepY - 1) * width * sourcePixelBytes, CTStream::SD_CUR);
     }
   }
-  if (indexed) {
+  if (quantizeColor) {
     texture.ClutPSM = GS_PSM_CT32;
     const unsigned texBytes = gsKit_texture_size(texture.Width, texture.Height, texture.PSM);
     const unsigned clutBytes = gsKit_texture_size(16, 16, texture.ClutPSM);
@@ -131,10 +156,11 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
     material.pixels = std::move(indexedPixels);
     texture.Mem = material.pixels.get();
     texture.Clut = palette;
-    TraceRoom("COURTYARD CLUT: %s vram=%u direct=%u", static_cast<const char*>(material.filename),
+    material.pixelBytes = texBytes + clutBytes;
+    if (firstDecode) TraceRoom("COURTYARD CLUT: %s vram=%u direct=%u", static_cast<const char*>(material.filename),
               texBytes + clutBytes, gsKit_texture_size(texture.Width, texture.Height, GS_PSM_CT16));
   }
-  TraceRoom("SSPS2 ROOM: texture %s %ux%u", static_cast<const char*>(material.filename),
+  if (firstDecode) TraceRoom("SSPS2 ROOM: texture %s %ux%u", static_cast<const char*>(material.filename),
         static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height));
 }
 
@@ -159,6 +185,13 @@ CameraVertex Interpolate(const CameraVertex& a, const CameraVertex& b, float t)
 int ClipTriangle(CameraVertex* vertices, float nearClip, float horizontalHalfTangent, float verticalHalfTangent,
                  const CameraPlane* aperture, int apertureCount)
 {
+  if (!apertureCount) {
+    const auto inView = [&](const CameraVertex& v) {
+      return v.z >= nearClip && std::fabs(v.x) <= v.z * horizontalHalfTangent
+          && std::fabs(v.y) <= v.z * verticalHalfTangent;
+    };
+    if (inView(vertices[0]) && inView(vertices[1]) && inView(vertices[2])) return 3;
+  }
   int count = 3;
   for (int plane = 0; plane < 5 + apertureCount; ++plane) {
     const auto distanceToPlane = [&](const CameraVertex& v) {
@@ -319,9 +352,9 @@ constexpr UvMode librwRampMode{1024, true, false, "LIBRW UV 1024"};
 #endif
 
 template <typename Vertex>
-void RecenterRepeats(Vertex* vertices, int count, float width, float height, const UvMode& mode)
+void RecenterRepeats(Vertex* vertices, int count, float width, float height, const UvMode& mode, unsigned clamp = 0)
 {
-  if (!mode.recenter) return;
+  if (!mode.recenter || clamp == (BPTF_CLAMPU | BPTF_CLAMPV)) return;
   float minS = vertices[0].s, minT = vertices[0].t, maxS = minS, maxT = minT;
   for (int i = 1; i < count; ++i) {
     minS = std::min(minS, vertices[i].s);
@@ -334,8 +367,8 @@ void RecenterRepeats(Vertex* vertices, int count, float width, float height, con
   const float shiftT = mode.centered ? floorf((minT + maxT) * 0.5f / height + 0.5f) * height
                                      : floorf(minT / height) * height;
   for (int i = 0; i < count; ++i) {
-    vertices[i].s -= shiftS;
-    vertices[i].t -= shiftT;
+    if (!(clamp & BPTF_CLAMPU)) vertices[i].s -= shiftS;
+    if (!(clamp & BPTF_CLAMPV)) vertices[i].t -= shiftT;
   }
 }
 
@@ -445,6 +478,12 @@ bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* materia
 void BeginRoomFrame()
 {
   roomUsedVu1Projection = false;
+  ++roomFrame;
+}
+
+unsigned RoomTextureDecodes()
+{
+  return textureDecodes;
 }
 
 bool RoomUsedVu1Projection()
@@ -649,23 +688,27 @@ CameraTransform MakeRoomCamera(GSGLOBAL* gs, const FLOAT3D& eye, float heading, 
 namespace {
 
 RoomTexture* FindRoomTexture(const CTFileName& name,
-                             std::vector<std::unique_ptr<RoomTexture>>& materials, bool preserveAlpha)
+                             std::vector<std::unique_ptr<RoomTexture>>& materials, bool preserveAlpha,
+                             bool shadeDetail = false)
 {
 #if defined(SSPS2_COURTYARD_DIRECT16)
-  const auto format = preserveAlpha ? GS_PSM_CT32 : GS_PSM_CT16;
+  const auto format = shadeDetail ? GS_PSM_T8 : preserveAlpha ? GS_PSM_CT32 : GS_PSM_CT16;
   if (stricmp(name, "Textures/Levels/Hatshepsut/Floor1.tex") == 0) {
     TraceRoom("SSPS2 TEXTURE DIAGNOSTIC: ramp uses direct 16-bit color");
   }
 #else
-  const auto format = preserveAlpha ? GS_PSM_CT32 :
+  const auto format = shadeDetail ? GS_PSM_T8 : preserveAlpha ? GS_PSM_CT32 :
       (courtyard::UsesPalette(name) ? GS_PSM_T8 : GS_PSM_CT16);
 #endif
   const auto existing = std::find_if(materials.begin(), materials.end(),
-      [&](const std::unique_ptr<RoomTexture>& m) { return m->filename == name && m->texture.PSM == format; });
+      [&](const std::unique_ptr<RoomTexture>& m) {
+        return m->filename == name && m->texture.PSM == format && m->shadeDetail == shadeDetail;
+      });
   if (existing != materials.end()) return existing->get();
   auto material = std::make_unique<RoomTexture>();
   material->filename = name;
   material->texture.PSM = format;
+  material->shadeDetail = shadeDetail;
   materials.push_back(std::move(material));
   return materials.back().get();
 }
@@ -683,33 +726,64 @@ RoomTexture* FindOrDecodeTexture(const CTFileName& name,
 
 std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
                                       std::vector<std::unique_ptr<RoomTexture>>& materials,
-                                     RoomTextureName textureName, bool deferTextures)
+                                      RoomTextureName textureName, bool deferTextures,
+                                      BrushLayers layers)
 {
   std::vector<DrawSurface> surfaces;
-  FOREACHINSTATICARRAY(room.bsc_abpoPolygons, CBrushPolygon, polygon) {
-    if (polygon->bpo_ulFlags & (BPOF_INVISIBLE | BPOF_PORTAL)
-        || polygon->bpo_aiTriangleElements.Count() < 3) continue;
-    const CBrushPolygonTexture& layer = polygon->bpo_abptTextures[0];
-    const auto* name = textureName(layer);
-    if (!name) continue;
-    CMappingVectors basis;
-    basis.FromPlane_DOUBLE(polygon->bpo_pbplPlane->GetPreciseRelative());
-    RoomTexture* const material = deferTextures ? FindRoomTexture(*name, materials, false)
-                                                : FindOrDecodeTexture(*name, materials);
-    auto surface = std::find_if(surfaces.begin(), surfaces.end(),
-                                [&](const DrawSurface& s) { return s.material == material; });
-    if (surface == surfaces.end()) {
-      surfaces.push_back({material, {}, {}});
-      surface = surfaces.end() - 1;
-    }
-    for (INDEX element = 0; element + 2 < polygon->bpo_aiTriangleElements.Count(); element += 3) {
-      for (int i = 0; i < 3; ++i) {
-        const INDEX index = polygon->bpo_aiTriangleElements[element + i];
-        const FLOAT3D point = DOUBLEtoFLOAT(polygon->bpo_apbvxTriangleVertices[index]->GetPreciseRelative());
-        MEX2D uv;
-        layer.GetMapping().GetTextureCoordinates(basis, point, uv);
-        surface->mesh.push_back({point * transform.rotation + transform.position,
-                                 static_cast<float>(uv(1)), static_cast<float>(uv(2))});
+  auto* owner = room.bsc_pbmBrushMip->bm_pbrBrush->br_penEntity;
+  const auto* world = owner ? owner->GetWorld() : nullptr;
+  const bool background = layers == BrushLayers::Background;
+  const unsigned layerCount = world && layers != BrushLayers::Base ? 3 : 1;
+  for (unsigned layerIndex = 0; layerIndex < layerCount; ++layerIndex) {
+    FOREACHINSTATICARRAY(room.bsc_abpoPolygons, CBrushPolygon, polygon) {
+      const ULONG flags = polygon->bpo_ulFlags;
+      const bool skyPortal = background && (flags & BPOF_TRANSLUCENT);
+      if ((flags & BPOF_INVISIBLE) || ((flags & BPOF_PORTAL) && !skyPortal)
+          || polygon->bpo_aiTriangleElements.Count() < 3) continue;
+      const auto& layer = polygon->bpo_abptTextures[layerIndex];
+      const auto* name = textureName(layer);
+      if (!name) continue;
+      const unsigned blend = world ? world->wo_atbTextureBlendings[layer.s.bpt_ubBlend].tb_ubBlendingType : 0;
+      const bool shadeDetail = blend == STXF_BLEND_SHADE && layerIndex
+        && stricmp(*name, "Textures/Levels/Hatshepsut/Rocks01.tex") == 0;
+      const bool alpha = blend == STXF_BLEND_ALPHA || shadeDetail;
+      if (layerIndex && !alpha && blend != STXF_BLEND_ADD) continue;
+      const unsigned shadow = polygon->bpo_ulFlags & BPOF_FULLBRIGHT
+          ? 0 : polygon->bpo_bppProperties.bpp_ubShadowBlend;
+      const BrushMaterialStyle style{world, layer.s.bpt_colColor, layerIndex, layer.s.bpt_ubBlend,
+                                    layer.s.bpt_ubScroll, layer.s.bpt_ubFlags & 3u, shadow};
+      CMappingVectors basis;
+      basis.FromPlane_DOUBLE(polygon->bpo_pbplPlane->GetPreciseRelative());
+      CMappingVectors mapped;
+      const bool engineMapping = background || layerIndex || style.clamp;
+      if (engineMapping) layer.GetMapping().MakeMappingVectors(basis, mapped);
+      RoomTexture* const material = FindRoomTexture(*name, materials, alpha, shadeDetail);
+      if (!deferTextures && !material->pixels && !material->texture.Vram) DecodeTexture(*material, alpha);
+      auto surface = std::find_if(surfaces.begin(), surfaces.end(), [&](const DrawSurface& s) {
+        return s.material == material && s.style == style;
+      });
+      if (surface == surfaces.end()) {
+        surfaces.push_back({material, {}, {}});
+        surface = surfaces.end() - 1;
+        surface->style = style;
+      }
+      for (INDEX element = 0; element + 2 < polygon->bpo_aiTriangleElements.Count(); element += 3) {
+        for (int i = 0; i < 3; ++i) {
+          const INDEX index = polygon->bpo_aiTriangleElements[element + i];
+          const FLOAT3D point = DOUBLEtoFLOAT(polygon->bpo_apbvxTriangleVertices[index]->GetPreciseRelative());
+          float s, t;
+          if (engineMapping) {
+            const FLOAT3D offset = point - mapped.mv_vO;
+            s = (offset % mapped.mv_vU) * 1024.0f;
+            t = (offset % mapped.mv_vV) * 1024.0f;
+          } else {
+            MEX2D uv;
+            layer.GetMapping().GetTextureCoordinates(basis, point, uv);
+            s = uv(1);
+            t = uv(2);
+          }
+          surface->mesh.push_back({point * transform.rotation + transform.position, s, t});
+        }
       }
     }
   }
@@ -744,9 +818,10 @@ void SetSurfaceAlphaTest(GSGLOBAL* gs, bool enabled)
   gsKit_set_test(gs, enabled ? GS_ATEST_ON : GS_ATEST_OFF);
 }
 
-bool BindRoomTexture(GSGLOBAL* gs, RoomTexture& material)
+bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
 {
   auto& texture = material.texture;
+  material.lastUsed = roomFrame;
   if (!material.pixels && !texture.Vram) DecodeTexture(material, texture.PSM == GS_PSM_CT32);
   EnsureRoomQueueSpace(gs, 0);
   const bool uploaded = gsKit_TexManager_bind(gs, &texture) != 0;
@@ -762,6 +837,60 @@ void SubmitRoomVertices(GSGLOBAL* gs, GSTEXTURE& texture, int count,
 }
 
 } // namespace
+
+static void WriteGsRegister(GSGLOBAL* gs, u64 reg, u64 value)
+{
+  EnsureRoomQueueSpace(gs, 32);
+  auto* packet = reinterpret_cast<u64*>(gsKit_heap_alloc(gs, 1, 16, GIF_AD));
+  *packet++ = GIF_TAG_AD(1);
+  *packet++ = GIF_AD;
+  *packet++ = value;
+  *packet++ = reg;
+}
+
+void SetRoomDepthWrite(GSGLOBAL* gs, bool enabled)
+{
+  WriteGsRegister(gs, GS_ZBUF_1 + gs->PrimContext,
+                  GS_SETREG_ZBUF(gs->ZBuffer / 8192, gs->PSMZ, !enabled));
+}
+
+static void SetBrushClamp(GSGLOBAL* gs, unsigned clamp)
+{
+  gs->Clamp->WMS = clamp & BPTF_CLAMPU ? GS_CMODE_CLAMP : GS_CMODE_REPEAT;
+  gs->Clamp->WMT = clamp & BPTF_CLAMPV ? GS_CMODE_CLAMP : GS_CMODE_REPEAT;
+  WriteGsRegister(gs, GS_CLAMP_1 + gs->PrimContext,
+      GS_SETREG_CLAMP(gs->Clamp->WMS, gs->Clamp->WMT, 0, 0, 0, 0));
+}
+
+static u32 BrushModulation(const BrushMaterialStyle& style)
+{
+  COLOR color = style.tint;
+  if (style.world) {
+    color = MulColors(color, style.world->wo_atbTextureBlendings[style.blend].tb_colMultiply);
+    if (style.shadowBlend) {
+      const COLOR shadow = style.world->wo_atbTextureBlendings[style.shadowBlend].tb_colMultiply;
+      color = MulColors(color, shadow | CT_OPAQUE);
+    }
+  }
+  UBYTE r, g, b, a;
+  ColorToRGBA(color, r, g, b, a);
+  return ((r + 1u) / 2) | (((g + 1u) / 2) << 8)
+      | (((b + 1u) / 2) << 16) | (((a + 1u) / 2) << 24);
+}
+
+bool BindRoomTexture(GSGLOBAL* gs, RoomTexture& material)
+{
+  return BindRoomTextureImpl(gs, material);
+}
+
+unsigned RoomDepthValue(RoomDepth layer, float nearClip, float reciprocalZ)
+{
+  const unsigned base = layer == RoomDepth::Background ? 1
+      : layer == RoomDepth::ViewModel ? ViewModelDepth : ForegroundDepth;
+  const unsigned limit = layer == RoomDepth::Background ? ForegroundDepth - 1
+      : layer == RoomDepth::ViewModel ? 65535 : ViewModelDepth - 1;
+  return base + static_cast<unsigned>(Clamp(nearClip * reciprocalZ, 0.0f, 1.0f) * (limit - base));
+}
 
 static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
                      const CameraPlane* aperture, int apertureCount,
@@ -783,9 +912,30 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
   GSPRIMSTQPOINT batch[VerticesPerBatch];
   for (auto& surface : surfaces) {
     RoomTexture& material = *surface.material;
+    if (surface.mesh.empty()) continue;
+    const auto& style = surface.style;
+    const u32 modulation = BrushModulation(style);
+    const unsigned blend = style.world ? style.world->wo_atbTextureBlendings[style.blend].tb_ubBlendingType
+                                       : style.blend;
+    const bool alphaBlend = blend == STXF_BLEND_ALPHA || material.shadeDetail;
+    const bool addBlend = blend == STXF_BLEND_ADD;
+    if ((alphaBlend && !(modulation >> 24)) || (addBlend && !(modulation & 0x00ffffffu))) continue;
+    bool styleBound = false;
+    const auto bindStyle = [&] {
+      if (styleBound) return;
+      styleBound = true;
+      if (style.clamp) SetBrushClamp(gs, style.clamp);
+      if (alphaBlend || addBlend) {
+        SetRoomDepthWrite(gs, false);
+        gs->PrimAlphaEnable = GS_SETTING_ON;
+        gsKit_set_primalpha(gs, alphaBlend ? GS_SETREG_ALPHA(0, 1, 0, 1, 0)
+                                         : GS_SETREG_ALPHA(0, 2, 2, 1, 0x80), GS_SETTING_OFF);
+      }
+    };
     int used = 0;
     bool bound = false;
-    const bool useCourtyard = courtyardRamp && IsCourtyardRampFloor(surface);
+    const bool useCourtyard = courtyardRamp && IsCourtyardRampFloor(surface)
+        && !style.scroll && !style.clamp && !alphaBlend && !addBlend;
     const bool useBaked = useCourtyard && uvMode == 0 && !surface.centeredMesh.empty();
     const auto& mesh = useBaked ? surface.centeredMesh : surface.mesh;
 #if defined(SSPS2_RAMP_LIBRW)
@@ -803,7 +953,7 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
       BindRoomTexture(gs, material);
       bound = true;
       TraceRampRepeats(surface);
-      if (courtyard_xgkick::DrawMesh(gs, material, mesh, camera, nearClip, depthBase, depthRange)
+      if (courtyard_xgkick::DrawMesh(gs, material, mesh, camera, nearClip, depthBase, depthRange, modulation)
           == courtyard_xgkick::Projection::Drawn) {
         roomUsedVu1Projection = true;
         if (useBaked) {
@@ -825,7 +975,7 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
       bound = true;
       TraceRampRepeats(surface);
       const unsigned count = courtyard_librw::Draw(gs, material, mesh, camera,
-          nearClip, horizontalHalfTangent, verticalHalfTangent, depthBase, depthRange, librwDrawn);
+          nearClip, horizontalHalfTangent, verticalHalfTangent, depthBase, depthRange, modulation, librwDrawn);
       if (count) {
         roomUsedVu1Projection = true;
         triangles += count;
@@ -838,6 +988,7 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
 #endif
     const auto submit = [&]() {
       if (!bound) {
+        bindStyle();
         BindRoomTexture(gs, material);
         if (surface.alphaTest) SetSurfaceAlphaTest(gs, true);
         bound = true;
@@ -848,6 +999,11 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
         SubmitRoomVertices(gs, material.texture, used, batch);
       used = 0;
     };
+    float invWidth = 0.0f;
+    float invHeight = 0.0f;
+    float maxRepeats = 0.0f;
+    const CMappingDefinition* scroll = style.scroll && style.world
+        ? &style.world->wo_attTextureTransformations[style.scroll].tt_mdTransformation : nullptr;
     for (std::size_t element = 0; element < mesh.size(); element += 3) {
 #if defined(SSPS2_RAMP_LIBRW)
       if (element / 3 < librwDrawn.size() && librwDrawn[element / 3]) continue;
@@ -860,16 +1016,27 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
 #else
         const FLOAT3D v = camera.ToCamera(vertex.point - camera.eye);
 #endif
-        vertices[i] = {v(1), v(2), v(3), vertex.s, vertex.t};
+        const float s = scroll ? vertex.s * scroll->md_fUoS + vertex.t * scroll->md_fUoT
+                                 - scroll->md_fUOffset * 1024.0f : vertex.s;
+        const float t = scroll ? vertex.s * scroll->md_fVoS + vertex.t * scroll->md_fVoT
+                                 - scroll->md_fVOffset * 1024.0f : vertex.t;
+        vertices[i] = {v(1), v(2), v(3), s, t};
       }
       const int count = ClipTriangle(vertices, nearClip, horizontalHalfTangent,
                                      verticalHalfTangent, aperture, apertureCount);
       if (count < 3) continue;
-      if (!material.texture.Width) DecodeTexture(material, material.texture.PSM == GS_PSM_CT32);
-      if (courtyardRamp) TraceRampRepeats(surface);
+      if (invWidth == 0.0f) {
+        if (!material.texture.Width) DecodeTexture(material, material.texture.PSM == GS_PSM_CT32);
+        invWidth = 1.0f / material.mexWidth;
+        invHeight = 1.0f / material.mexHeight;
+        // Clamped axes cannot produce repeated coordinates outside the GS limit.
+        maxRepeats = useBaked || style.clamp == (BPTF_CLAMPU | BPTF_CLAMPV)
+            ? 0.0f : MaxRepeatsFor(material.texture, mode);
+        if (courtyardRamp) TraceRampRepeats(surface);
+      }
       const auto emit = [&](CameraVertex* corners) {
         if (!useBaked) {
-          RecenterRepeats(corners, 3, material.mexWidth, material.mexHeight, mode);
+          RecenterRepeats(corners, 3, material.mexWidth, material.mexHeight, mode, style.clamp);
         }
         GSPRIMSTQPOINT projected[3];
         for (int i = 0; i < 3; ++i) {
@@ -879,8 +1046,9 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
           const float y = gs->Height * 0.5f - camera.focal * v.y * q;
           const int depth = depthBase + static_cast<int>(Clamp(nearClip * q, 0.0f, 1.0f) * depthRange);
           projected[i].xyz2 = vertex_to_XYZ2(gs, x, y, depth);
-          projected[i].rgbaq = color_to_RGBAQ(0x80, 0x80, 0x80, 0x80, q);
-          projected[i].stq = vertex_to_STQ(v.s * q / material.mexWidth, v.t * q / material.mexHeight);
+          projected[i].rgbaq = color_to_RGBAQ(modulation & 0xff, (modulation >> 8) & 0xff,
+                                             (modulation >> 16) & 0xff, modulation >> 24, q);
+          projected[i].stq = vertex_to_STQ(v.s * q * invWidth, v.t * q * invHeight);
         }
         for (const auto& vertex : projected) {
           if (output == RoomOutput::Immediate) {
@@ -892,10 +1060,13 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
         if (output == RoomOutput::Immediate && used == VerticesPerBatch) submit();
         ++triangles;
       };
-      const float maxRepeats = useBaked ? 0.0f : MaxRepeatsFor(material.texture, mode);
       for (int i = 1; i + 1 < count; ++i) {
         CameraVertex corners[3] = {vertices[0], vertices[i], vertices[i + 1]};
-        if (maxRepeats > 0.0f) {
+        const float spanS = std::max({corners[0].s, corners[1].s, corners[2].s})
+                          - std::min({corners[0].s, corners[1].s, corners[2].s});
+        const float spanT = std::max({corners[0].t, corners[1].t, corners[2].t})
+                          - std::min({corners[0].t, corners[1].t, corners[2].t});
+        if (maxRepeats > 0.0f && (spanS * invWidth > maxRepeats || spanT * invHeight > maxRepeats)) {
           SubdivideByRepeats(corners, material.mexWidth, material.mexHeight, maxRepeats, emit);
         } else {
           emit(corners);
@@ -904,6 +1075,13 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
     }
     if (used != 0) submit();
     if (bound && surface.alphaTest) SetSurfaceAlphaTest(gs, false);
+    if (styleBound) {
+      if (style.clamp) SetBrushClamp(gs, 0);
+      if (alphaBlend || addBlend) {
+        SetRoomDepthWrite(gs, true);
+        gs->PrimAlphaEnable = GS_SETTING_OFF;
+      }
+    }
   }
   return triangles;
 }
@@ -942,25 +1120,39 @@ unsigned TextureBytes(const RoomScene& scene)
 {
   unsigned bytes = 0;
   for (const auto& m : scene.materials) {
-    if (m->pixels) bytes += gsKit_texture_size(m->texture.Width, m->texture.Height, m->texture.PSM);
+    if (m->pixels) bytes += m->pixelBytes;
   }
   return bytes;
 }
 
-void ReleaseUploadedRoomTextures(RoomScene& scene)
+void ReleaseUploadedRoomTextures(std::vector<std::unique_ptr<RoomTexture>>& materials, unsigned budget)
 {
-  bool waited = false;
-  for (const auto& material : scene.materials) {
-    if (!material->pixels || !material->texture.Vram) continue;
-    // Texture packets reference EE pixels until the GIF DMA finishes.
-    if (!waited) {
-      dmaKit_wait_fast();
-      waited = true;
-    }
+  unsigned bytes = 0;
+  for (const auto& material : materials) if (material->pixels) bytes += material->pixelBytes;
+  if (bytes <= budget) return;
+  // Keep recently used copies in EE RAM so that GS evictions need not
+  // reopen and decode assets from the much slower disc or host filesystem.
+  std::vector<RoomTexture*> cached;
+  for (const auto& material : materials) {
+    if (material->pixels && material->lastUsed) cached.push_back(material.get());
+  }
+  std::stable_sort(cached.begin(), cached.end(), [](const RoomTexture* left, const RoomTexture* right) {
+    return left->lastUsed < right->lastUsed;
+  });
+  unsigned remaining = bytes;
+  if (!cached.empty()) dmaKit_wait_fast();
+  for (auto* material : cached) {
+    if (remaining <= budget) break;
+    remaining -= material->pixelBytes;
     material->texture.Mem = nullptr;
     material->texture.Clut = nullptr;
     material->pixels.reset();
   }
+}
+
+void ReleaseUploadedRoomTextures(RoomScene& scene)
+{
+  ReleaseUploadedRoomTextures(scene.materials, TextureStagingBudget);
 }
 
 void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushTransform& transform,
@@ -999,7 +1191,7 @@ void LoadRoomRegion(GSGLOBAL* gs, const CBrushArchive& archive, const RoomBrushT
                                    [&](const RoomMesh& item) { return item.sector == sector; });
     if (mesh == scene.meshes.end()) {
       scene.meshes.push_back({sector, LoadSurfaces(*archive.ba_apbsc[sector], transform, scene.materials,
-                                                  textureName, deferTextures)});
+          textureName, deferTextures, usePortals ? BrushLayers::Layered : BrushLayers::Base)});
     }
   }
   if (usePortals) {
@@ -1013,14 +1205,17 @@ unsigned ProjectRoomRegion(GSGLOBAL* gs, const CameraTransform& camera, INDEX ce
                            RoomScene& scene, unsigned& throughPortal, RoomOutput output)
 {
   throughPortal = 0;
+  scene.visibleSectors.clear();
   for (auto& mesh : scene.meshes) {
     for (auto& surface : mesh.surfaces) surface.vertices.clear();
   }
   const auto project = [&](INDEX sector, const CameraPlane* planes, int count) {
     auto mesh = std::find_if(scene.meshes.begin(), scene.meshes.end(),
                              [&](const RoomMesh& room) { return room.sector == sector; });
-    return mesh == scene.meshes.end() ? 0u : ProjectRoom(gs, camera, mesh->surfaces, planes, count,
-                                                       RoomDepth::World, 0.12f, output);
+    if (mesh == scene.meshes.end()) return 0u;
+    if (std::find(scene.visibleSectors.begin(), scene.visibleSectors.end(), sector)
+        == scene.visibleSectors.end()) scene.visibleSectors.push_back(sector);
+    return ProjectRoom(gs, camera, mesh->surfaces, planes, count, RoomDepth::World, 0.12f, output);
   };
   const unsigned origin = project(center, nullptr, 0);
   const float horizontal = gs->Width * 0.5f / camera.focal;

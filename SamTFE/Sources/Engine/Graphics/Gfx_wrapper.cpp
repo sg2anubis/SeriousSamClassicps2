@@ -576,6 +576,7 @@ __extern void AddQuadElements( const INDEX ctQuads)
 void (*gfxPS2DrawTriangles)(INDEX, const INDEX_T*, const GFXVertex*,
                             const GFXTexCoord*, const GFXColor*) = NULL;
 CTextureData* gfxPS2QuadTexture = NULL;
+INDEX gfxPS2ParticleBlend = -1;
 #endif
 
 // helper function for flushers

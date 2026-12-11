@@ -287,6 +287,9 @@ void Particles_ViewerLocal(CEntity *penView)
       // Dreamcast: 22x22 drops over about the same area instead of 32x32
       // (~480 lines instead of ~1024; rain cost ~20 ms a frame)
       Particles_Rain( penView, 1.75f, 22, fStormFactor, ptdRainMap, boxRainMap);
+#elif defined(PLATFORM_PS2)
+      // Cover the same 40 m square with fewer heightmap and projection samples.
+      Particles_Rain( penView, 2.5f, 16, fStormFactor, ptdRainMap, boxRainMap);
 #else
       Particles_Rain( penView, 1.25f, 32, fStormFactor, ptdRainMap, boxRainMap);
 #endif
@@ -1881,6 +1884,8 @@ void RenderOneLightningBranch( FLOAT3D vSrc, FLOAT3D vDst, FLOAT fPath,
   // Dreamcast: 5 knees per branch instead of 10 - about half the line
   // segments (lightning cost 6-10 ms a frame in the Hatshepsut storm)
   FLOAT fKneeLen = fLen/5.0f;
+#elif defined(PLATFORM_PS2)
+  const FLOAT fKneeLen = fLen / (fPower > 0.5f ? 8.0f : 5.0f);
 #else
   FLOAT fKneeLen = fLen/10.0f;
 #endif
@@ -1888,11 +1893,19 @@ void RenderOneLightningBranch( FLOAT3D vSrc, FLOAT3D vDst, FLOAT fPath,
   BOOL bRenderInProgress = TRUE;
   FLOAT fPassedTime = fTimeNow-fTimeStart;
   INDEX ctBranches=0.0f;
-  INDEX ctMaxBranches = 3.0f;
+#if defined(PLATFORM_PS2)
+  const INDEX ctMaxBranches = 2;
+#else
+  const INDEX ctMaxBranches = 3;
+#endif
   INDEX ctKnees=0.0f;
   
   FLOAT fTimeKiller = Clamp( 
     (-1.0f/(LIGHTNING_LIFE_TIME-LIGHTNING_DEATH_START)*(fPassedTime-LIGHTNING_DEATH_START)+1), 0.0f, 1.0f);
+
+#if defined(PLATFORM_PS2)
+  if (fTimeKiller <= 0 || fLen <= 0) return;
+#endif
 
   while(bRenderInProgress)
   {
@@ -1907,7 +1920,11 @@ void RenderOneLightningBranch( FLOAT3D vSrc, FLOAT3D vDst, FLOAT fPath,
     }
     else
     {
+#if defined(PLATFORM_PS2)
+      vZ /= fLen;
+#else
       vZ.Normalize();
+#endif
       // get two normal vectors
       FLOAT3D vX;
       if (Abs(vZ(2))>0.5)
@@ -1931,7 +1948,11 @@ void RenderOneLightningBranch( FLOAT3D vSrc, FLOAT3D vDst, FLOAT fPath,
       iRnd = (iRnd+1) % CT_MAX_PARTICLES_TABLE;
       // see if we will spawn new branch of lightning
       FLOAT fRnd = ((1-ctBranches/ctMaxBranches)*ctKnees)*afStarsPositions[iRnd][0];
-      if( (fRnd < 2.0f) && (fPower>0.25f) )
+      if( (fRnd < 2.0f) && (fPower>0.25f)
+#if defined(PLATFORM_PS2)
+          && ctBranches < ctMaxBranches
+#endif
+        )
       {
         ctBranches++;
         FLOAT3D vNewDirection = (vRenderDest-vSrc).Normalize();

@@ -14,6 +14,9 @@ struct RuntimeHudView {
   unsigned busyMs = 0;
   const char* diagnostic = nullptr;
   bool vu1Projection = false;
+  bool cinematic = false;
+  bool widescreen = false;
+  COLOR fade = 0;
 };
 
 class RuntimeHud {
