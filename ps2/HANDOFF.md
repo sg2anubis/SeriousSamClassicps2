@@ -22,6 +22,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 **Playable Hatshepsut 001.07.** Code commit `3df4f4d` is on the Ubuntu VM's `ps2-hatshepsut-001.07` branch. The .96 librw ramp path remains selected. The build keeps the authored brush shading and adds sky flares, camera-facing model effects, extra native textures, and recovery from fragmented texture allocations. The exact PCSX2 software-renderer disc run rendered the full intro and the first fight, including 42 submitted triangles on a cinematic bolt and 50 on a gameplay bolt. The combat route recorded two kills. A separate run completed nine combat passes and three restarts. The ps2-usbhdl parser verified all 137,731 CD sectors. ISO SHA-256 `372a1380a5138759304d39f3d2e5e4ade5ca15c358014d4d738be714e572b125`. Physical console verification is pending.
 
+**Playable Hatshepsut 001.13.** Code commit `254220b` is on the Ubuntu VM's `ps2-hatshepsut-001.13` branch. It uses the 001.07 visuals and reads each aligned native texture payload directly. Two paired PCSX2 comparisons of the read path took 1.25–1.48 seconds after input-ready, compared with 2.64–2.95 seconds with buffered reads. The exact 001.13 software disc run passed the unskipped intro and reached two kills. The stress route completed nine combat passes and three restarts. The TechTest runtime probe rendered 166 triangles with four textures. All three startup modes reached gameplay and the formatted virtual card wrote the build log. The ps2-usbhdl parser verified the 137,731-sector CD. ISO SHA-256 `dec8f0616b63fb143fb34935ebd781bcf7129c70ddc196eb34fb6bb2cf96e3fe`. Physical console verification is pending.
+
 ### Original renderer and video tests
 
 **Bug:** perspective texture streaks on the first stone ramp in the Hatshepsut courtyard. They appear on a real PS2 but never in PCSX2, in both GIF submission paths, with indexed and direct 16-bit textures.
@@ -74,7 +76,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Boot 001.07 with the same console display mode and storage source as .96. Let the intro play through the daylight and storm, then walk up the ramp to the first Rocketmen. Record the FPS and MAX frame time while facing the ramp and during the fight. The game writes its log to `mc0:/SSAM/SSPS2LOG.TXT` when available. Compare three positions in the same run before choosing more VU1 work. The opening courtyard is the current verification route.
+Boot 001.13 with the same console display mode and storage source as .96. Let the intro play through the daylight and storm, then walk up the ramp to the first Rocketmen. Record the FPS and MAX frame time while facing the ramp and during the fight. The game writes its log to `mc0:/SSAM/SSPS2LOG.TXT` when available. Compare three positions in the same run before choosing more VU1 work. The opening courtyard is the current verification route.
 
 ### Earlier hardware comparisons
 
@@ -108,7 +110,7 @@ cmake -S ps2 -B ps2/build \
   -DSSPS2_USE_ROOM_TEXTURE_PACK=ON -DSSPS2_ROOM_STATIC_SHADOWS=ON \
   -DPS2_VORBIS_PREFIX="$HOME/codex-work/ps2-vorbis-script-M9aU95/prefix"
 cmake --build ps2/build --target serioussam-ps2 --parallel
-ps2/pack-courtyard-iso.sh ps2/build/serioussam-ps2.elf "$FIXTURE" ps2/out/ssam-NEXT.iso SSAM_001.07 SSAM_001_07 "$LIBRW_LICENSE"
+ps2/pack-courtyard-iso.sh ps2/build/serioussam-ps2.elf "$FIXTURE" ps2/out/ssam-NEXT.iso SSAM_001.13 SSAM_001_13 "$LIBRW_LICENSE"
 PCSX2_MEDIA=disc PCSX2_FAST_SMOKE=1 PCSX2_PLAY_SMOKE=hatshepsut \
   bash ps2/run-pcsx2-headless.sh "$BIOS" ps2/out/ssam-NEXT.iso /tmp/ssam-runs \
   'SSPS2 RUNTIME: PASS' 'SSPS2 PLAY: first-person model rendered'
@@ -130,6 +132,7 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 
 ## Log
 
+- 2026-12-11, Codex. 001.13 uses direct texture payload reads and passed the full intro, combat restarts, video modes and virtual memory-card log (254220b).
 - 2026-12-11, Codex. 001.07 restored authored sky flares and camera-facing effects, verified cinematic and gameplay lightning, expanded the native texture pack, and stress-tested Hatshepsut on the VM (3df4f4d).
 - 2026-12-11 – Codex restored Hatshepsut sky, materialization, lightning and visible enemies in .98. Verified the ISO in PCSX2 and added the EE research notes.
 
