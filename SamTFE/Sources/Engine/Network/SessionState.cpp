@@ -580,12 +580,19 @@ cannot be processed in this tick.
 guarantee that they are not freed from memory.
 */
 
+#ifdef PS2_RUNTIME_UI
+CTimerValue ps2MoverTime(static_cast<__int64>(0));
+#endif
+
 // do physics for a game tick
 void CSessionState::HandleMovers(void)
 {
 #ifdef PLATFORM_DREAMCAST
   DCPhaseScope dcPhase(DC_PHASE_MOVERS);
   DCCountMove(DC_MOVE_PASSES);
+#endif
+#ifdef PS2_RUNTIME_UI
+  const auto moverStart = _pTimer->GetHighPrecisionTimer();
 #endif
   _pfPhysicsProfile.StartTimer(CPhysicsProfile::PTI_HANDLEMOVERS);
 
@@ -700,6 +707,9 @@ void CSessionState::HandleMovers(void)
   CEntity::HandleSentEvents();
 
   _pfPhysicsProfile.StopTimer(CPhysicsProfile::PTI_HANDLEMOVERS);
+#ifdef PS2_RUNTIME_UI
+  ps2MoverTime += _pTimer->GetHighPrecisionTimer() - moverStart;
+#endif
 }
 
 // do thinking for a game tick

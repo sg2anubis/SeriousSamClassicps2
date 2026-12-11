@@ -36,6 +36,10 @@
 #include <algorithm>
 #include <cmath>
 
+extern CTimerValue ps2MoverTime;
+extern CTimerValue ps2WorldClipTime;
+extern unsigned ps2WorldClipCalls;
+
 namespace {
 
 const CTFileName* EngineTextureName(const CBrushPolygonTexture& layer)
@@ -722,6 +726,9 @@ void PlayLoadedSession(CGame& game)
       decodesAtWindowStart = RoomTextureDecodes();
       packReadsAtWindowStart = RoomTexturePackReads();
       renderer.TakeModelTransformSeconds();
+      ps2MoverTime.Clear();
+      ps2WorldClipTime.Clear();
+      ps2WorldClipCalls = 0;
     } else {
       ++fpsFrames;
       particleTrianglesPerWindow += particleTriangles;
@@ -751,6 +758,10 @@ void PlayLoadedSession(CGame& game)
                     static_cast<unsigned>(gameSeconds * 1000000.0 / fpsFrames),
                     static_cast<unsigned>(soundSeconds * 1000000.0 / fpsFrames),
                     RoomTexturePackReads() - packReadsAtWindowStart);
+          TraceRoom("SSPS2 MOVERS: %u us per frame, world clips %u us per frame, %u clips in %u frames",
+                    static_cast<unsigned>(ps2MoverTime.GetSeconds() * 1000000.0 / fpsFrames),
+                    static_cast<unsigned>(ps2WorldClipTime.GetSeconds() * 1000000.0 / fpsFrames),
+                    ps2WorldClipCalls, fpsFrames);
           TraceRoom("SSPS2 TICK HANDLERS: %u us per frame",
                     static_cast<unsigned>(tickHandlerSeconds * 1000000.0 / fpsFrames));
           TraceRoom("SSPS2 FX PROFILE: %s, %u particle triangles per frame",
@@ -761,6 +772,9 @@ void PlayLoadedSession(CGame& game)
         particleTrianglesPerWindow = 0;
         worstFrameMs = 0;
         fpsStart = now;
+        ps2MoverTime.Clear();
+        ps2WorldClipTime.Clear();
+        ps2WorldClipCalls = 0;
         roomSeconds = particleSeconds = gameSeconds = soundSeconds = tickHandlerSeconds = 0;
         decodesAtWindowStart = RoomTextureDecodes();
         packReadsAtWindowStart = RoomTexturePackReads();

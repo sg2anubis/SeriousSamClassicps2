@@ -1383,11 +1383,23 @@ void CClipMove::ClipMoveToWorld(class CWorld *pwoWorld)
 /*
  * Test if a movement is clipped by something and where.
  */
+#ifdef PS2_RUNTIME_UI
+CTimerValue ps2WorldClipTime(static_cast<__int64>(0));
+unsigned ps2WorldClipCalls = 0;
+#endif
+
 void CWorld::ClipMove(CClipMove &cmMove)
 {
 #ifdef PLATFORM_DREAMCAST
   DCPhaseScope dcPhase(DC_PHASE_CLIP);
   DCCountMove(DC_MOVE_WORLD_CLIPS);
 #endif
+#ifdef PS2_RUNTIME_UI
+  const auto clipStart = _pTimer->GetHighPrecisionTimer();
+#endif
   cmMove.ClipMoveToWorld(this);
+#ifdef PS2_RUNTIME_UI
+  ps2WorldClipTime += _pTimer->GetHighPrecisionTimer() - clipStart;
+  ++ps2WorldClipCalls;
+#endif
 }
