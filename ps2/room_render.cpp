@@ -53,9 +53,12 @@ bool ps2SerializePackedZoneReads = false;
 bool ps2DoorChunkPriority = false;
 bool ps2TraceDoorwayPack = false;
 bool ps2TraceSector33Entry = false;
-bool ps2Sector33Prewarm = false;
-// One-based pack IDs from the traced first sector 33 frame.
-unsigned ps2Sector33PrewarmEntries[32]{};
+bool ps2Sector33Prewarm = true;
+// One-based pack IDs verified against the SSAM_001.71 fixture.
+unsigned ps2Sector33PrewarmEntries[32]{
+    9, 15, 17, 52, 55, 20, 22, 8, 21, 1, 121, 13,
+    101, 16, 102, 12, 25, 108, 23, 107, 19, 40, 53,
+};
 
 // One-based zone chunk numbers for a manifest derived from this disc.
 unsigned ps2DoorChunkOrder[16]{};

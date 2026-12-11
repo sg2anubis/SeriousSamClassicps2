@@ -453,3 +453,11 @@ The retained experiment holds staged payloads through the entry frame with share
 A preliminary control entered by assisted camera repositioning after the controller failed to cross and was excluded. The matched tests held a checkpoint camera in sector 9 before the controller crossing. The harness restored health when needed. The staged payload peak was 555,520 B and both runs used all 23 of those entries. The sector 9 hold worst frame rose from 115 ms in the controls to 349–384 ms with staging, with median FPS 10–10.5 versus 11–11.5. Staging took 1.22 seconds in total. This path distributes the cost across the approach and leaves a much smaller entry spike. The staging switch defaults off and physical PS2/OPL timing remains pending.
 
 SSAM_001.70 SHA-256 `bf1caf419a9edab4bb8b6392c7f14e06bd037fc400c7407ff3e1c06ab75e6a37`. The ps2-usbhdl dry run identified a 138,251-sector CD.
+
+## Sector 33 hardware test 001.71
+
+Sector 9 automatically stages the 23 entries from the 001.70 replay manifest, totaling 555,520 bytes. The disc uses the same ROOMTEX.PAK as 001.70. The FPS and MAX HUD, weapon texture retention, and original 64-byte collision spheres are active. The local server tick cap defaults off. The earlier pool zone experiment remains opt-in. Compare approach and doorway frame times on both a normal and fast pass. The reads still run synchronously, one per eligible frame.
+
+The ps2-usbhdl dry run identified `SSAM_001.71` as a 138,251-sector single-layer CD with disc type `0x12`. SHA-256 `49702648858ca3c969400d4dfe39dde0029e433c2a297f16917d317aa79245e1`.
+
+The exact disc booted into playable Hatshepsut and exited cleanly in headless PCSX2. The scripted route held the camera in sector 9 and the disc staged all 23 textures with its built-in settings. The first sector 33 frame took 250 ms with one packed read and no source decodes. The approach profiler recorded a 751 ms maximum on this route. Console and HDD performance remain to be measured.
