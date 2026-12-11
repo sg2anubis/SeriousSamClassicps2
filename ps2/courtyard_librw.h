@@ -115,8 +115,10 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, const std::vector<RoomV
   static unsigned probeStep = 0;
   const bool probeDraw = eligible.count() > 2 * VerticesPerKick / 3;
   const bool alternating = probeDraw && probeStep != 0;
-  const bool stress = probeDraw && probeStep == 2 && pressureVram != GSKIT_ALLOC_ERROR;
-  const auto previousGifMode = GIF_REG_MODE;
+  // GIF_MODE is write-only. GIF_STAT mirrors the mask and IMT bits.
+  const u32 previousGifMode = GIF_REG_STAT & GIF_SET_MODE(1, 1);
+  const bool stress = probeDraw && probeStep == 2 && pressureVram != GSKIT_ALLOC_ERROR
+      && !(previousGifMode & GIF_SET_MODE(1, 0));
   bool path3Active = false;
 #endif
 
