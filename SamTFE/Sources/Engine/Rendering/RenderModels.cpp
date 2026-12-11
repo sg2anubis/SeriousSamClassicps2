@@ -745,12 +745,46 @@ extern FLOAT _Particle_fCurrentMip;
 extern BOOL  _Particle_bHasFog;
 extern BOOL  _Particle_bHasHaze;
 
+#ifdef PS2_RUNTIME_UI
+static FLOAT3D ps2ParticleDisplacement;
+static FLOAT ps2ParticleNearClip;
+static FLOAT ps2ParticleFocal;
+static bool ps2ParticleMipPending = false;
+#endif
+
 void Particle_PrepareEntity( FLOAT fMipFactor, BOOL bHasFog, BOOL bHasHaze, CEntity *penViewer)
 {
+#ifdef PS2_RUNTIME_UI
+  ps2ParticleMipPending = false;
+#endif
   _Particle_fCurrentMip = fMipFactor;
   _Particle_bHasFog     = bHasFog;
   _Particle_bHasHaze    = bHasHaze;
   _Particle_penCurrentViewer = penViewer;
+}
+
+#ifdef PS2_RUNTIME_UI
+void Particle_PreparePS2Entity(const FLOAT3D& displacement, FLOAT nearClip, FLOAT focal, CEntity* viewer)
+{
+  Particle_PrepareEntity(0, FALSE, FALSE, viewer);
+  ps2ParticleDisplacement = displacement;
+  ps2ParticleNearClip = nearClip;
+  ps2ParticleFocal = focal;
+  ps2ParticleMipPending = true;
+}
+#endif
+
+FLOAT Particle_GetMipFactor(void)
+{
+#ifdef PS2_RUNTIME_UI
+  // Many model candidates emit no particles or never query particle LOD.
+  if (ps2ParticleMipPending) {
+    const FLOAT distance = ps2ParticleDisplacement.Length();
+    _Particle_fCurrentMip = Log2(1024.0f * Max(distance, ps2ParticleNearClip) / ps2ParticleFocal);
+    ps2ParticleMipPending = false;
+  }
+#endif
+  return _Particle_fCurrentMip;
 }
 
 #if defined(PLATFORM_DREAMCAST) && defined(DC_PROFILE)

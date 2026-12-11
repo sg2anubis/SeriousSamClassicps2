@@ -255,9 +255,8 @@ unsigned RuntimeParticles::Draw(CWorld& world, CEntity& viewer, CEntity& player,
     Particle_PrepareSystem(&raster.ra_MainDrawPort, any);
     for (CEntity* entity : candidates) {
       if (static_cast<bool>(entity->GetFlags() & ENF_BACKGROUND) != (layer == RoomDepth::Background)) continue;
-      const float distance = (placement.pl_PositionVector - entity->GetPlacement().pl_PositionVector).Length();
-      const float mip = Log2(1024.0f * Max(distance, NearClip) / focal);
-      Particle_PrepareEntity(mip, FALSE, FALSE, &viewer);
+      Particle_PreparePS2Entity(placement.pl_PositionVector - entity->GetPlacement().pl_PositionVector,
+                               NearClip, focal, &viewer);
       const unsigned before = context.triangles;
       entity->RenderParticles();
       static bool tracedIntroLightning = false;

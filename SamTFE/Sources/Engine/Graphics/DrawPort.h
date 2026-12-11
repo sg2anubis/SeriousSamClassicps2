@@ -187,6 +187,9 @@ enum ParticleBlendType {
 
 void  ENGINE_API Particle_PrepareSystem( CDrawPort *pdpDrawPort, CAnyProjection3D &prProjection);
 void  ENGINE_API Particle_PrepareEntity( FLOAT fMipFactor, BOOL bHasFog, BOOL bHasHaze, CEntity *penViewer);
+#ifdef PS2_RUNTIME_UI
+void Particle_PreparePS2Entity(const FLOAT3D& displacement, FLOAT nearClip, FLOAT focal, CEntity* viewer);
+#endif
 void  ENGINE_API Particle_EndSystem( BOOL bRestoreOrtho=TRUE);
 FLOAT ENGINE_API Particle_GetMipFactor(void);
 INDEX ENGINE_API Particle_GetDrawPortID(void);

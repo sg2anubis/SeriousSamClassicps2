@@ -93,11 +93,6 @@ void Particle_EndSystem( BOOL bRestoreOrtho/*=TRUE*/)
 }
 
 
-FLOAT Particle_GetMipFactor(void)
-{
-  return _Particle_fCurrentMip;
-}
-
 CEntity *Particle_GetViewer(void)
 {
   return _Particle_penCurrentViewer;
