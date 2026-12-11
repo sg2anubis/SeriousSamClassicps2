@@ -411,7 +411,9 @@ private:
     scene.portals.clear();
   }
 
-  RoomGraphics graphics = InitRoomGraphics(256 * 1024, 64 * 1024);
+  // The live renderer uses the one-shot queue and flushes it before large
+  // packets. Keep the unused persistent queue small to leave EE heap room.
+  RoomGraphics graphics = InitRoomGraphics(128 * 1024, 16 * 1024);
   bool usePortals;
   double vsyncWaitSeconds = 0;
   CTFileName worldName;

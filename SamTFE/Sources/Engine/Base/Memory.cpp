@@ -20,6 +20,18 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 #include <Engine/Base/ErrorReporting.h>
 
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+#include <Engine/Sound/SoundData.h>
+#include <sio.h>
+
+static bool ReclaimPS2Memory()
+{
+  if (CSoundData::ReleaseIdlePS2PCM() == 0) return false;
+  sio_puts("SSPS2 HEAP: released idle PCM buffers before retrying");
+  return true;
+}
+#endif
+
 /* rcg10282005  "new.h" is deprecated in newer C++ standards... --ryan. */
 #ifdef _MSC_VER
 #include <new.h>
@@ -68,6 +80,9 @@ int NewHandler(size_t size)
 #else
 void NewHandler(void)
 {
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+  if (ReclaimPS2Memory()) return;
+#endif
   // terminate program
   FatalError(TRANS("Not enough memory!"));
 }
@@ -122,6 +137,9 @@ void *AllocMemory( SLONG memsize)
   pmem = DCTraceMalloc(memsize, __builtin_return_address(0));
 #else
   pmem = malloc( memsize);
+#endif
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+  if (!pmem && ReclaimPS2Memory()) pmem = malloc(memsize);
 #endif
 #ifdef PLATFORM_DREAMCAST
   // memory budget: report big allocations and who made them
@@ -204,6 +222,9 @@ void ResizeMemory( void **ppv, SLONG slSize )
   void *pv = DCTraceRealloc(*ppv, slSize, __builtin_return_address(0));
 #else
   void *pv = realloc(*ppv, slSize);
+#endif
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+  if (!pv && slSize > 0 && ReclaimPS2Memory()) pv = realloc(*ppv, slSize);
 #endif
   // memory handler asures no null results here?!
   if (pv==NULL) {
