@@ -510,6 +510,7 @@ void PlayLoadedSession(CGame& game)
   unsigned decodesAtWindowStart = RoomTextureDecodes();
   unsigned packReadsAtWindowStart = RoomTexturePackReads();
   double roomSeconds = 0, particleSeconds = 0, gameSeconds = 0, soundSeconds = 0;
+  double tickHandlerSeconds = 0;
   unsigned fps = 0;
   CTimerValue lastFrame = fpsStart;
   unsigned worstFrameMs = 0;
@@ -529,7 +530,9 @@ void PlayLoadedSession(CGame& game)
   TraceRoom("SSPS2 PLAY: input ready");
 
   while (game.gm_bGameOn) {
+    const auto tickStart = _pTimer->GetHighPrecisionTimer();
     _pTimer->HandleTimerHandlers();
+    tickHandlerSeconds += (_pTimer->GetHighPrecisionTimer() - tickStart).GetSeconds();
     bool loadCheckpoint = _pShell->GetINDEX("gam_bQuickLoad") != 0;
     bool restarted = false;
     if (loadCheckpoint && !FileExists(game.GetQuickSaveName(FALSE))) {
@@ -663,7 +666,7 @@ void PlayLoadedSession(CGame& game)
       fps = 0;
       worstFrameMs = 0;
       vsyncWait = 0;
-      roomSeconds = particleSeconds = gameSeconds = soundSeconds = 0;
+      roomSeconds = particleSeconds = gameSeconds = soundSeconds = tickHandlerSeconds = 0;
       decodesAtWindowStart = RoomTextureDecodes();
       packReadsAtWindowStart = RoomTexturePackReads();
       renderer.TakeModelTransformSeconds();
@@ -696,6 +699,8 @@ void PlayLoadedSession(CGame& game)
                     static_cast<unsigned>(gameSeconds * 1000000.0 / fpsFrames),
                     static_cast<unsigned>(soundSeconds * 1000000.0 / fpsFrames),
                     RoomTexturePackReads() - packReadsAtWindowStart);
+          TraceRoom("SSPS2 TICK HANDLERS: %u us per frame",
+                    static_cast<unsigned>(tickHandlerSeconds * 1000000.0 / fpsFrames));
           TraceRoom("SSPS2 FX PROFILE: %s, %u particle triangles per frame",
                     effectsLabel(), particleTrianglesPerWindow / fpsFrames);
         }
@@ -704,7 +709,7 @@ void PlayLoadedSession(CGame& game)
         particleTrianglesPerWindow = 0;
         worstFrameMs = 0;
         fpsStart = now;
-        roomSeconds = particleSeconds = gameSeconds = soundSeconds = 0;
+        roomSeconds = particleSeconds = gameSeconds = soundSeconds = tickHandlerSeconds = 0;
         decodesAtWindowStart = RoomTextureDecodes();
         packReadsAtWindowStart = RoomTexturePackReads();
       }

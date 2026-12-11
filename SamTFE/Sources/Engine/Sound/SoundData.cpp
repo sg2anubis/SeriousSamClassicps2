@@ -28,6 +28,11 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 #include <Engine/Templates/Stock_CSoundData.h>
 
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+#include <Engine/Base/Timer.h>
+#include <sio.h>
+#endif
+
 /* ====================================================
  *
  *  Sound data awareness functions
@@ -225,6 +230,9 @@ BOOL CSoundData::LoadPS2PCM(void)
   if (sd_pswBuffer) return TRUE;
   if (!_pSound->IsActive()) return FALSE;
 
+#ifdef PS2_RUNTIME_UI
+  const auto loadStart = _pTimer->GetHighPrecisionTimer();
+#endif
   SWORD *buffer = nullptr;
   try {
     CTFileStream stream;
@@ -256,6 +264,16 @@ BOOL CSoundData::LoadPS2PCM(void)
     sd_pswBuffer = buffer;
     sd_slPS2PCMBytes = allocation;
     ps2PCMCacheBytes += allocation;
+#ifdef PS2_RUNTIME_UI
+    const double millis = (_pTimer->GetHighPrecisionTimer() - loadStart).GetSeconds() * 1000.0;
+    if (millis >= 5) {
+      char line[224];
+      std::snprintf(line, sizeof(line), "SSPS2 PCM LOAD: %u ms, %lu bytes, %s",
+                    static_cast<unsigned>(millis), static_cast<unsigned long>(pcmBytes),
+                    static_cast<const char*>(GetName()));
+      sio_puts(line);
+    }
+#endif
     return TRUE;
   } catch (const char* error) {
     if (buffer) FreeMemory(buffer);
