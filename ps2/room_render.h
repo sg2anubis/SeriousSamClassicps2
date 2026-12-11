@@ -122,6 +122,8 @@ bool StartAsyncPackedRoomZone();
 void PollAsyncPackedRoomZone();
 unsigned ReadyPackedRoomZoneBytes();
 unsigned PrefetchPackedRoomZone();
+void ServiceSector33Prewarm();
+void ClearSector33Prewarm();
 void CapturePoolTextureRequests(bool capture);
 void TracePoolTextureRequests();
 struct RoomTextureTiming {

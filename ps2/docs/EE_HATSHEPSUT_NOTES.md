@@ -423,3 +423,18 @@ Repacked the private fixture with the existing 16 KiB CT16 TallColumn02 at the t
 Two headless early-arm passes with the new fixture reached the doorway with all 770,048 bytes ready. Both logged TallColumn02 as a zone hit and recorded zero first-frame packed reads. Neither recorded a serialized doorway wait or idle PCM release. The largest doorway frame was about 184 ms in both passes, and the approach's worst sampled frame was 254 ms at a 7 FPS median. The 001.67 original-pack early passes used their own restored checkpoint. They ran at 267–317 ms worst doorway time with one first-frame packed read. The separate boots give direct evidence for removing the read and only an indicative frame-time comparison. Both builds reached the pool and shut down cleanly.
 
 SSAM_001.68 SHA-256 `b8824b6ea09eac76be7d62b11f350fc00a7d8758a4dfc8c152688f13b171ee38`. The ps2-usbhdl dry run identified a 138,201-sector CD. The fixture stays on the Ubuntu VM. Physical PS2 and OPL timing remain pending.
+
+## Sector 9 to 33 exact entry profile and prewarm 001.69
+
+The controller replay saved inside sector 9 before the first sector 33 entry. Each run held the same approach camera, then used the controller for the crossing. The new trace times each packed read and source decode on the first rendered entry frame. The discovery replay logged 22 different packed entries and one decode. The packed operations accounted for about 1.01 s. Pillar07 took 376 ms. The most expensive packed reads were Pillar03 at 108 ms, WallFrame01 at 108 ms, and ColumnArtwork01 at 59 ms.
+
+| Same-disc comparison | First entry frame | Packed reads on entry | Source decodes on entry |
+| --- | ---: | ---: | ---: |
+| Original 1 | 1,552 ms | 22 | 1 |
+| Stage 1 | 751 ms | 3 | 1 |
+| Stage 2 | 751 ms | 3 | 1 |
+| Original 2 | 1,585 ms | 22 | 1 |
+
+Staging read one manifest entry per sector 9 frame with a 512 KiB cap and consumed by exact pack ID. The retained peak was 522,752 bytes. Both staged runs used 19 staged entries in the entry frame. Pillar03, Pillar03Horizontal and ColumnArtwork01 were requested again after the staging entries had been consumed earlier. Pillar07 still decoded. The staged reads took 1.18 seconds in total, with a 115 ms maximum single read. Sector 9 sampling during the controlled hold recorded 204–309 ms worst windows with staging versus 201 ms in the two controls. The test shifted substantial read work earlier and reduced the size of the transition spike. It did not demonstrate an increase in sustained FPS.
+
+SSAM_001.69 SHA-256 `84eb6c07d2f589b714565f494394b3874ec6f10fafcd652d8f1a91adbb5013fe` used the 001.68 fixture. The ps2-usbhdl dry run identified a 138,202-sector CD.

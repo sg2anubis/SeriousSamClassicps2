@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Sector 33 entry profile 001.69.** Same-disc headless sector 9 replays traced 22 cold packed reads and a Pillar07 source decode on first entry. Staging at most one read per approach frame reduced the entry frame from 1,552–1,585 ms to 751 ms. Three packed reads and the source decode remain. [Results](docs/EE_HATSHEPSUT_NOTES.md#sector-9-to-33-exact-entry-profile-and-prewarm-00169)
+
 **Earlier corridor prefetch 001.67–001.68.** VM branch `ps2-hatshepsut-001.67-early-sector-prefetch` starts async work on the first eligible sector 33 frame under an opt-in switch. It filled the original zone before the door and reduced first-frame packed reads to one. The 001.68 repacked fixture moved TallColumn02 into the same zone and reached zero first-frame reads in two PCSX2 passes, with about 184 ms worst doorway frames. The same-320-KiB comparison favored keeping the original chunk order for fewer disc reads. Compare on PS2/OPL before enabling automatic start. [Results](docs/EE_HATSHEPSUT_NOTES.md#earlier-sector-33-prefetch-00167)
 
 **Sector 24 async priority 001.66.** VM branch `ps2-hatshepsut-001.66-door-async-priority` uses the existing zone buffer to fetch the doorway's chunks first. At the same 320 KiB ready, two headless PCSX2 passes cut the worst doorway frame from 768–868 ms to 667 ms and packed reads from 10–13 to 3. With the full zone ready both orders had zero doorway packed reads. All priority-loaded zone bytes verified against the pack. The experimental switch defaults off. [Results and disc hash](docs/EE_HATSHEPSUT_NOTES.md#prioritize-sector-24-in-the-async-pool-zone-00166)
@@ -189,6 +191,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Identified the exact sector 33 entry reads and timed a matched incremental sector 9 staging comparison.
 
 - Codex. Tested early sector 33 async arming, a Doors03-first ordering, and the verified TallColumn02 zone repack in 001.67–001.68.
 

@@ -51,6 +51,8 @@ extern unsigned ps2AuthoritativeTicks;
 extern unsigned ps2PredictedTicks;
 extern bool ps2KeepViewModelTextures;
 extern bool ps2TraceDoorwayPack;
+extern bool ps2TraceSector33Entry;
+extern bool ps2Sector33Prewarm;
 bool ps2AutoStartPoolPrefetch = false;
 extern bool ps2CapServerFrame;
 extern unsigned ps2ServerCappedFrames;
@@ -173,6 +175,7 @@ public:
     hud.Reset();
     skyFlares.clear();
     if (poolPrefetchStarted) ClearPackedRoomPrefetch();
+    ClearSector33Prewarm();
     poolPrefetchStarted = false;
     poolZoneBytes = 0;
     poolDoorBytes = 0;
@@ -763,6 +766,8 @@ void PlayLoadedSession(CGame& game)
   HitchFrame worstHitches[4]{};
   bool poolPrefetchEnabled = false;
   bool poolPrefetchSync = false;
+  bool tracedSector33 = false;
+  unsigned approachWorstUs = 0;
   if (profileHatshepsut) renderer.ReservePool();
   ps2BrushProjections = 0;
   ps2BrushProjectionReuses = 0;
@@ -891,11 +896,16 @@ void PlayLoadedSession(CGame& game)
     const float z = view.pl_PositionVector(3);
     const bool atPoolEntry = profileHatshepsut && z <= -318.0f && z >= -343.0f;
     CapturePoolTextureRequests(atPoolEntry);
-    BeginRoomTextureTiming(atPoolEntry);
-    renderer.SetWorld(world);
     auto* const sector = FindCameraSector(*viewer, view.pl_PositionVector);
+    const bool corridorApproach = profileHatshepsut && !player->m_penCamera && sector
+        && sector->bsc_iInWorld == 9 && !tracedSector33;
+    ps2TraceSector33Entry = profileHatshepsut && !player->m_penCamera && sector
+        && sector->bsc_iInWorld == 33 && !tracedSector33;
+    BeginRoomTextureTiming(atPoolEntry || ps2TraceSector33Entry);
+    renderer.SetWorld(world);
     ps2TraceDoorwayPack = profileHatshepsut && sector && sector->bsc_iInWorld == 24;
     renderer.SetSector(sector);
+    if (corridorApproach && ps2Sector33Prewarm) ServiceSector33Prewarm();
     if (profileHatshepsut && !poolPrefetchEnabled) {
       const bool manual = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2R3) != 0;
       const bool earlyCorridor = ps2AutoStartPoolPrefetch && !player->m_penCamera
@@ -1047,6 +1057,15 @@ void PlayLoadedSession(CGame& game)
     vsyncWait += renderer.TakeVsyncWait();
     if (capture) {
       hitch.total = (_pTimer->GetHighPrecisionTimer() - tickStart).GetSeconds();
+      if (corridorApproach) approachWorstUs = std::max(approachWorstUs, Microseconds(hitch.total));
+      if (ps2TraceSector33Entry) {
+        tracedSector33 = true;
+        TraceRoom("SSPS2 SECTOR 33 ENTRY: frame %u, total %u us, room %u us, sector load %u us, flip %u us, packed %u, decodes %u, approach worst %u us",
+                  frames, Microseconds(hitch.total), Microseconds((particleStart-roomStart).GetSeconds()),
+                  Microseconds((sectorEnd-sectorStart).GetSeconds()), Microseconds(hitch.flip),
+                  RoomTexturePackReads() - startReads, RoomTextureDecodes() - startDecodes, approachWorstUs);
+        ClearSector33Prewarm();
+      }
       auto& worst = worstHitches[z > -300 ? 0 : z > -324 ? 1 : z > -398 ? 2 : 3];
       if (hitch.total > worst.total) {
         hitch.frame = frames;

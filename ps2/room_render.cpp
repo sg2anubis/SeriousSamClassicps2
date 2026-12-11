@@ -52,6 +52,10 @@
 bool ps2SerializePackedZoneReads = false;
 bool ps2DoorChunkPriority = false;
 bool ps2TraceDoorwayPack = false;
+bool ps2TraceSector33Entry = false;
+bool ps2Sector33Prewarm = false;
+// One-based pack IDs from the traced first sector 33 frame.
+unsigned ps2Sector33PrewarmEntries[32]{};
 
 // One-based zone chunk numbers for a manifest derived from this disc.
 unsigned ps2DoorChunkOrder[16]{};
@@ -193,6 +197,7 @@ public:
 
   void ClearWarm()
   {
+    ClearApproach();
     if (pendingBytes != 0) sceCdSync(0);
     pendingBytes = 0;
     readyBytes = 0;
@@ -211,7 +216,7 @@ public:
   bool capturePool = false;
   unsigned poolHits = 0;
 
-  bool Load(RoomTexture& material, bool& fromZone)
+  bool Load(RoomTexture& material, bool& readFromDisc)
   {
     GSTEXTURE& texture = material.texture;
     const auto entry = std::find_if(entries.begin(), entries.end(), [&](const PackedRoomTexture& item) {
@@ -242,7 +247,11 @@ public:
       TraceRoom("SSPS2 PREFETCH: serialized packed fallback, waited %u us",
                 static_cast<unsigned>(elapsed.GetSeconds() * 1000000.0));
     }
-    fromZone = isReady();
+    const bool fromZone = isReady();
+    const auto index = static_cast<unsigned>(entry - entries.begin());
+    readFromDisc = false;
+    const char* origin = "zone";
+    unsigned ioUs = 0;
     u32* source = nullptr;
     if (fromZone) {
       source = reinterpret_cast<u32*>(reinterpret_cast<u8*>(zone.get()) + relative);
@@ -250,16 +259,31 @@ public:
       material.zonePixels = std::shared_ptr<u32>(zone, source);
       ++poolHits;
     } else {
-      std::unique_ptr<u32, decltype(&free)> pixels(static_cast<u32*>(memalign(128, size)), free);
-      if (!pixels || lseek(descriptor, entry->offset, SEEK_SET) < 0 || !ReadAll(pixels.get(), size)) return false;
-      source = pixels.get();
-      material.pixels = std::move(pixels);
+      auto* held = std::find_if(std::begin(approach), std::end(approach),
+          [&](const ApproachEntry& item) { return item.pixels && item.index == index; });
+      if (held != std::end(approach)) {
+        material.pixels = std::move(held->pixels);
+        approachBytes -= size;
+        origin = "warm";
+      } else {
+        const auto start = ps2TraceSector33Entry ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
+        auto pixels = ReadPackedPixels(*entry, size);
+        if (!pixels) return false;
+        if (ps2TraceSector33Entry) ioUs = TextureMicroseconds(start);
+        material.pixels = std::move(pixels);
+        readFromDisc = true;
+        origin = "disc";
+      }
+      source = material.pixels.get();
     }
-    if (capturePool) poolRequests[entry - entries.begin()] = true;
+    if (capturePool) poolRequests[index] = true;
     if (ps2TraceDoorwayPack) {
       TraceRoom("SSPS2 DOOR PACK: %u PSM %u %u B %s %s",
-                static_cast<unsigned>(entry - entries.begin()) + 1, entry->psm, size,
-                fromZone ? "zone" : "disc", entry->name);
+                index + 1, entry->psm, size, origin, entry->name);
+    }
+    if (ps2TraceSector33Entry) {
+      TraceRoom("SSPS2 ENTRY PACK: %u PSM %u %u B %u us %s %s",
+                index + 1, entry->psm, size, ioUs, origin, entry->name);
     }
 
     material.pixelBytes = size;
@@ -276,7 +300,56 @@ public:
     return true;
   }
 
+  void PrewarmApproach()
+  {
+    if (pendingBytes || async) return;
+    constexpr unsigned budget = 512 * 1024;
+    while (approachCursor < sizeof(approach) / sizeof(approach[0])) {
+      const unsigned slot = approachCursor++;
+      const unsigned key = ps2Sector33PrewarmEntries[slot];
+      if (!key || key > entries.size()) return;
+      const auto& entry = entries[key - 1];
+      const unsigned end = static_cast<unsigned>(bytes);
+      if (entry.offset > end || entry.texels > end - entry.offset
+          || entry.palette > end - entry.offset - entry.texels) continue;
+      const unsigned size = entry.texels + entry.palette;
+      if (!size || size > budget - approachBytes) continue;
+      const auto start = _pTimer->GetHighPrecisionTimer();
+      auto pixels = ReadPackedPixels(entry, size);
+      if (!pixels) return;
+      approach[slot].index = key - 1;
+      approach[slot].pixels = std::move(pixels);
+      approachBytes += size;
+      const unsigned elapsed = TextureMicroseconds(start);
+      TraceRoom("SSPS2 APPROACH PREWARM: %u, %u B, %u us, retained %u B, %s",
+                key, size, elapsed, approachBytes, entry.name);
+      return;
+    }
+  }
+
+  void ClearApproach()
+  {
+    for (auto& item : approach) item.pixels.reset();
+    approachCursor = approachBytes = 0;
+  }
+
 private:
+  using PackedPixels = std::unique_ptr<u32, decltype(&free)>;
+
+  struct ApproachEntry {
+    unsigned index = 0;
+    PackedPixels pixels{nullptr, free};
+  };
+
+  PackedPixels ReadPackedPixels(const PackedRoomTexture& entry, unsigned size) const
+  {
+    PackedPixels pixels(static_cast<u32*>(memalign(128, size)), free);
+    if (!pixels || lseek(descriptor, entry.offset, SEEK_SET) < 0 || !ReadAll(pixels.get(), size)) {
+      pixels.reset();
+    }
+    return pixels;
+  }
+
   static constexpr unsigned ChunkBytes = 64 * 1024;
 
   static unsigned ChunkMask(unsigned offset, unsigned size)
@@ -330,6 +403,9 @@ private:
   unsigned pendingBytes = 0;
   bool async = false;
   std::vector<bool> poolRequests;
+  ApproachEntry approach[32]{};
+  unsigned approachCursor = 0;
+  unsigned approachBytes = 0;
 };
 
 RoomTexturePack& GetRoomTexturePack()
@@ -363,14 +439,14 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
   const bool firstDecode = material.texture.Width == 0;
 #ifdef SSPS2_USE_ROOM_TEXTURE_PACK
   auto& pack = GetRoomTexturePack();
-  bool fromZone = false;
-  if (pack.Load(material, fromZone)) {
-    if (!fromZone) ++texturePackReads;
+  bool readFromDisc = false;
+  if (pack.Load(material, readFromDisc)) {
+    if (readFromDisc) ++texturePackReads;
     return;
   }
 #endif
   ++textureDecodes;
-  const auto fallbackStart = timeRoomTextures ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
+  const auto fallbackStart = timeRoomTextures || ps2TraceSector33Entry ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
   CTFileStream source;
   source.Open_t(material.filename);
   const auto headerStart = timeRoomTextures ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
@@ -511,6 +587,10 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
 #endif
   if (firstDecode) TraceRoom("SSPS2 ROOM: texture %s %ux%u", static_cast<const char*>(material.filename),
         static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height));
+  if (ps2TraceSector33Entry) {
+    TraceRoom("SSPS2 ENTRY DECODE: %u us %s", TextureMicroseconds(fallbackStart),
+              static_cast<const char*>(material.filename));
+  }
 }
 
 float ClipDistance(const CameraVertex& v, int plane, float nearClip,
@@ -875,6 +955,20 @@ void ClearPackedRoomPrefetch()
 {
 #ifdef SSPS2_USE_ROOM_TEXTURE_PACK
   GetRoomTexturePack().ClearWarm();
+#endif
+}
+
+void ServiceSector33Prewarm()
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  GetRoomTexturePack().PrewarmApproach();
+#endif
+}
+
+void ClearSector33Prewarm()
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  GetRoomTexturePack().ClearApproach();
 #endif
 }
 
