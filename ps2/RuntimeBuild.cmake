@@ -61,6 +61,8 @@ if(NOT SSPS2_RAMP_PATH MATCHES "^(ee|readback|xgkick)$")
 endif()
 option(SSPS2_COURTYARD_DIRECT16 "Use direct-color courtyard textures for the hardware diagnostic" OFF)
 
+option(SSPS2_CAPTURE_LIBRW_RAMP "Export the opening ramp fixture to PCSX2 host storage" OFF)
+
 foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
   add_executable(${target} EXCLUDE_FROM_ALL
     runtime_probe.cpp runtime_render.cpp runtime_models.cpp runtime_hud.cpp
@@ -69,6 +71,9 @@ foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
   set_target_properties(${target} PROPERTIES SUFFIX ".elf")
   target_include_directories(${target} PRIVATE "${PS2_GENERATED_DIR}")
   target_compile_definitions(${target} PRIVATE _MT=1 _REENTRANT=1 PS2_RUNTIME_UI=1)
+  if(SSPS2_CAPTURE_LIBRW_RAMP)
+    target_compile_definitions(${target} PRIVATE SSPS2_CAPTURE_LIBRW_RAMP=1)
+  endif()
   if(SSPS2_RAMP_PATH STREQUAL "readback")
     target_compile_definitions(${target} PRIVATE SSPS2_RAMP_READBACK=1)
   elseif(SSPS2_RAMP_PATH STREQUAL "xgkick")

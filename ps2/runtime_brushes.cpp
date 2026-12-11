@@ -100,6 +100,54 @@ unsigned RuntimeBrushes::Project(CBrushSector& sector, const CameraTransform& ca
                                       camera.right * inverse, camera.up * inverse,
                                       camera.forward * inverse, camera.focal};
 
+#if defined(SSPS2_CAPTURE_LIBRW_RAMP)
+    static bool exported = false;
+    if (courtyardRamp && !exported) {
+      for (auto& surface : *surfaces) {
+        if (surface.centeredMesh.empty()) continue;
+        const auto& material = *surface.material;
+        if (!material.pixels) continue;
+        FILE* file = fopen("host:ramp-capture.bin", "wb");
+        if (!file) { TraceRoom("RW CAPTURE OPEN FAILED"); break; }
+        const auto& texture = material.texture;
+        const unsigned header[] = {static_cast<unsigned>(surface.centeredMesh.size()),
+          static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height),
+          static_cast<unsigned>(texture.PSM == GS_PSM_T8)};
+        fwrite(header, sizeof(header), 1, file);
+        const float invFocal = 1.0f / localCamera.focal;
+        const float view[] = {graphics->Width * 0.5f * invFocal, graphics->Height * 0.5f * invFocal};
+        fwrite(view, sizeof(view), 1, file);
+        for (const auto& vertex : surface.centeredMesh) {
+          const auto point = localCamera.ToCamera(vertex.point - localCamera.eye);
+          const float data[] = {point(1), point(2), point(3),
+            vertex.s / material.mexWidth, vertex.t / material.mexHeight};
+          fwrite(data, sizeof(data), 1, file);
+        }
+        const auto count = header[1] * header[2];
+        if (header[3]) {
+          const auto* indices = reinterpret_cast<const u8*>(texture.Mem);
+          const auto* palette = reinterpret_cast<const u32*>(texture.Clut);
+          for (unsigned i = 0; i < count; ++i) {
+            const auto rgb = palette[indices[i]] | 0xff000000u;
+            fwrite(&rgb, sizeof(rgb), 1, file);
+          }
+        } else {
+          const auto* pixels = reinterpret_cast<const u16*>(texture.Mem);
+          for (unsigned i = 0; i < count; ++i) {
+            const auto p = pixels[i];
+            const auto rgb = 0xff000000u | ((p & 31u) << 3)
+              | ((p & 992u) << 6) | ((p & 31744u) << 9);
+            fwrite(&rgb, sizeof(rgb), 1, file);
+          }
+        }
+        const bool complete = !ferror(file);
+        exported = fclose(file) == 0 && complete;
+        if (exported) TraceRoom("RW CAPTURE DONE %u", header[0]);
+        break;
+      }
+    }
+
+#endif
     const unsigned projected = courtyardRamp ? ProjectCourtyardRamp(graphics, localCamera, *surfaces)
       : ProjectRoom(graphics, localCamera, *surfaces, nullptr, 0,
                                            RoomDepth::World, 0.12f, RoomOutput::Immediate);
