@@ -86,6 +86,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Measure individual first-use texture reads and decodes alongside mover timings through the first enemy wave. Compare 001.40 with 001.37 on hardware before moving further collision math to VU0.
+
 Compare 001.37 with 001.29 on the PS2 from the same HDD and video mode. Check animated torches in the first dark corridor, pause at the pool doorway, then record FPS and MAX in the final shotgun fight. The target remains a 50 ms frame budget in combat. Profile remaining first-visit stalls separately from steady combat. Move one additional opaque brush batch to VU1 only with a matched frame-time test, including VIF1 and GIF wait time.
 
 Use 001.29 for the opening-fight A/B against 001.25 on the physical PS2. Record the minimum sustained FPS, MAX, and BUSY at the first shot, the Rocketman spawn, and the lightning burst. To hold 20 FPS, aim for a 50 ms frame budget. The remaining slow samples show both render work and game simulation cost. Changing the GS queue size and lowering distant enemy LOD did not reliably improve the minimum FPS in PCSX2.
@@ -147,6 +149,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Measured mover and world clip cost and verified deferred particle mip evaluation over four disc boots (9856a52).
 
 - Codex. Restored authored torch animation and verified corridor region reuse on the 001.37 disc in PCSX2 (c166136).
 

@@ -145,3 +145,22 @@ Sony's EE Overview §1.3 describes VU0 as a partner for the core and VU1 as a se
 Both 001.36 and 001.37 were tested from fresh disc boots in PCSX2 software mode with 640×448 output, FX Lite and the same eight-second emulator-assisted corridor camera placement. The camera was repeatedly placed at x = −1, y = 32.03, z = −286 to exercise brief losses of the zoning sector. The 001.36 log recorded 13 loads of sector 33 and sampled windows of 3–6 FPS with a 1,802 ms maximum. 001.37 loaded sector 33 once. Three subsequent windows were 30, 28 and 30 FPS with worst frames of 49, 50 and 48 ms. All three windows recorded zero packed texture reads. A separate camera view in the same run showed the restored orange flame. The test confirms elimination of the repeated reload. The 20 FPS combat floor, cold entry and physical PS2 timing are still open.
 
 A separate fresh 001.37 boot replayed the opening fight with normal pad input. It cleared both Rocketmen with 75 health and exited cleanly. Five recorded windows from the scripted combat period were 15, 9, 15, 19 and 19 FPS, with a maximum of 379 ms. The slow window averaged about 51 ms in room and model submission and 20 ms in particles. It included one packed texture read and one decode. No PCM loads of at least 5 ms were logged during that combat interval. This run still misses the 20 FPS floor.
+
+### Mover profiling and deferred particle mip calculations
+
+The 001.39 diagnostic adds elapsed time for the session's mover pass and the calls to `CWorld::ClipMove`. Clip time overlaps mover time when physics calls it. The two figures should be read separately. The first opening-fight run measured 7.4–15.9 ms per frame in movers, including 1.4–5.8 ms per frame of world clips. Room and model rendering took 20.4–31.0 ms per frame in those same windows. Particle submission took 7.7–15.4 ms. These are PCSX2 game timings and the diagnostics add two clock reads per measured call.
+
+Every visible particle candidate previously computed a distance and a logarithm for particle mip selection, including models with no active effect. 001.40 defers that same calculation until an emitter calls `Particle_GetMipFactor`, then shares the result across calls from that emitter. The test preserves the distance formula, effect counts, material quality and existing D-pad FX modes. It retains the 001.39 timers for comparison.
+
+Four fresh PCSX2 software boots ran the same timed pad route at 640×448 in FX Lite. Each began with an eight-second stationary sample before moving and firing. The indoor torch and VU1 ramp code come from 001.37.
+
+| Trial | Warm particle median | Opening fight particle median | Combat FPS | Combat worst frame | Kills |
+|---|---:|---:|---:|---:|---:|
+| 001.39 A1 | 8.265 ms | 9.101 ms | 12–19 | 168 ms | 2 |
+| 001.40 B1 | 4.060 ms | 4.943 ms | 10–19 | 202 ms | 3 |
+| 001.40 B2 | 4.060 ms | 5.067 ms | 10–20 | 274 ms | 2 |
+| 001.39 A2 | 8.266 ms | 9.008 ms | 12–20 | 358 ms | 3 |
+
+All stationary samples averaged two particle triangles per frame. Each measured 20 FPS and a worst frame of 51 ms. Gameplay lightning submitted triangles in all four runs, and all four fights cleared with a clean exit. The combat windows differ in particle counts, enemy timing and asset loads. The optimized disc reliably saves about 4.2 ms in the stationary case. The worst combat frames do not improve consistently. A slow 001.40 window spent about 31 ms per frame in movers, with about 11 ms in world clips, and also logged two packed texture reads. The other slow 001.40 window logged a blood texture decode, so time texture loads directly alongside physics in the next round.
+
+The 001.40 ISO is sourced from `9856a52`. Its embedded ELF matched the stripped ELF, and ps2-usbhdl verified all 137,737 sectors. ISO SHA-256 `532ce20234bd8d30fc0ca146b1f45d102e3456aca2826fff82289daccb96e520`. Physical PS2 timing is pending.
