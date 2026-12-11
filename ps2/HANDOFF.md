@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Viewmodel cache test 001.60.** VM branch `ps2-hatshepsut-001.60-viewmodel-cache` alternated Colt and knife in four headless PCSX2 replays. Keeping the cached materials reduced repeat switches from 245–385 ms to 2.16–2.35 ms in viewmodel projection and eliminated their packed reads and decodes. First knife use still decoded a texture. Two controller passes crossed the opening ramp with collision plane rejection off and on. Weapon retention defaults off on this experiment. [Results and disc hash](docs/EE_HATSHEPSUT_NOTES.md#viewmodel-texture-cache-comparison-00160)
+
 **Collision audit test 001.59.** VM branch `ps2-hatshepsut-001.59-collision-audit` ran two headless PCSX2 replays per mode. Plane rejection cut sector 33 world clipping from 14.69 to 10.56 ms/frame, taking its median from 10 to 11 FPS. Sector 24 stayed at 13 FPS. The sqrtf path emitted sqrt.s and gave no comparable improvement. The sampled local sessions ran 1.65–1.80 authoritative ticks/frame and zero predicted ticks. Both collision options default off. [Results and disc hash](docs/EE_HATSHEPSUT_NOTES.md#collision-audit-comparison-00159)
 
 **Static brush projection experiment 001.58.** The VM branch `ps2-hatshepsut-001.58-brush-projection` tested reuse of projections across sectors of the same static brush. Two same-disc PCSX2 pairs sampled 6–7 FPS in the torch corridor in both modes. Reuse skipped about 0.49% of projections and world clips stayed near 0.73 ms per call. Keep this experiment separate from 001.57. [Results](docs/EE_HATSHEPSUT_NOTES.md#static-brush-projection-reuse-00158)
@@ -104,6 +106,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Test retained Colt and knife textures with a physical PS2, then switch through a larger arsenal while tracking EE staging, GS evictions and worst frame times.
+
 Validate the 001.56 async mode on a physical PS2 with the owner’s intended storage path and audio enabled. Test an earlier trigger or resident fallback mips for fast doorway entry. Repeat the 001.59 plane rejection test on hardware and profile authoritative ticks, mover passes and world clips during the final wave. Keep stream acknowledgements intact during any simulation pacing experiments. Audit shared synchronous disc reads before enabling async prefetch on hardware. Test a small prewarm for Jump, Land and Weapon WAVs separately, and repeat the route through the final exit to verify completion. Physical validation should also use the v4 hardware checklist.
 
 Compare 001.48 against 001.44 on hardware using the same courtyard view. Profile submission over several static brush batches before extending the cache.
@@ -171,6 +175,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Replayed warm and cold Colt/knife switches on 001.60 and walked the opening ramp with both collision modes.
 
 - Codex. Tested plane rejection and sqrtf separately and counted authoritative and prediction ticks in the 001.59 replay.
 

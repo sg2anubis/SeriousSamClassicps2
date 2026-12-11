@@ -319,3 +319,19 @@ One headless PCSX2 disc and six restores of the same assisted checkpoint in sect
 Plane rejection skipped 44.6% of eligible polygon sweep edge and vertex passes in sector 33. Its 28% lower clip time per frame accompanied a 17% reduction per clip call. The player approached the doorway to z = -318.25 in all six runs before the sampling position was applied. The observed doorway-entry hitch still reached 1.25 s, with 15 packed reads and two decodes. Authoritative ticks averaged 1.65–1.80 per frame and prediction processed zero ticks in these windows. Disassembly of the exact collision functions shows that GCC emits the EE sqrt.s instruction for sqrtf while the original path calls sqrt. The default stays with the original collision math. The playable ramp rendered through librw and one opening frame showed two VU1 triangles and 54 sent to EE clipping. The audit's XGKICK branch scheduling patch targets a separate build path.
 
 Headless shutdown passed. SSAM_001.59 SHA-256 `8ee49789bad079b98cf760935d41d78a735f301a3af7403cf152079465a04147`. ps2-usbhdl accepted the 138,199-sector CD install plan. Physical PS2 timing and full-level collision validation are pending.
+
+## Viewmodel texture cache comparison 001.60
+
+Four restores of the same playable courtyard save in headless PCSX2, in clear, retain, retain, clear order. Each replay used left shoulder button inputs to alternate between Colt and knife twice. The timer spans viewmodel projection, including texture setup before drawing, with identical instrumentation for both modes. The retain option keeps the existing per-frame 96 KiB staging trim and clears the cache when the material count reaches the existing model cache threshold at a switch.
+
+| Switch | Clears textures | Retains textures |
+| --- | ---: | ---: |
+| Back to Colt | 245–246 ms, five packed reads | 2.35 ms, zero reads and decodes |
+| Repeat switch to knife | 384–385 ms, one packed read and one decode | 2.16 ms, zero reads and decodes |
+| First switch to knife | 453–455 ms | 340–341 ms, one decode |
+
+The retained set reached six materials. A capture after the repeat switches shows the Colt still rendering. Startup and shutdown passed. This measures the timed viewmodel work in PCSX2. Frame pacing and cache pressure with the full arsenal on hardware are pending.
+
+A separate controller-only ramp smoke test restarted from the same courtyard save with plane rejection off and on and weapon retention off. Both runs walked from z = -143.50 up the opening ramp, reached floor height y = 32.00 at z near -224, then reached z near -239 with 90 health. The log submitted 822 triangles for enemy 2272 at 36 m in both runs. Enemy visibility throughout the level remains unverified.
+
+SSAM_001.60 SHA-256 `da3ea7825d6aed39207f6095d3d09be9c7abb3a7d77dc4bcd0a6a32e62b4c407`. ps2-usbhdl accepted the 138,199-sector CD install plan.

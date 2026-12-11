@@ -49,6 +49,7 @@ extern unsigned ps2BrushPolygonSweeps;
 extern unsigned ps2BrushPlaneRejectCandidates;
 extern unsigned ps2AuthoritativeTicks;
 extern unsigned ps2PredictedTicks;
+extern bool ps2KeepViewModelTextures;
 
 namespace {
 
@@ -457,7 +458,21 @@ public:
 
   unsigned ProjectViewModel(CPlayer& player)
   {
-    return models.ProjectViewModel(graphics.get(), player, viewModel, activeWeapon);
+    const auto previousWeapon = activeWeapon;
+    const auto reads = RoomTexturePackReads();
+    const auto decodes = RoomTextureDecodes();
+    const auto start = _pTimer->GetHighPrecisionTimer();
+    const auto triangles = models.ProjectViewModel(graphics.get(), player, viewModel, activeWeapon);
+    if (previousWeapon != activeWeapon) {
+      auto elapsed = _pTimer->GetHighPrecisionTimer() - start;
+      TraceRoom("SSPS2 WEAPON SWITCH: %ld to %ld, %s, %u us, %u packed reads, %u decodes, %u materials",
+                static_cast<long>(previousWeapon), static_cast<long>(activeWeapon),
+                ps2KeepViewModelTextures ? "retain" : "clear",
+                static_cast<unsigned>(elapsed.GetSeconds() * 1000000.0),
+                RoomTexturePackReads() - reads, RoomTextureDecodes() - decodes,
+                static_cast<unsigned>(viewModel.materials.size()));
+    }
+    return triangles;
   }
 
   void BeginFrame(COLOR color)

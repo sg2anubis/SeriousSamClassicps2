@@ -456,16 +456,21 @@ void RuntimeModels::AppendModelTree(CModelObject& model, const CPlacement3D& pla
   }
 }
 
+// Opt-in for the same-disc weapon-switch comparison.
+bool ps2KeepViewModelTextures = false;
+
 unsigned RuntimeModels::ProjectViewModel(GSGLOBAL* gs, CPlayer& player, RoomScene& scene,
                                          INDEX& activeWeapon)
 {
   if (!player.m_penWeapons || player.m_penCamera || player.m_iViewState != PVT_PLAYEREYES) return 0;
   auto& weapons = static_cast<CPlayerWeapons&>(*player.m_penWeapons);
   if (weapons.m_iCurrentWeapon != activeWeapon) {
-    dmaKit_wait_fast();
-    for (const auto& material : scene.materials) gsKit_TexManager_free(gs, &material->texture);
     scene.models.clear();
-    scene.materials.clear();
+    if (!ps2KeepViewModelTextures || scene.materials.size() >= MaxCachedModelTextures) {
+      dmaKit_wait_fast();
+      for (const auto& material : scene.materials) gsKit_TexManager_free(gs, &material->texture);
+      scene.materials.clear();
+    }
     activeWeapon = weapons.m_iCurrentWeapon;
   }
   ClearModelVertices(scene);
