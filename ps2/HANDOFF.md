@@ -14,7 +14,7 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
-**Collision audit test 001.59.** VM branch `ps2-hatshepsut-001.59-collision-audit` ran two headless PCSX2 replays per mode. Plane rejection cut sector 33 world clipping from 14.69 to 10.56 ms/frame, taking its median from 10 to 11 FPS. Sector 24 stayed at 13 FPS. Library sqrtf gave no comparable improvement. The sampled local sessions ran 1.65–1.80 authoritative ticks/frame and zero predicted ticks. Both collision options default off. [Results and disc hash](docs/EE_HATSHEPSUT_NOTES.md#collision-audit-comparison-00159)
+**Collision audit test 001.59.** VM branch `ps2-hatshepsut-001.59-collision-audit` ran two headless PCSX2 replays per mode. Plane rejection cut sector 33 world clipping from 14.69 to 10.56 ms/frame, taking its median from 10 to 11 FPS. Sector 24 stayed at 13 FPS. The sqrtf path emitted sqrt.s and gave no comparable improvement. The sampled local sessions ran 1.65–1.80 authoritative ticks/frame and zero predicted ticks. Both collision options default off. [Results and disc hash](docs/EE_HATSHEPSUT_NOTES.md#collision-audit-comparison-00159)
 
 **Static brush projection experiment 001.58.** The VM branch `ps2-hatshepsut-001.58-brush-projection` tested reuse of projections across sectors of the same static brush. Two same-disc PCSX2 pairs sampled 6–7 FPS in the torch corridor in both modes. Reuse skipped about 0.49% of projections and world clips stayed near 0.73 ms per call. Keep this experiment separate from 001.57. [Results](docs/EE_HATSHEPSUT_NOTES.md#static-brush-projection-reuse-00158)
 
@@ -172,7 +172,7 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 
 ## Log
 
-- Codex. Tested plane rejection and library sqrtf separately and counted authoritative and prediction ticks in the 001.59 replay.
+- Codex. Tested plane rejection and sqrtf separately and counted authoritative and prediction ticks in the 001.59 replay.
 
 - Codex. Reviewed the v1/v2 audits and ran the isolated static-brush projection reuse comparison.
 - Codex. Bound pool textures from the resident zone directly and verified the 001.57 replay before publishing its branch.
