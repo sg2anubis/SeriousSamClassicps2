@@ -184,6 +184,23 @@ void RuntimeParticles::Reset()
   candidates.clear();
 }
 
+void RuntimeParticles::PreloadHatshepsutImpactTextures()
+{
+  // The three native images and rain fit under the particle staging budget.
+  unsigned loaded = 0;
+  for (const auto* path : {"Textures/Effects/Particles/BulletSpark.tex",
+                          "Textures/Effects/Particles/SmokeAnim01.tex",
+                          "Textures/Effects/Particles/BulletSpray.tex"}) {
+    try {
+      FindOrDecodeTexture(CTFileName(CTString(path)), materials, true);
+      ++loaded;
+    } catch (const char* error) {
+      TraceRoom("SSPS2 IMPACT PREWARM: %s: %s", path, error);
+    }
+  }
+  TraceRoom("SSPS2 IMPACT PREWARM: %u/3 textures ready", loaded);
+}
+
 unsigned RuntimeParticles::Draw(CWorld& world, CEntity& viewer, CEntity& player, const CPlacement3D& placement,
                                 float focal, const std::vector<INDEX>& sectors,
                                 CEntity* backgroundViewer)

@@ -112,6 +112,9 @@ public:
     ResetWorld();
     worldName = world.wo_fnmFileName;
     backgroundViewer = world.GetBackgroundViewer();
+    if (usePortals && stricmp(worldName, "Levels/01_Hatshepsut.wld") == 0) {
+      particles.PreloadHatshepsutImpactTextures();
+    }
     if (!usePortals || !backgroundViewer) return;
     FOREACHINDYNAMICCONTAINER(world.wo_cenEntities, CEntity, candidate) {
       if (!(candidate->en_ulFlags & ENF_BACKGROUND)) continue;

@@ -12,6 +12,7 @@ public:
   ~RuntimeParticles();
   void Reset();
   void TrimTextures();
+  void PreloadHatshepsutImpactTextures();
   unsigned Draw(CWorld& world, CEntity& viewer, CEntity& player, const CPlacement3D& placement, float focal,
                 const std::vector<INDEX>& sectors, CEntity* backgroundViewer);
 
