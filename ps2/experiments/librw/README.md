@@ -119,3 +119,34 @@ of the photos, .94 (port) reported 33.4 ms WORST and .95 (librw)
 reported 16.7 ms WORST. Those times are approximately two and
 one NTSC refresh intervals, respectively. The HUD reports a
 cumulative maximum and does not count how often frames go long.
+
+## Live ramp experiment
+
+SSAM_000.96 starts playable Hatshepsut with the standard in-game
+FPS, MS MAX and MS BUSY HUD. In the default UV mode, the ramp-floor
+batch uses the pinned librw default PS2 VU1 microprogram for triangles
+fully inside the view. The port retains texture residency, Z depth
+conventions, clipping, frame submission and gameplay. Triangles at
+the frustum edges use the port's EE clipping path. The ramp cache
+retains the hardware-tested 1,024-texel UV limit from .93. The HUD
+shows LIBRW UV 1024 in this mode and VU1 on frames that used the
+microprogram. The existing D-pad UV alternatives use the EE path
+in this experimental build.
+
+To reproduce, first build a librw PS2 replay ELF using the pinned
+revision above. Use an ELF with the VU symbols intact. Extract its
+linked, relocation-resolved upload and draw descriptor using
+`extract-default-vu.py LIBRW_ELF OUT_DIR/courtyard_librw_program.h
+--nm /path/to/mips64r5900el-ps2-elf-nm`. Then configure the port
+with `-DSSPS2_RAMP_PATH=librw -DSSPS2_LIBRW_VU_DIR=OUT_DIR` and
+build `serioussam-ps2`. Omit the capture flags for the playtest.
+The ISO packer accepts `LICENSE.librw` as the sixth argument and
+installs it in the image as LIBRW.TXT.
+
+The final .96 disc passed the PCSX2 Hatshepsut gameplay smoke.
+The log confirmed eight successful librw ramp draws with 58
+triangles and a mixed frame with 52 VU1 triangles and six routed
+to EE clipping. The ramp and timing HUD were visible at spawn
+and while walking toward the ramp. The published ISO passed the
+ps2-usbhdl CD install-plan check for all 136,368 sectors.
+Console testing of the playable integration is pending.

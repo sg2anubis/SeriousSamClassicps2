@@ -48,12 +48,12 @@ bool Disable(const char* reason)
   return false;
 }
 
-bool Send(unsigned quads)
+bool SendPacket(Quad* data, unsigned quads)
 {
   auto& address = *reinterpret_cast<volatile u32*>(0x10009010);
   auto& count = *reinterpret_cast<volatile u32*>(0x10009020);
-  SyncDCache(packet, packet + quads);
-  address = reinterpret_cast<u32>(packet);
+  SyncDCache(data, data + quads);
+  address = reinterpret_cast<u32>(data);
   count = quads;
   DmaControl() = 0x101; // Normal DMAC transfer to VIF1.
   asm volatile("sync" ::: "memory");
@@ -62,6 +62,8 @@ bool Send(unsigned quads)
   }
   return false;
 }
+
+bool Send(unsigned quads) { return SendPacket(packet, quads); }
 
 bool Initialize()
 {
@@ -106,13 +108,15 @@ u64 TriangleState(const GSGLOBAL& gs)
                        gs.PrimAlphaEnable, gs.PrimAAEnable, 0, gs.PrimContext, 0);
 }
 
-Quad Completion()
+Quad ReadVuData(unsigned offset)
 {
-  const auto* addr = reinterpret_cast<const void*>(VuDataAddress + sizeof(Quad));
+  const auto* addr = reinterpret_cast<const void*>(VuDataAddress + offset * sizeof(Quad));
   Quad value;
   asm volatile("lq $8, 0(%1)\n\tsq $8, %0" : "=m"(value) : "r"(addr) : "$8", "memory");
   return value;
 }
+
+Quad Completion() { return ReadVuData(1); }
 
 bool Ready()
 {

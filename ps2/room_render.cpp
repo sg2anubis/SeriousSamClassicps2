@@ -23,10 +23,14 @@
 #include <cstring>
 
 #include "indexed_courtyard.h"
-#if defined(SSPS2_RAMP_XGKICK)
+#if defined(SSPS2_RAMP_XGKICK) || defined(SSPS2_RAMP_LIBRW)
 #include "courtyard_xgkick.h"
 #elif defined(SSPS2_RAMP_READBACK)
 #include "courtyard_vu1.h"
+#endif
+
+#if defined(SSPS2_RAMP_LIBRW)
+#include "courtyard_librw.h"
 #endif
 
 #if defined(SSPS2_CAPTURE_LIBRW_COURTYARD)
@@ -310,6 +314,9 @@ constexpr UvMode UvModes[] = {
 };
 constexpr int UvModeCount = sizeof(UvModes) / sizeof(UvModes[0]);
 int uvMode = 0;
+#if defined(SSPS2_RAMP_LIBRW)
+constexpr UvMode librwRampMode{1024, true, false, "LIBRW UV 1024"};
+#endif
 
 template <typename Vertex>
 void RecenterRepeats(Vertex* vertices, int count, float width, float height, const UvMode& mode)
@@ -447,7 +454,11 @@ bool RoomUsedVu1Projection()
 
 std::size_t CacheCourtyardRamp(std::vector<DrawSurface>& surfaces, std::size_t bytesAvailable)
 {
+#if defined(SSPS2_RAMP_LIBRW)
+  const auto& mode = librwRampMode;
+#else
   const auto& mode = UvModes[0];
+#endif
   std::size_t cachedBytes = 0;
   for (auto& surface : surfaces) {
     if (!IsCourtyardRampFloor(surface) || surface.mesh.empty() || !surface.centeredMesh.empty()) continue;
@@ -484,9 +495,9 @@ std::size_t CacheCourtyardRamp(std::vector<DrawSurface>& surfaces, std::size_t b
     if (baked.empty()) continue;
     static bool traced = false;
     if (!traced) {
-      TraceRoom("SSPS2 RAMP CACHE: %u -> %u triangles, bounded to +/-%u texels",
+      TraceRoom("SSPS2 RAMP CACHE: %u -> %u triangles, bounded to %u texels (%s)",
                 static_cast<unsigned>(surface.mesh.size() / 3),
-                static_cast<unsigned>(baked.size() / 3), mode.texelCap);
+                static_cast<unsigned>(baked.size() / 3), mode.texelCap, mode.centered ? "centered" : "nonnegative");
       traced = true;
     }
     surface.centeredMesh = std::move(baked);
@@ -503,6 +514,9 @@ void CycleUvMode(int direction)
 
 const char* UvModeLabel()
 {
+#if defined(SSPS2_RAMP_LIBRW)
+  if (uvMode == 0) return librwRampMode.label;
+#endif
   return UvModes[uvMode].label;
 }
 
@@ -774,6 +788,11 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
     const bool useCourtyard = courtyardRamp && IsCourtyardRampFloor(surface);
     const bool useBaked = useCourtyard && uvMode == 0 && !surface.centeredMesh.empty();
     const auto& mesh = useBaked ? surface.centeredMesh : surface.mesh;
+#if defined(SSPS2_RAMP_LIBRW)
+    const auto& mode = useCourtyard && uvMode == 0 ? librwRampMode : UvModes[uvMode];
+#else
+    const auto& mode = UvModes[uvMode];
+#endif
 #if defined(SSPS2_CAPTURE_LIBRW_COURTYARD)
     CaptureCourtyardSurface(camera, surface, layer, useBaked);
 #endif
@@ -799,6 +818,20 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
         continue;
       }
     }
+#elif defined(SSPS2_RAMP_LIBRW)
+    courtyard_librw::TriangleMask librwDrawn;
+    if (useBaked) {
+      BindRoomTexture(gs, material);
+      bound = true;
+      TraceRampRepeats(surface);
+      const unsigned count = courtyard_librw::Draw(gs, material, mesh, camera,
+          nearClip, horizontalHalfTangent, verticalHalfTangent, depthBase, depthRange, librwDrawn);
+      if (count) {
+        roomUsedVu1Projection = true;
+        triangles += count;
+        if (count == mesh.size() / 3) continue;
+      }
+    }
 #elif defined(SSPS2_RAMP_READBACK)
     FLOAT3D transformed[courtyard_vu1::MaxVertices];
     const bool useVu = useCourtyard && courtyard_vu1::Transform(mesh, camera, transformed);
@@ -816,6 +849,9 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
       used = 0;
     };
     for (std::size_t element = 0; element < mesh.size(); element += 3) {
+#if defined(SSPS2_RAMP_LIBRW)
+      if (element / 3 < librwDrawn.size() && librwDrawn[element / 3]) continue;
+#endif
       CameraVertex vertices[MaxClippedVertices];
       for (int i = 0; i < 3; ++i) {
         const auto& vertex = mesh[element + i];
@@ -833,7 +869,7 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
       if (courtyardRamp) TraceRampRepeats(surface);
       const auto emit = [&](CameraVertex* corners) {
         if (!useBaked) {
-          RecenterRepeats(corners, 3, material.mexWidth, material.mexHeight, UvModes[uvMode]);
+          RecenterRepeats(corners, 3, material.mexWidth, material.mexHeight, mode);
         }
         GSPRIMSTQPOINT projected[3];
         for (int i = 0; i < 3; ++i) {
@@ -856,7 +892,7 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
         if (output == RoomOutput::Immediate && used == VerticesPerBatch) submit();
         ++triangles;
       };
-      const float maxRepeats = useBaked ? 0.0f : MaxRepeatsFor(material.texture, UvModes[uvMode]);
+      const float maxRepeats = useBaked ? 0.0f : MaxRepeatsFor(material.texture, mode);
       for (int i = 1; i + 1 < count; ++i) {
         CameraVertex corners[3] = {vertices[0], vertices[i], vertices[i + 1]};
         if (maxRepeats > 0.0f) {

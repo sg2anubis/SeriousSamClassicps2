@@ -2,8 +2,8 @@
 # Make a bootable PS2 CD image from an ELF and a user-owned Hatshepsut fixture.
 set -euo pipefail
 
-if (( $# != 5 )); then
-    printf 'Usage: %s ELF FIXTURE_DIR OUTPUT_ISO SSAM_000.NN VOLUME_LABEL\n' "$0" >&2
+if (( $# < 5 || $# > 6 )); then
+    printf 'Usage: %s ELF FIXTURE_DIR OUTPUT_ISO SSAM_000.NN VOLUME_LABEL [LIBRW_LICENSE]\n' "$0" >&2
     exit 2
 fi
 
@@ -28,6 +28,9 @@ for pair in '1_00c.gro GAME.GRO' '1_00_music.gro MUSIC.GRO' '1_00c_scripts.gro S
     read -r source destination <<< "$pair"
     ln -s -- "$(realpath -e -- "$fixture/$source")" "$stage/$destination"
 done
+if (( $# == 6 )); then
+    ln -s -- "$(realpath -e -- "$6")" "$stage/LIBRW.TXT"
+fi
 if [[ -f $fixture/runtime-world.txt ]]; then
     ln -s -- "$fixture/runtime-world.txt" "$stage/WORLD.TXT"
 fi
