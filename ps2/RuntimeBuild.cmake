@@ -63,6 +63,9 @@ option(SSPS2_COURTYARD_DIRECT16 "Use direct-color courtyard textures for the har
 
 option(SSPS2_CAPTURE_LIBRW_RAMP "Export the opening ramp fixture to PCSX2 host storage" OFF)
 
+option(SSPS2_CAPTURE_LIBRW_COURTYARD "Capture opening courtyard brush batches" OFF)
+set(SSPS2_COURTYARD_FIXTURE "" CACHE PATH "Directory containing courtyard-data.inc")
+
 foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
   add_executable(${target} EXCLUDE_FROM_ALL
     runtime_probe.cpp runtime_render.cpp runtime_models.cpp runtime_hud.cpp
@@ -71,6 +74,9 @@ foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
   set_target_properties(${target} PROPERTIES SUFFIX ".elf")
   target_include_directories(${target} PRIVATE "${PS2_GENERATED_DIR}")
   target_compile_definitions(${target} PRIVATE _MT=1 _REENTRANT=1 PS2_RUNTIME_UI=1)
+  if(SSPS2_CAPTURE_LIBRW_COURTYARD)
+    target_compile_definitions(${target} PRIVATE SSPS2_CAPTURE_LIBRW_COURTYARD=1)
+  endif()
   if(SSPS2_CAPTURE_LIBRW_RAMP)
     target_compile_definitions(${target} PRIVATE SSPS2_CAPTURE_LIBRW_RAMP=1)
   endif()
@@ -92,3 +98,14 @@ foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
 endforeach()
 target_compile_definitions(serioussam-ps2 PRIVATE PS2_PLAY_DEFAULT=1)
+
+if(SSPS2_COURTYARD_FIXTURE)
+  add_executable(serioussam-courtyard-gs.elf experiments/librw/courtyard-gs.cpp room_render.cpp "${static_symbols}")
+  add_dependencies(serioussam-courtyard-gs.elf ps2-static-symbols)
+  target_include_directories(serioussam-courtyard-gs.elf PRIVATE "${SSPS2_COURTYARD_FIXTURE}" "${CMAKE_CURRENT_SOURCE_DIR}" "${PS2_GENERATED_DIR}")
+  target_compile_definitions(serioussam-courtyard-gs.elf PRIVATE _MT=1 _REENTRANT=1 SSPS2_RAMP_XGKICK=1)
+  target_link_libraries(serioussam-courtyard-gs.elf PRIVATE
+    "-Wl,--start-group" ps2-runtime-engine ps2-runtime-shaders ps2-engine-zlib ps2-entity-code ps2-game-code ps2-pad-platform ps2-audio-platform Engine "-Wl,--end-group"
+    -lgskit -ldmakit -ldebug -lpatches -lps2ip -lmc)
+  target_link_options(serioussam-courtyard-gs.elf PRIVATE "LINKER:--gc-sections,--wrap=sceSifAddCmdHandler,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld")
+endif()

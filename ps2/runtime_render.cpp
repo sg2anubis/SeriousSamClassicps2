@@ -1,3 +1,6 @@
+#if defined(SSPS2_CAPTURE_LIBRW_COURTYARD)
+#include "experiments/librw/courtyard-capture.h"
+#endif
 #include <GameMP/StdAfx.h>
 
 #include <Engine/Base/Input.h>
@@ -105,6 +108,12 @@ public:
     background = 0;
     modelTriangles = 0;
     brushTriangles = 0;
+#if defined(SSPS2_CAPTURE_LIBRW_COURTYARD)
+    const bool capture = !priorityActor && current && current->bsc_iInWorld == 54
+      && stricmp(worldName, "Levels/01_Hatshepsut.wld") == 0;
+    if (capture) BeginCourtyardCapture(graphics->Width * 0.5f / camera.focal,
+                                       graphics->Height * 0.5f / camera.focal);
+#endif
     if (!scene.background.empty()) {
       const auto& rotation = backgroundViewer->GetRotationMatrix();
       const CameraTransform sky{backgroundViewer->GetPlacement().pl_PositionVector,
@@ -121,6 +130,9 @@ public:
         usePortals ? RoomOutput::Immediate : RoomOutput::Cached);
     if (usePortals) {
       brushTriangles = brushes.Project(*current, camera, EngineTextureName);
+#if defined(SSPS2_CAPTURE_LIBRW_COURTYARD)
+      if (capture) EndCourtyardCapture();
+#endif
       modelTriangles = models.Project(graphics.get(), camera, *current, viewer, scene, priorityActor);
     }
     return triangles;

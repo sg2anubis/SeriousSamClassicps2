@@ -29,6 +29,10 @@
 #include "courtyard_vu1.h"
 #endif
 
+#if defined(SSPS2_CAPTURE_LIBRW_COURTYARD)
+#include "experiments/librw/courtyard-capture.h"
+#endif
+
 namespace {
 
 struct CameraVertex {
@@ -770,6 +774,9 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
     const bool useCourtyard = courtyardRamp && IsCourtyardRampFloor(surface);
     const bool useBaked = useCourtyard && uvMode == 0 && !surface.centeredMesh.empty();
     const auto& mesh = useBaked ? surface.centeredMesh : surface.mesh;
+#if defined(SSPS2_CAPTURE_LIBRW_COURTYARD)
+    CaptureCourtyardSurface(camera, surface, layer, useBaked);
+#endif
 #if defined(SSPS2_RAMP_XGKICK)
     if (useCourtyard && (useBaked || UvModes[uvMode].texelCap == 0)
         && courtyard_xgkick::state != courtyard_xgkick::State::Failed
@@ -1003,3 +1010,7 @@ unsigned DrawMeshes(GSGLOBAL* gs, std::vector<RoomMesh>& meshes)
   for (auto& mesh : meshes) uploads += DrawRoomSurfaces(gs, mesh.surfaces);
   return uploads;
 }
+
+#if defined(SSPS2_CAPTURE_LIBRW_COURTYARD)
+#include "experiments/librw/courtyard-capture.inl"
+#endif

@@ -1,0 +1,7 @@
+diff --git a/src/ps2/ps2device.cpp b/src/ps2/ps2device.cpp
+index 490df95..21f77a1 100644
+--- a/src/ps2/ps2device.cpp
++++ b/src/ps2/ps2device.cpp
+@@ -298 +298 @@ dmaInit(void)
+-	texListDraw  = &texPtrBuf[sizeof(texPtrBuf)/2];
++	texListDraw  = &texPtrBuf[sizeof(texPtrBuf)/(2 * sizeof(texPtrBuf[0]))];

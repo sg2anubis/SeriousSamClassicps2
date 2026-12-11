@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (( $# != 4 )); then
-  echo "Usage: $0 LIBRW_ROOT FREESCE_ROOT RAMP_CAPTURE BUILD_DIR" >&2
+if (( $# < 4 || $# > 5 )); then
+  echo "Usage: $0 LIBRW_ROOT FREESCE_ROOT CAPTURE BUILD_DIR [ramp|courtyard]" >&2
   exit 2
 fi
 
@@ -19,14 +19,26 @@ rw_archive="$librw/lib/ps2/Debug/librw.a"
 sdk_lib="$sdk/ee/lib"
 ctorgen="$sdk/ee/bin/ctorgen"
 
-python3 "$source_dir/embed-ramp.py" "$capture" "$out/ramp-capture.inc"
+case "${5:-ramp}" in
+  ramp)
+    python3 "$source_dir/embed-ramp.py" "$capture" "$out/ramp-capture.inc"
+    source=ramp.cpp
+    target=serioussam-librw-ramp.elf
+    ;;
+  courtyard)
+    python3 "$source_dir/embed-courtyard.py" "$capture" "$out/courtyard-data.inc"
+    source=courtyard-librw.cpp
+    target=serioussam-librw-courtyard.elf
+    ;;
+  *) echo "Unknown replay: $5" >&2; exit 2 ;;
+esac
 "$compiler" -Os -mno-abicalls -G0 -DRW_PS2 -fno-common -fno-exceptions \
-  -I"$librw" -I"$sdk/ee/include" -I"$out" -c "$source_dir/ramp.cpp" -o "$out/ramp.o"
-NM="$FREESCE_GCC/bin/ee-nm" "$ctorgen" "$out/ramp.o" "$rw_archive" > "$out/ctors.s"
+  -I"$librw" -I"$sdk/ee/include" -I"$out" -c "$source_dir/$source" -o "$out/replay.o"
+NM="$FREESCE_GCC/bin/ee-nm" "$ctorgen" "$out/replay.o" "$rw_archive" > "$out/ctors.s"
 "$compiler" -c "$out/ctors.s" -o "$out/ctors.o"
-"$compiler" -o "$out/serioussam-librw-ramp.elf" -nostdlib \
+"$compiler" -o "$out/$target" -nostdlib \
   "$sdk_lib/crt0.o" "$sdk_lib/crti.o" "$sdk_lib/crtbegin.o" \
-  "$out/ctors.o" "$out/ramp.o" "$rw_archive" \
+  "$out/ctors.o" "$out/replay.o" "$rw_archive" \
   -Wl,--start-group "$sdk_lib/libgraph.a" "$sdk_lib/libdma.a" \
   "$sdk_lib/libpc.a" "$sdk_lib/libkernl.a" -lc -lm -lgcc -Wl,--end-group \
   "$sdk_lib/crtend.o" "$sdk_lib/crtn.o" -T "$sdk_lib/app.cmd" -L"$sdk_lib"

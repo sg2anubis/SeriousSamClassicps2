@@ -37,3 +37,46 @@ Both builds booted headlessly in PCSX2, ran 600 frames at NTSC
 The ps2-usbhdl parser accepted all 1,762 ISO sectors and produced a
 128 MB APA install plan. Console testing is pending. A gameplay
 speed comparison requires a matched workload.
+
+## Opening courtyard comparison
+
+The courtyard fixture contains 1,417 source triangles in 44 batches
+with 43 textures. Capture starts at the first-person view in sector 54
+and waits until the ramp is present. It includes static world brushes,
+detail brushes and the sky. Both renderers use the same input geometry,
+texture samples and camera path. Portal selection is baked at capture
+time. The replays omit enemies, weapons, audio and gameplay.
+
+Build the engine with `-DSSPS2_CAPTURE_LIBRW_COURTYARD=ON` and enter
+first-person Hatshepsut in PCSX2 with host storage enabled. Copy the
+private `courtyard-capture.bin` created beside the ELF after the
+`COURTYARD CAPTURE DONE` marker.
+
+For librw, apply `librw-texture-list.patch` to the pinned checkout
+with `git apply --unidiff-zero` before building the PS2 archive. The patch computes the midpoint of
+the texture DMA pointer array in elements. The original expression
+used half the byte count as an array index. Pass `courtyard` as the
+fifth argument to `build-ramp.sh` to generate the shared
+`courtyard-data.inc` and build `serioussam-librw-courtyard.elf`.
+
+For the port renderer, point `-DSSPS2_COURTYARD_FIXTURE` at the
+directory containing that generated include and build the
+`serioussam-courtyard-gs.elf` target. The target uses the existing
+brush clipping and drawing path with XGKICK for the ramp when eligible.
+The two disc IDs are SSAM_000.91 (port) and SSAM_000.92 (librw).
+
+Both run a 60-frame warmup, a 360-frame camera sweep and a short
+hold at the starting position. The sweep then loops. The EE console
+reports CP0 Count ticks for total frame time and CPU preparation before
+queue submission and the vertical blank wait. The comparison uses each
+backend's own texture format, buffer format and texture upload path.
+The 480i refresh caps the displayed rate. CPU preparation time excludes
+the final DMA submission, VU1 execution and GS rendering completion.
+
+
+The NTSC disc runs in PCSX2 averaged 16.68 ms per displayed frame
+for both builds. Average EE preparation was 9.77 ms for the port
+and 0.71 ms for librw over the 360-frame sweep. The port sent the
+ramp directly through VU1 on 101 measured frames. Both final CD
+images passed the ps2-usbhdl install-plan check. Console results
+for this courtyard comparison are pending.
