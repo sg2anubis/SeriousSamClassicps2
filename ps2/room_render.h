@@ -40,6 +40,7 @@ struct RoomTexture {
   u32 tracedVram = 0;
   u32 tracedClut = 0;
   u64 tracedFormat = 0;
+  unsigned lastReloadTrace = 0;
   float effectTick = -1.0f;
   bool effectUploadPending = false;
   float mexWidth = 1.0f;
@@ -120,7 +121,9 @@ enum class BrushLayers { Base, Layered, Background };
 // Cycles the texture-coordinate hardware diagnostic and names the active mode.
 void CycleUvMode(int direction);
 const char* UvModeLabel();
-void BeginRoomFrame(INDEX sector = -1);
+void BeginRoomFrame(INDEX sector = -1, bool sampleLighting = false);
+void TraceRoomLighting(COLOR ambient, bool effectsLite, unsigned flareSources);
+void TraceSkippedTexture(const char* name, const char* reason);
 void EnableRoomDiagnostics();
 bool RoomDiagnosticsEnabled();
 bool RoomUsedVu1Projection();
@@ -150,6 +153,7 @@ using TraceLogWriter = bool (*)(const char* data, std::size_t size);
 void SetUsbTraceLogWriter(TraceLogWriter writer);
 bool FlushTraceLog();
 void FlushCriticalUsbTrace();
+void TraceExitStage(const char* stage);
 enum class RoomVideoMode { Standard, HalfResolution, Progressive480 };
 void SetRoomVideoMode(RoomVideoMode mode);
 RoomGraphics InitRoomGraphics(int oneshotBytes = GS_RENDER_QUEUE_OS_POOLSIZE,

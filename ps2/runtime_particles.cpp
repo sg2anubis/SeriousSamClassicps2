@@ -63,7 +63,10 @@ void EmitParticles(INDEX count, const INDEX_T* indices, const GFXVertex* vertice
   if (name == "") return;
   auto& context = *active;
   if (context.materials.size() >= MaxTextures && std::none_of(context.materials.begin(),
-      context.materials.end(), [&](const auto& texture) { return texture->filename == name; })) return;
+      context.materials.end(), [&](const auto& texture) { return texture->filename == name; })) {
+    TraceSkippedTexture(name, "particle_texture_budget");
+    return;
+  }
   const bool rain = stricmp(name, "Textures/Effects/Particles/Raindrop.tex") == 0;
   RoomTexture* material = nullptr;
   auto* gs = context.gs;
@@ -75,6 +78,7 @@ void EmitParticles(INDEX count, const INDEX_T* indices, const GFXVertex* vertice
       try {
         material = FindOrDecodeTexture(name, context.materials, true);
       } catch (const char*) {
+        TraceSkippedTexture(name, "particle_decode_failed");
         context.triangles -= used / 3;
         if (rain) context.rainTriangles -= used / 3;
         return false;

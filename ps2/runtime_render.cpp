@@ -158,13 +158,19 @@ public:
 
   ~RuntimeSectorRenderer()
   {
+    TraceExitStage("wait_for_gs");
     gsKit_finish();
-    if (poolPrefetchStarted || poolZoneReserved) ClearPackedRoomPrefetch();
+    if (poolPrefetchStarted || poolZoneReserved) {
+      TraceExitStage("clear_pool_reads");
+      ClearPackedRoomPrefetch();
+    }
+    TraceExitStage("release_render_resources");
     ClearSector();
     ClearViewModel();
   }
 
   GSGLOBAL* Graphics() const { return graphics.get(); }
+  unsigned FlareSources() const { return static_cast<unsigned>(skyFlares.size()); }
   std::size_t TextureCount() const {
     return std::count_if(scene.materials.begin(), scene.materials.end(),
                          [](const auto& material) { return material->texture.Width != 0; });
@@ -959,13 +965,18 @@ void PlayLoadedSession(CGame& game)
     MakeRotationMatrixFast(rotation, view.pl_OrientationAngle);
     const CameraTransform camera{view.pl_PositionVector, FLOAT3D(1, 0, 0) * rotation,
                                  FLOAT3D(0, 1, 0) * rotation, FLOAT3D(0, 0, -1) * rotation, viewFocal};
-    BeginRoomFrame(sector ? sector->bsc_iInWorld : -1);
+    const bool sampleLighting = RoomDiagnosticsEnabled() && sector
+        && (sector->bsc_iInWorld != previousSector || effectsChanged);
+    BeginRoomFrame(sector ? sector->bsc_iInWorld : -1, sampleLighting);
     renderer.BeginFrame(world.wo_colBackground);
     unsigned throughPortal, background, modelTriangles, brushTriangles;
     const CTimerValue roomStart = _pTimer->GetHighPrecisionTimer();
     const unsigned triangles = renderer.Project(camera, viewer, throughPortal, background,
                                                 modelTriangles, brushTriangles,
                                                 player->m_penCamera ? player : nullptr);
+    if (sampleLighting && triangles) {
+      TraceRoomLighting(sector->bsc_colAmbient, ps2ReducedParticles, renderer.FlareSources());
+    }
     if (brushTriangles > 0 && brushFrames++ == 0) {
       TraceRoom("SSPS2 PLAY: first detail brush frame rendered %u triangles", brushTriangles);
     }
@@ -1145,6 +1156,11 @@ void PlayLoadedSession(CGame& game)
     CapturePoolTextureRequests(false);
   }
   if (poolPrefetchEnabled) renderer.TracePoolPrefetch();
+  if (RoomDiagnosticsEnabled()) {
+    TraceRoom("SSPS2 POOL STATE: requested=%u ready=%u at_session_exit=1",
+              poolPrefetchEnabled ? 1u : 0u, ReadyPackedRoomZoneBytes());
+  }
+  TraceExitStage("disable_input");
   _pInput->DisableInput();
   TraceRoom("SSPS2 PLAY: final health %ld, level kills %ld, %u checkpoint reloads, EE heap %ld B",
             health, kills, reloads, static_cast<long>(mallinfo().uordblks));

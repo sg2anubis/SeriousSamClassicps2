@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Renderer and exit diagnostics 001.74.** Square keeps USB and 001.73 traces enabled and adds brush lighting snapshots, texture skips and reuploads, pool misses, EE heap context on downscales, and shutdown checkpoints. [Disc hash and details](docs/EE_HATSHEPSUT_NOTES.md#renderer-and-exit-diagnostics-00174)
+
 **Texture and game-loop diagnostics 001.73.** Square enables USB logging and new texture upload plus game-loop traces. The 001.70 asset fixture and 001.72 gameplay settings carry forward. [Disc hash and details](docs/EE_HATSHEPSUT_NOTES.md#texture-and-game-loop-diagnostics-00173)
 
 **USB trace test 001.72.** On an internal-HDD OPL boot, plug in a FAT32 drive and press Square at the startup video screen. Embedded PS2SDK modules provide `mass:/SSAM/SSPS2LOG.TXT` without a memory card. Key trace batches are committed after each relevant gameplay frame, with the usual card snapshots as fallback. X or the timeout keeps card logging. The ISO uses the 001.71 fixture and renderer. [Disc hash and test details](docs/EE_HATSHEPSUT_NOTES.md#usb-trace-logging-00172)
@@ -124,6 +126,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Capture a 001.74 internal-HDD run with Square selected. Record where the first texture corruption, delayed textures, or dark room appears. Exit with Start if possible and copy the log before the next run. If it hangs, the last persisted EXIT stage names the cleanup step that was about to start.
+
 Run 001.73 from the internal HDD. Press Square and send the USB log after the first rainbow-texture occurrence. Record the approximate location and stop soon afterward to identify the relevant uploads. Use any GAME HITCH and GAME PHASES pairs to isolate slow gameplay work.
 
 On physical PS2/OPL internal HDD, select Square with a FAT32 stick and reproduce the rainbow corruption. Copy `SSAM/SSPS2LOG.TXT` from the stick before starting another USB logging run. The no-stick fallback remains `mc0:/SSAM/SSPS2LOG.TXT`.
@@ -207,6 +211,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Extended the 001.73 USB diagnostic run with renderer, pool, heap and exit traces in 001.74.
 
 - Codex. Added texture-upload tracing and game-loop timings to the 001.73 test disc.
 

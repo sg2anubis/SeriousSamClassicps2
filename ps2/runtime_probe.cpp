@@ -61,7 +61,7 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
     const bool progressive = pad.Pressed(PS2R1);
     if (discBoot && pad.Pressed(PS2Square)) {
       EnableRoomDiagnostics();
-      TraceRoom("SSPS2 DIAGNOSTICS: texture uploads and slow game loops enabled");
+      TraceRoom("SSPS2 DIAGNOSTICS: texture, lighting, pool, game-loop and exit tracing enabled");
       StartUsbTrace();
       if (!halfResolution && !progressive) break;
     }
@@ -287,8 +287,12 @@ void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mod
     if (mode == SessionMode::ControllerCheck) VerifyController(*game);
     RenderLoadedWorld(_pNetwork->ga_World);
   }
+  TraceExitStage("stop_session");
   game.reset();
-  if (play) _pSound->SetFormat(CSoundLibrary::SF_NONE);
+  if (play) {
+    TraceExitStage("stop_audio");
+    _pSound->SetFormat(CSoundLibrary::SF_NONE);
+  }
   sio_puts("SSPS2 SESSION: PASS");
 }
 
@@ -354,7 +358,9 @@ int main(int argc, char** argv)
       VerifyMusic();
 #endif
     }
+    TraceExitStage("end_engine");
     SE_EndEngine();
+    TraceExitStage("disable_stream_handling");
     CTStream::DisableStreamHandling();
     const unsigned discarded = PS2DiscardedRpcCompletions();
     if (discarded != 0) {
@@ -362,6 +368,7 @@ int main(int argc, char** argv)
       snprintf(message, sizeof(message), "SSPS2 IOP: ignored %u completions with no pending RPC", discarded);
       sio_puts(message);
     }
+    TraceExitStage("return_to_loader");
     TraceRoom("SSPS2 RUNTIME: PASS, engine startup and shutdown");
     FlushTraceLog();
     scr_printf("SSPS2 RUNTIME: PASS\n");

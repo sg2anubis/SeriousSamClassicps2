@@ -81,6 +81,32 @@ constexpr unsigned RecentRegionFrames = 90;
 unsigned roomFrame = 0;
 INDEX roomTraceSector = -1;
 bool roomDiagnostics = false;
+bool traceRoomLighting = false;
+struct RoomLightingSample {
+  unsigned batches = 0;
+  unsigned staticTint = 0;
+  unsigned shadeLayer = 0;
+  unsigned shadowBlend = 0;
+  unsigned dark = 0;
+};
+RoomLightingSample roomLighting;
+
+struct SkippedTexture {
+  char name[128]{};
+  unsigned frame = 0;
+  INDEX sector = -1;
+};
+SkippedTexture skippedTextures[16]{};
+unsigned nextSkippedTexture = 0;
+
+SkippedTexture* FindSkippedTexture(const char* name)
+{
+  auto* end = std::end(skippedTextures);
+  auto* entry = std::find_if(std::begin(skippedTextures), end, [&](const SkippedTexture& item) {
+    return item.frame && std::strcmp(item.name, name) == 0;
+  });
+  return entry == end ? nullptr : entry;
+}
 unsigned textureDecodes = 0;
 unsigned texturePackReads = 0;
 bool timeRoomTextures = false;
@@ -228,7 +254,11 @@ public:
       return item.name[sizeof(item.name) - 1] == 0
           && item.psm == static_cast<u32>(texture.PSM) && stricmp(item.name, material.filename) == 0;
     });
-    if (entry == entries.end() || !entry->width || !entry->height
+    if (entry == entries.end()) {
+      TracePoolMiss(material, "no_matching_variant", 0);
+      return false;
+    }
+    if (!entry->width || !entry->height
         || entry->width > MaxTextureSide || entry->height > MaxTextureSide
         || (entry->width & (entry->width - 1)) || (entry->height & (entry->height - 1))
         || entry->mexWidth < entry->width || entry->mexHeight < entry->height
@@ -237,7 +267,10 @@ public:
     if (entry->palette != paletteBytes || (paletteBytes && entry->clutPsm != GS_PSM_CT32)) return false;
     const unsigned size = entry->texels + paletteBytes;
     const unsigned end = static_cast<unsigned>(bytes);
-    if (entry->offset > end || size > end - entry->offset) return false;
+    if (entry->offset > end || size > end - entry->offset) {
+      TracePoolMiss(material, "invalid_pack_range", entry->offset);
+      return false;
+    }
     const bool inZone = zone && entry->offset >= zoneRange[0];
     const unsigned relative = inZone ? entry->offset - zoneRange[0] : 0;
     const bool withinZone = inZone && size && relative <= zoneRange[1] && size <= zoneRange[1] - relative;
@@ -245,6 +278,11 @@ public:
     const auto isReady = [&] {
       return withinZone && (readyChunks & requiredChunks) == requiredChunks;
     };
+    if (!isReady()) {
+      const char* reason = !zone ? "no_zone" : !withinZone ? "outside_zone"
+          : async ? "not_ready" : "zone_inactive";
+      TracePoolMiss(material, reason, entry->offset);
+    }
     if (!isReady() && ps2SerializePackedZoneReads && pendingBytes != 0) {
       const auto start = _pTimer->GetHighPrecisionTimer();
       if (!FinishPendingRead(true) && pendingBytes != 0) return false;
@@ -395,6 +433,30 @@ private:
     return true;
   }
 
+  void TracePoolMiss(const RoomTexture& material, const char* reason, unsigned offset)
+  {
+    if (!roomDiagnostics || !capturePool) return;
+    const auto* name = static_cast<const char*>(material.filename);
+    for (const auto& miss : poolMisses) {
+      if (miss.reason == reason && miss.psm == static_cast<u32>(material.texture.PSM)
+          && std::strcmp(miss.name, name) == 0) return;
+    }
+    auto& record = poolMisses[nextPoolMiss++ % (sizeof(poolMisses) / sizeof(poolMisses[0]))];
+    record.reason = reason;
+    record.psm = material.texture.PSM;
+    std::snprintf(record.name, sizeof(record.name), "%s", name);
+    TraceRoom("SSPS2 POOL MISS: %s psm=%u off=%u zone=%u+%u ready=%u pending=%u chunks=%x %.100s",
+              reason, record.psm, offset, zoneRange[0], zoneRange[1], readyBytes, pendingBytes,
+              readyChunks, name);
+  }
+  struct PoolMiss {
+    const char* reason = nullptr;
+    u32 psm = 0;
+    char name[128]{};
+  };
+  PoolMiss poolMisses[32]{};
+  unsigned nextPoolMiss = 0;
+
   int descriptor = -1;
   std::vector<PackedRoomTexture> entries;
   long bytes = 0;
@@ -511,9 +573,11 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
     texture.Height = Max(1u, texture.Height / 2);
   }
   if (texture.Width != initialWidth || texture.Height != initialHeight) {
-    TraceRoom("SSPS2 ROOM ALLOCATION: %s reduced %ux%u to %ux%u",
+    const auto heap = mallinfo();
+    TraceRoom("SSPS2 ROOM ALLOCATION: %.105s reduced %ux%u to %ux%u reason=ee_alloc_fail heap_free=%u heap_top=%u",
               static_cast<const char*>(material.filename), initialWidth, initialHeight,
-              static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height));
+              static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height),
+              static_cast<unsigned>(heap.fordblks), static_cast<unsigned>(heap.keepcost));
   }
   const unsigned sourceBytes = gsKit_texture_size_ee(texture.Width, texture.Height, decodeFormat);
   if (sourceBytes < bytes) {
@@ -910,11 +974,32 @@ bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* materia
 
 } // namespace
 
-void BeginRoomFrame(INDEX sector)
+void BeginRoomFrame(INDEX sector, bool sampleLighting)
 {
   roomUsedVu1Projection = false;
   roomTraceSector = sector;
   ++roomFrame;
+  traceRoomLighting = sampleLighting;
+  if (traceRoomLighting) roomLighting = {};
+}
+
+void TraceRoomLighting(COLOR ambient, bool effectsLite, unsigned flareSources)
+{
+  TraceRoom("SSPS2 LIGHT STATE: rf=%u sector=%ld fx=%s authored_ambient=%08x batches=%u static_tint=%u shade_layers=%u shadow_blend=%u dark_modulation=%u lmap_tex=0 flare_sources=%u",
+            roomFrame, static_cast<long>(roomTraceSector), effectsLite ? "LITE" : "FULL",
+            static_cast<unsigned>(ambient), roomLighting.batches, roomLighting.staticTint,
+            roomLighting.shadeLayer, roomLighting.shadowBlend, roomLighting.dark, flareSources);
+}
+
+void TraceSkippedTexture(const char* name, const char* reason)
+{
+  if (!roomDiagnostics || FindSkippedTexture(name)) return;
+  auto& entry = skippedTextures[nextSkippedTexture++ % (sizeof(skippedTextures) / sizeof(skippedTextures[0]))];
+  std::snprintf(entry.name, sizeof(entry.name), "%s", name);
+  entry.frame = roomFrame;
+  entry.sector = roomTraceSector;
+  TraceRoom("SSPS2 TEX POP: rf=%u sector=%ld event=draw_skipped reason=%s %.110s",
+            roomFrame, static_cast<long>(roomTraceSector), reason, name);
 }
 
 void EnableRoomDiagnostics()
@@ -1131,7 +1216,8 @@ void AppendTraceLog(const char* line)
     for (const char* prefix : {"SSPS2 STATS:", "SSPS2 SECTOR 33 ENTRY:", "SSPS2 HITCH:",
                                "SSPS2 ENTRY PACK:", "SSPS2 ROOM ALLOCATION:", "SSPS2 RUNTIME:",
                                "SSPS2 PLAY: presenting sector", "SSPS2 TEX BIND:",
-                               "SSPS2 GAME HITCH:"}) {
+                               "SSPS2 GAME HITCH:", "SSPS2 TEX POP:",
+                               "SSPS2 LIGHT STATE:", "SSPS2 POOL MISS:", "SSPS2 POOL STATE:"}) {
       if (std::strncmp(line, prefix, std::strlen(prefix)) == 0) {
         usbTraceCritical = true;
         break;
@@ -1165,6 +1251,13 @@ void SetUsbTraceLogWriter(TraceLogWriter writer)
 void FlushCriticalUsbTrace()
 {
   if (usbTraceCritical) FlushTraceLog();
+}
+
+void TraceExitStage(const char* stage)
+{
+  if (!roomDiagnostics) return;
+  TraceRoom("SSPS2 EXIT: stage=%s", stage);
+  FlushTraceLog();
 }
 
 bool FlushTraceLog()
@@ -1488,7 +1581,8 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
   material.lastUsed = roomFrame;
   if (!material.HasPixels() && !texture.Vram) DecodeTexture(material, texture.PSM == GS_PSM_CT32);
   EnsureRoomQueueSpace(gs, 0);
-  if (material.effectUploadPending) {
+  const bool effectRefresh = material.effectUploadPending;
+  if (effectRefresh) {
     gsKit_TexManager_invalidate(gs, &texture);
     material.effectUploadPending = false;
   }
@@ -1498,7 +1592,27 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
     roomTextureTiming.bindUs += TextureMicroseconds(start);
     roomTextureTiming.uploads += uploaded;
   }
-  if (roomDiagnostics && (uploaded || !texture.Vram)) TraceTextureUpload(material, uploaded);
+  if (roomDiagnostics) {
+    const auto* name = static_cast<const char*>(material.filename);
+    if (texture.Vram) {
+      if (auto* skipped = FindSkippedTexture(name)) {
+        TraceRoom("SSPS2 TEX POP: rf=%u sector=%ld event=bound_after_skip from_sector=%ld waitFrames=%u %.100s",
+                  roomFrame, static_cast<long>(roomTraceSector), static_cast<long>(skipped->sector),
+                  roomFrame - skipped->frame, name);
+        skipped->frame = 0;
+      }
+      if (uploaded && !effectRefresh && material.tracedVram
+          && (!material.lastReloadTrace || roomFrame - material.lastReloadTrace >= 120)) {
+        TraceRoom("SSPS2 TEX POP: rf=%u sector=%ld event=reupload old_tbp=%x new_tbp=%x %.100s",
+                  roomFrame, static_cast<long>(roomTraceSector), material.tracedVram / 256,
+                  texture.Vram / 256, name);
+        material.lastReloadTrace = roomFrame;
+      }
+    } else {
+      TraceSkippedTexture(name, "gs_bind_failed");
+    }
+    if (uploaded || !texture.Vram) TraceTextureUpload(material, uploaded);
+  }
   if (!texture.Vram) throw "room texture could not be uploaded to the GS";
   return uploaded;
 }
@@ -1568,6 +1682,15 @@ unsigned RoomDepthValue(RoomDepth layer, float nearClip, float reciprocalZ)
   return base + static_cast<unsigned>(Clamp(nearClip * reciprocalZ, 0.0f, 1.0f) * (limit - base));
 }
 
+static void SampleBrushLighting(const DrawSurface& surface, u32 modulation)
+{
+  ++roomLighting.batches;
+  roomLighting.staticTint += surface.style.staticShade != 0xffffffffu;
+  roomLighting.shadeLayer += surface.material->shadeDetail;
+  roomLighting.shadowBlend += surface.style.shadowBlend != 0;
+  roomLighting.dark += (modulation & 0x00f0f0f0u) == 0;
+}
+
 static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
                      const CameraPlane* aperture, int apertureCount,
                      RoomDepth layer, float nearClip, RoomOutput output, bool courtyardRamp)
@@ -1589,6 +1712,7 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
   for (auto& surface : surfaces) {
     RoomTexture& material = *surface.material;
     if (surface.mesh.empty()) continue;
+    const unsigned trianglesBeforeSurface = triangles;
     const auto& style = surface.style;
     const u32 modulation = BrushModulation(style);
     const unsigned blend = style.world ? style.world->wo_atbTextureBlendings[style.blend].tb_ubBlendingType
@@ -1641,6 +1765,7 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
           }
         }
         triangles += mesh.size() / 3;
+        if (traceRoomLighting && layer == RoomDepth::World) SampleBrushLighting(surface, modulation);
         continue;
       }
     }
@@ -1655,7 +1780,10 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
       if (count) {
         roomUsedVu1Projection = true;
         triangles += count;
-        if (count == mesh.size() / 3) continue;
+        if (count == mesh.size() / 3) {
+          if (traceRoomLighting && layer == RoomDepth::World) SampleBrushLighting(surface, modulation);
+          continue;
+        }
       }
     }
 #elif defined(SSPS2_RAMP_READBACK)
@@ -1750,6 +1878,9 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
       }
     }
     if (used != 0) submit();
+    if (traceRoomLighting && layer == RoomDepth::World && triangles > trianglesBeforeSurface) {
+      SampleBrushLighting(surface, modulation);
+    }
     if (bound && surface.alphaTest) SetSurfaceAlphaTest(gs, false);
     if (styleBound) {
       if (style.clamp) SetBrushClamp(gs, 0);

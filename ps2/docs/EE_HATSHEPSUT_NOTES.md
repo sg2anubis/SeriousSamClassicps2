@@ -483,3 +483,17 @@ GameMainLoop frames of at least 100 ms print elapsed time and the previous prese
 The ps2-usbhdl dry run identified `SSAM_001.73` as a 138,312-sector single-layer CD. SHA-256 `cadc598d959fae42da3704917a479e7255a6d217e77f7ae4508ad7e0231f40ab`.
 
 The final disc booted headless in PCSX2. Both new tags were read from the virtual FAT32 file before exit at the normal 100 ms threshold, and RUNTIME PASS was saved after exit. One sector 54 frame spent approximately 1.49 s in entity timer handling, alongside first-use rain and wind PCM loads. Physical console timing and the rainbow-corruption diagnosis remain pending.
+
+## Renderer and exit diagnostics 001.74
+
+The Square option keeps the 001.73 bind and game-loop diagnostics. `TEX POP` records observed reuploads, budget or decode failures that skip particle draws, failed GS binds, and a later successful bind after a recorded skip. Reupload records alone do not establish when an eviction happened. Procedural animation refreshes are excluded from the reupload tag.
+
+`LIGHT STATE` samples submitted brush batches at sector changes and FX toggles. It includes authored sector ambient, non-default static tint, shade layers, shadow blend, near-black modulation, and the number of authored sky flare sources. The PS2 brush path uses color modulation and does not bind a separate lightmap. No stand-in values are used for dynamic light counts. Pool misses during doorway/pool capture show pack variant or zone readiness, the offset and length of the zone, and the actual chunk mask. The session summary indicates whether pool prefetch was requested.
+
+Texture downscales report the EE allocation failure and free-heap and top-of-heap bytes. Those figures are distinct from GS VRAM. The USB logger batches gameplay records and immediately saves each EXIT marker before its cleanup step. The kit does not report total free GS VRAM through the existing bind path.
+
+The ps2-usbhdl dry run identified `SSAM_001.74` as a 138,315-sector single-layer CD. SHA-256 `ac9b9df4593f937c0c40236d688b3af3ea6840554cdd91e0ed282ad2700c4914`.
+
+An exact-disc headless PCSX2 replay used an assisted camera at the doorway and pool. The FAT32 log contained eight lighting records, 23 pool misses, EE allocation warnings with heap context, and nine shutdown markers followed by RUNTIME PASS. The sector 21 sample found near-black modulation in 132 of 216 submitted brush batches. No texture-skip or reupload event occurred in this replay. Physical testing is pending.
+
+A separate headless run verified the FX FULL lighting snapshot and final PASS in the FAT32 file. PCSX2 reported an OHCI DMA error after control returned to the BIOS in that run. The file remained readable and contained the completed shutdown trace.
