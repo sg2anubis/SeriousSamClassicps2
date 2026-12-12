@@ -23,6 +23,26 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 #if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
 #include <Engine/Sound/SoundData.h>
 #include <sio.h>
+#include <malloc.h>
+
+// The EE libstdc++ new_handler receives no size. Preserve the requesting
+// call site across its retry so fatal USB traces can be symbolized offline.
+static size_t ps2RequestBytes;
+static void* ps2RequestSite;
+extern "C" void* __real__Znwj(size_t);
+extern "C" void* __real__Znaj(size_t);
+extern "C" void* __wrap__Znwj(size_t size)
+{
+  ps2RequestBytes = size;
+  ps2RequestSite = __builtin_return_address(0);
+  return __real__Znwj(size);
+}
+extern "C" void* __wrap__Znaj(size_t size)
+{
+  ps2RequestBytes = size;
+  ps2RequestSite = __builtin_return_address(0);
+  return __real__Znaj(size);
+}
 
 static bool ReclaimPS2Memory()
 {
@@ -81,7 +101,17 @@ int NewHandler(size_t size)
 void NewHandler(void)
 {
 #if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
-  if (ReclaimPS2Memory()) return;
+  const auto bytes = ps2RequestBytes;
+  void* caller = ps2RequestSite;
+  if (ReclaimPS2Memory()) {
+    ps2RequestBytes = bytes;
+    ps2RequestSite = caller;
+    return;
+  }
+  const auto heap = mallinfo();
+  FatalError("Not enough memory! new=%u caller=%p free=%u top=%u",
+             static_cast<unsigned>(bytes), caller, heap.fordblks, heap.keepcost);
+  return;
 #endif
   // terminate program
   FatalError(TRANS("Not enough memory!"));

@@ -193,7 +193,7 @@ public:
     if (zone || entries.empty() || !size || size > limit || zoneRange[0] > static_cast<unsigned>(bytes)
         || size > static_cast<unsigned>(bytes) - zoneRange[0]) return;
     if (auto* data = static_cast<u32*>(memalign(128, size))) {
-      zone.reset(data, free);
+      zone.reset(data);
       SyncDCache(data, reinterpret_cast<u8*>(data) + size);
     }
   }
@@ -329,15 +329,20 @@ public:
     unsigned ioUs = 0;
     u32* source = nullptr;
     if (fromZone) {
-      source = reinterpret_cast<u32*>(reinterpret_cast<u8*>(zone.get()) + relative);
-      // Keep the backing range alive even after the corridor cache is dropped.
-      material.zonePixels = std::shared_ptr<u32>(zone, source);
+      // The zone is disc staging only. Retain exactly this texture and its
+      // palette for VRAM recovery, never a reference to the whole corridor.
+      material.pixels.reset(static_cast<u32*>(memalign(128, size)));
+      if (!material.pixels) return false;
+      source = material.pixels.get();
+      std::memcpy(source, reinterpret_cast<u8*>(zone.get()) + relative, size);
       ++poolHits;
     } else {
       auto* held = std::find_if(std::begin(approach), std::end(approach),
           [&](const ApproachEntry& item) { return item.pixels && item.index == index; });
       if (held != std::end(approach)) {
-        material.zonePixels = held->pixels;
+        // Hand off to the normal DMA-safe texture eviction budget.
+        material.pixels = std::move(held->pixels);
+        approachBytes -= size;
         origin = "warm";
       } else {
         const auto start = ps2TraceSector33Entry ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
@@ -348,7 +353,7 @@ public:
         readFromDisc = true;
         origin = "disc";
       }
-      source = material.zonePixels ? material.zonePixels.get() : material.pixels.get();
+      source = material.pixels.get();
     }
     if (capturePool) poolRequests[index] = true;
     if (ps2TraceDoorwayPack) {
@@ -378,7 +383,7 @@ public:
   void PrewarmApproach()
   {
     if (pendingBytes || async) return;
-    constexpr unsigned budget = 576 * 1024;
+    constexpr unsigned budget = 256 * 1024;
     while (approachCursor < sizeof(approach) / sizeof(approach[0])) {
       const unsigned slot = approachCursor++;
       const unsigned key = ps2Sector33PrewarmEntries[slot];
@@ -393,7 +398,7 @@ public:
       auto pixels = ReadPackedPixels(entry, size);
       if (!pixels) return;
       approach[slot].index = key - 1;
-      approach[slot].pixels = std::shared_ptr<u32>(std::move(pixels));
+      approach[slot].pixels = std::move(pixels);
       approachBytes += size;
       if (!roomDiagnostics || verboseRoomDiagnostics) {
         const unsigned elapsed = TextureMicroseconds(start);
@@ -408,6 +413,8 @@ public:
 
   void ClearApproach()
   {
+    if (approachCursor && RoomDiagnosticsEnabled())
+      TraceRoom("SSPS2 APPROACH CLEAR: unused=%u B", approachBytes);
     for (auto& item : approach) item.pixels.reset();
     approachCursor = approachBytes = 0;
   }
@@ -417,7 +424,7 @@ private:
 
   struct ApproachEntry {
     unsigned index = 0;
-    std::shared_ptr<u32> pixels;
+    PackedPixels pixels{nullptr, free};
   };
 
   PackedPixels ReadPackedPixels(const PackedRoomTexture& entry, unsigned size) const
@@ -497,7 +504,7 @@ private:
   std::vector<PackedRoomTexture> entries;
   long bytes = 0;
   unsigned zoneRange[2]{};
-  std::shared_ptr<u32> zone;
+  PackedPixels zone{nullptr, free};
   sceCdRMode readMode{4, SCECdSpinNom, SCECdSecS2048, 0};
   unsigned zoneLba = 0;
   unsigned readyBytes = 0;

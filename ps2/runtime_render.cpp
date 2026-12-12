@@ -284,8 +284,9 @@ public:
     ClearPackedRoomPrefetch();
     poolZoneReserved = false;
     if (trace) {
-      TraceRoom("SSPS2 POOL RELEASE: reclaimed=%ld B",
-                static_cast<long>(heapBefore) - static_cast<long>(mallinfo().uordblks));
+      const auto heap = mallinfo();
+      TraceRoom("SSPS2 POOL RELEASE: reclaimed=%ld B free=%u top=%u",
+                static_cast<long>(heapBefore) - static_cast<long>(heap.uordblks), heap.fordblks, heap.keepcost);
     }
   }
 
@@ -685,12 +686,22 @@ void RenderLoadedWorld(CWorld& world)
   TraceRoom("SSPS2 LIVE: PASS, 180 frames from CWorld");
 }
 
-static void PreloadHatshepsutAudio(const CWorld& world)
+extern void CPlayerWeapons_Precache(ULONG available);
+
+static void PreloadHatshepsutAssets(const CWorld& world)
 {
   if (stricmp(world.wo_fnmFileName, "Levels/01_Hatshepsut.wld") != 0) return;
+  // Use the engine component cache without granting inventory.
+  const auto before = mallinfo().uordblks;
+  CPlayerWeapons_Precache((1ul << 3) | (1ul << 4));
+  TraceRoom("SSPS2 SHOTGUN CACHE: models and textures delta=%ld B",
+            static_cast<long>(mallinfo().uordblks) - static_cast<long>(before));
   // This list covers the opening courtyard. PCM stays in the standard cache,
   // where the next level and low-memory recovery can release it.
   constexpr const char* openingSounds[] = {
+    "Models/Weapons/SingleShotgun/Sounds/_Fire.wav",
+    "Models/Weapons/DoubleShotgun/Sounds/Fire.wav",
+    "Models/Weapons/DoubleShotgun/Sounds/Reload.wav",
     "Sounds/Environment/rain.wav",
     "Sounds/Environment/wind.wav",
     "Sounds/Environment/Thunders/Thunder1.wav",
@@ -749,7 +760,7 @@ void PlayLoadedSession(CGame& game)
   SE_LoadDefaultFonts();
   _pInput->EnableInput(static_cast<HWND>(nullptr));
   if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
-  PreloadHatshepsutAudio(_pNetwork->ga_World);
+  PreloadHatshepsutAssets(_pNetwork->ga_World);
   RuntimeSectorRenderer renderer(true);
   GSGLOBAL* const gs = renderer.Graphics();
   const auto focal = MakeRoomCamera(gs, FLOAT3D(0, 0, 0), 0, 0).focal;
@@ -872,7 +883,7 @@ void PlayLoadedSession(CGame& game)
         previousSector = -1;
         TraceRoom("SSPS2 PLAY: restarting level after death without a checkpoint");
         if (!game.NewGame(world, world, properties.usp_sp)) throw "could not restart the local game";
-        PreloadHatshepsutAudio(_pNetwork->ga_World);
+        PreloadHatshepsutAssets(_pNetwork->ga_World);
         restarted = true;
       } else {
         TraceRoom("SSPS2 PLAY: no checkpoint available");

@@ -14,7 +14,9 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-12)
 
-**Pool lifetime and logging 001.81.** The Hatshepsut pool starts reading on the sector 33 approach and releases its reservation after the corridor, including when prefetch never started. Under imposed heap pressure, the old reservation lifetime reproduced the sector 7 shotgun OOM. Releasing the reservation let the weapon equip and the game exit. The slim USB trace batches every ten seconds and preserves transition and exit checkpoints. [Disc hash and separate comparison results](docs/EE_HATSHEPSUT_NOTES.md#pool-lifetime-and-logging-00181)
+**001.82A memory test.** The zone now has one owner and retained pixels use the ordinary texture budget. The assisted pickup with 819200 B of pressure reclaimed 770064 B and switched to 4. The unmodified physical route still needs console verification.
+
+**Pool lifetime and logging 001.81.** Physical test of b4cee23 reached sector 7 and ended with Not enough memory! before a logged switch to 4. Pool release reclaimed 0 B. The following successful pickup result was from the test fixture only. The Hatshepsut pool starts reading on the sector 33 approach and releases its reservation after the corridor, including when prefetch never started. Under imposed heap pressure, the old reservation lifetime reproduced the sector 7 shotgun OOM. Releasing the reservation let the weapon equip and the game exit. The slim USB trace batches every ten seconds and preserves transition and exit checkpoints. [Disc hash and separate comparison results](docs/EE_HATSHEPSUT_NOTES.md#pool-lifetime-and-logging-00181)
 
 **Controller response 001.80.** R2 fires, R1 reloads, and both sticks use a 14% deadzone and a progressive curve. Gameplay button presses sampled between ticks reach the next tick. This disc uses the 001.79 renderer, texture guard, PCM conversion and log profiles. [Disc hash and checks](docs/EE_HATSHEPSUT_NOTES.md#controller-response-00180)
 
@@ -140,7 +142,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Install 001.81 on the internal HDD and select the slim trace with Square. Replay sectors 33, 24, 53 and 7, pick up the single shotgun, and fire it. Copy `SSAM/SSPS2LOG.TXT` before another boot. Look for `POOL RELEASE`, `PREFETCH`, any `FATAL` marker, and the remaining write stalls.
+Test SSAM_001.82 with Square. Check the first line for the build revision, pool reclamation before sector 7, switch to 4, firing, and return to loader. Save the USB trace before rebooting.
 
 Test 001.80 from the internal HDD with the Square trace. Verify the trigger layout and slow stick movement, then replay the route through sectors 54, 21 and 17. Copy the USB log before booting again and note the sector of any corruption or freeze. Use the detailed trace only if the slim run needs follow-up.
 
@@ -239,6 +241,14 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Tested the 001.82A memory changes in PCSX2 with async prefetch and the pickup handler. The real console remains the acceptance test.
+
+- Codex. Physical slim log 32cee9ac matches .81. Sector 33 async prefetch, 770048 B ready, 15 of 16 DOOR PACK loads from zone, 0 B reclaimed before sector 36, 12 texture reductions, fatal OOM in sector 7. All 18 interval writes met the ten-second threshold (37.5 to 61.5 ms each).
+
+- Codex. USB log 313f9016 reached sector 7 with 14 allocation reductions, no switch to 4, fatal or exit. 73 of 76 slim interval writes were below ten seconds, consistent with .80. USB ISO matches .81, installed build unknown.
+
+- Codex. Verified the 001.81 release ISO on the VM and the Windows copy against the recorded SHA-256. The owner confirmed the hardware run is pending.
 
 - Codex. Replayed the sector 7 pickup under EE heap pressure and tested the pool lifetime, prefetch, and USB batching changes independently for 001.81.
 

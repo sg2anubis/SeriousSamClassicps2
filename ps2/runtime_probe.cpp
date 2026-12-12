@@ -1,3 +1,4 @@
+#include "ps2_build_id.h"
 #include "DataPath.h"
 #include <sys/stat.h>
 #include <Engine/Engine.h>
@@ -332,7 +333,7 @@ int main(int argc, char** argv)
       }
     }
     SetTraceLogFile("mc0:/SSAM/SSPS2LOG.TXT");
-    TraceRoom("SSPS2 LOG: build " __DATE__ " " __TIME__);
+    TraceRoom("SSPS2 LOG: build " PS2_BUILD_ID);
   }
   CTStream::EnableStreamHandling();
   sio_puts("SSPS2 RUNTIME: entering SE_InitEngine");
