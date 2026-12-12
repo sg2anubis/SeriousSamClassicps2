@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Batched USB diagnostics 001.75.** Square writes pending gameplay traces at most every 1.5 seconds and retains immediate shutdown checkpoints. The log measures USB write duration, deduplicates recent texture placements, and summarizes repeated reuploads and slower game updates. [Disc hash and comparison](docs/EE_HATSHEPSUT_NOTES.md#batched-usb-diagnostics-00175)
+
 **Renderer and exit diagnostics 001.74.** Square keeps USB and 001.73 traces enabled and adds brush lighting snapshots, texture skips and reuploads, pool misses, EE heap context on downscales, and shutdown checkpoints. [Disc hash and details](docs/EE_HATSHEPSUT_NOTES.md#renderer-and-exit-diagnostics-00174)
 
 **Texture and game-loop diagnostics 001.73.** Square enables USB logging and new texture upload plus game-loop traces. The 001.70 asset fixture and 001.72 gameplay settings carry forward. [Disc hash and details](docs/EE_HATSHEPSUT_NOTES.md#texture-and-game-loop-diagnostics-00173)
@@ -126,6 +128,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Compare 001.75 and 001.74 on the same sector 21 route with Square selected and the same video and FX modes. Use `USB WRITE` and `GAME HITCH` to separate write stalls from gameplay stalls. If testing a freeze, copy the saved prefix before the next Square run.
+
 Capture a 001.74 internal-HDD run with Square selected. Record where the first texture corruption, delayed textures, or dark room appears. Exit with Start if possible and copy the log before the next run. If it hangs, the last persisted EXIT stage names the cleanup step that was about to start.
 
 Run 001.73 from the internal HDD. Press Square and send the USB log after the first rainbow-texture occurrence. Record the approximate location and stop soon afterward to identify the relevant uploads. Use any GAME HITCH and GAME PHASES pairs to isolate slow gameplay work.
@@ -211,6 +215,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Batched USB trace writes and bounded repeat logging for the 001.75 sector 21 comparison.
 
 - Codex. Extended the 001.73 USB diagnostic run with renderer, pool, heap and exit traces in 001.74.
 

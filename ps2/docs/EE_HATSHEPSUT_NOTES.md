@@ -497,3 +497,15 @@ The ps2-usbhdl dry run identified `SSAM_001.74` as a 138,315-sector single-layer
 An exact-disc headless PCSX2 replay used an assisted camera at the doorway and pool. The FAT32 log contained eight lighting records, 23 pool misses, EE allocation warnings with heap context, and nine shutdown markers followed by RUNTIME PASS. The sector 21 sample found near-black modulation in 132 of 216 submitted brush batches. No texture-skip or reupload event occurred in this replay. Physical testing is pending.
 
 A separate headless run verified the FX FULL lighting snapshot and final PASS in the FAT32 file. PCSX2 reported an OHCI DMA error after control returned to the BIOS in that run. The file remained readable and contained the completed shutdown trace.
+
+## Batched USB diagnostics 001.75
+
+Square still uses the embedded PS2SDK USB path and memory-card fallback. Gameplay records wait for a rendered frame boundary at least 1.5 seconds after the previous USB commit. Intro frames without a player also service the same timer. Mode changes and periodic card snapshots leave the USB schedule intact. Startup, each exit checkpoint, and the final PASS or FAIL still force a write. An interrupted run can lose the pending batch. The bounded buffer counts any unsaved bytes lost to overflow.
+
+`USB WRITE` measures the previous gameplay write's open, append and close in microseconds, along with the interval since the preceding commit. It goes into the next batch and does not schedule I/O of its own. Repeat bind records use a bounded recent-placement cache. The first reupload per texture and sector visit is detailed. Game-loop samples start at 200 ms with a 30-rendered-frame cooldown, except for a new record at least 25 ms above the previously logged maximum. `TRACE COUNTS` summarizes suppressed hitches and reuploads at the next stats report or shutdown. This changes trace behavior only, without changing assets, lighting, or simulation settings.
+
+The ps2-usbhdl dry run identified `SSAM_001.75` as a 138,316-sector single-layer CD. SHA-256 `4d551e7ff97483f5953fa750a2742c1056c0c9706c2a10eaa822e9376122a2e1`.
+
+Both exact ISOs booted in headless PCSX2 and used the same scripted approach and assisted camera in sector 21. Both FAT32 logs saved all nine EXIT checkpoints and final PASS. 001.75 recorded 13 sector 21 writes, all spaced at least 1.517 seconds after the previous commit, and no unsaved buffer loss. The sector 21 write took 30.1 ms median and 50.6 ms maximum in emulated time. Across the full run, 001.74 emitted 20 game-hitch records and 001.75 emitted four. This route did not produce a nonzero suppression rollup.
+
+Sector 21 median sampled FPS was 27 on 001.74 and 13 on 001.75, with worst sampled frames of 64 and 277 ms. The two runs differed in combat damage and game/audio load despite the shared camera. The comparison confirms the USB cadence, but it does not isolate the effect on frame pacing. Repeat on the physical PS2 with the same route, video/FX settings and early combat behavior.

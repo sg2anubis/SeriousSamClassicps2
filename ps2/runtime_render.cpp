@@ -61,7 +61,7 @@ extern unsigned ps2ServerTicksDropped;
 extern INDEX ps2ServerActionsThisFrame;
 extern bool ps2ServerFrameAlreadyCapped;
 bool ps2PrewarmExtraSounds = false;
-unsigned ps2GameHitchThresholdUs = 100000;
+unsigned ps2GameHitchThresholdUs = 200000;
 
 namespace {
 
@@ -776,6 +776,19 @@ void PlayLoadedSession(CGame& game)
   bool poolPrefetchSync = false;
   bool tracedSector33 = false;
   unsigned approachWorstUs = 0;
+  unsigned lastGameHitchFrame = 0;
+  unsigned worstLoggedGameUs = 0;
+  unsigned suppressedGameHitches = 0;
+  unsigned suppressedGamePeakUs = 0;
+  const auto traceSuppressed = [&] {
+    const unsigned reuploads = TakeSuppressedTextureReuploads();
+    if (suppressedGameHitches || reuploads) {
+      TraceRoom("SSPS2 TRACE COUNTS: frame=%u game_hitches=%u game_peak_us=%u texture_reuploads=%u",
+                frames, suppressedGameHitches, suppressedGamePeakUs, reuploads);
+    }
+    suppressedGameHitches = 0;
+    suppressedGamePeakUs = 0;
+  };
   if (profileHatshepsut) renderer.ReservePool();
   ps2BrushProjections = 0;
   ps2BrushProjectionReuses = 0;
@@ -841,17 +854,28 @@ void PlayLoadedSession(CGame& game)
     const CTimerValue gameEnd = _pTimer->GetHighPrecisionTimer();
     const auto totalGameUs = Microseconds((gameEnd - gameStart).GetSeconds());
     if (diagnostics && totalGameUs >= ps2GameHitchThresholdUs) {
-      const auto us = [](CTimerValue timing) { return Microseconds(timing.GetSeconds()); };
-      TraceRoom("SSPS2 GAME HITCH: frame=%u sector_before=%ld ticks=%u total=%u us net=%u recv=%u stream=%u predict=%u",
-                frames, static_cast<long>(previousSector), ps2AuthoritativeTicks - ticksBeforeGame,
-                totalGameUs, us(gameTiming.network), us(gameTiming.receive), us(gameTiming.stream),
-                us(gameTiming.prediction));
-      TraceRoom("SSPS2 GAME PHASES: frame=%u us actions=%u timers=%u movers=%u movers_all=%u clip=%u world=%u sync=%u script=%u top_event=%lu:%u top_mover=%lu:%u",
-                frames, us(gameTiming.actions), us(gameTiming.timers), us(gameTiming.movers),
-                us(ps2MoverTime - gameMoverStart), us(ps2WorldClipTime - gameClipStart),
-                us(gameTiming.world), us(gameTiming.sync), us(gameTiming.script),
-                static_cast<unsigned long>(gameTiming.eventId), us(gameTiming.topEvent),
-                static_cast<unsigned long>(gameTiming.moverId), us(gameTiming.topMover));
+      constexpr unsigned CooldownFrames = 30;
+      constexpr unsigned RecordMarginUs = 25000;
+      const bool newRecord = totalGameUs > worstLoggedGameUs
+          && totalGameUs - worstLoggedGameUs >= RecordMarginUs;
+      if (!worstLoggedGameUs || newRecord || frames - lastGameHitchFrame >= CooldownFrames) {
+        worstLoggedGameUs = std::max(worstLoggedGameUs, totalGameUs);
+        lastGameHitchFrame = frames;
+        const auto us = [](CTimerValue timing) { return Microseconds(timing.GetSeconds()); };
+        TraceRoom("SSPS2 GAME HITCH: frame=%u sector_before=%ld ticks=%u total=%u us net=%u recv=%u stream=%u predict=%u",
+                  frames, static_cast<long>(previousSector), ps2AuthoritativeTicks - ticksBeforeGame,
+                  totalGameUs, us(gameTiming.network), us(gameTiming.receive), us(gameTiming.stream),
+                  us(gameTiming.prediction));
+        TraceRoom("SSPS2 GAME PHASES: frame=%u us actions=%u timers=%u movers=%u movers_all=%u clip=%u world=%u sync=%u script=%u top_event=%lu:%u top_mover=%lu:%u",
+                  frames, us(gameTiming.actions), us(gameTiming.timers), us(gameTiming.movers),
+                  us(ps2MoverTime - gameMoverStart), us(ps2WorldClipTime - gameClipStart),
+                  us(gameTiming.world), us(gameTiming.sync), us(gameTiming.script),
+                  static_cast<unsigned long>(gameTiming.eventId), us(gameTiming.topEvent),
+                  static_cast<unsigned long>(gameTiming.moverId), us(gameTiming.topMover));
+      } else {
+        ++suppressedGameHitches;
+        suppressedGamePeakUs = std::max(suppressedGamePeakUs, totalGameUs);
+      }
     }
     auto mover = ps2MoverTime - startMover;
     auto clip = ps2WorldClipTime - startClip;
@@ -882,7 +906,7 @@ void PlayLoadedSession(CGame& game)
     // Save the log to the memory card when the mode changes, so each test
     // leaves a record even if the console is switched off afterwards.
     // Don't count the write against the next frame's time.
-    if (((up && !upHeld) || (down && !downHeld) || effectsChanged) && FlushTraceLog()) {
+    if (((up && !upHeld) || (down && !downHeld) || effectsChanged) && FlushCardTraceLog()) {
       lastFrame = _pTimer->GetHighPrecisionTimer();
     }
     upHeld = up;
@@ -892,6 +916,7 @@ void PlayLoadedSession(CGame& game)
     if (!player || (frames == 0 && game.GetLivePlayersCount() != 1)) {
       renderer.Present(C_BLACK);
       renderer.TakeVsyncWait();
+      ServiceUsbTraceLog();
       continue;
     }
 
@@ -1031,6 +1056,7 @@ void PlayLoadedSession(CGame& game)
           TraceRoom("SSPS2 STATS: %u fps, worst %u ms, busy %u ms, %u triangles, sector %ld, %s, heap %ld B",
                     fps, worstFrameMs, busyMs, triangles, static_cast<long>(sector ? sector->bsc_iInWorld : -1),
                     UvModeLabel(), static_cast<long>(mallinfo().uordblks));
+          if (diagnostics) traceSuppressed();
           TraceRoom("SSPS2 PROFILE: room/models %u us, model transform %u us, particles %u us, %u texture decodes in %u frames",
                     static_cast<unsigned>(roomSeconds * 1000000.0 / fpsFrames),
                     static_cast<unsigned>(transformSeconds * 1000000.0 / fpsFrames),
@@ -1061,7 +1087,7 @@ void PlayLoadedSession(CGame& game)
           TraceRoom("SSPS2 FX PROFILE: %s, %u particle triangles per frame",
                     effectsLabel(), particleTrianglesPerWindow / fpsFrames);
         }
-        if (statsSeconds % 60 == 0 && FlushTraceLog()) lastFrame = _pTimer->GetHighPrecisionTimer();
+        if (statsSeconds % 60 == 0 && FlushCardTraceLog()) lastFrame = _pTimer->GetHighPrecisionTimer();
         fpsFrames = 0;
         particleTrianglesPerWindow = 0;
         worstFrameMs = 0;
@@ -1147,7 +1173,7 @@ void PlayLoadedSession(CGame& game)
       lastView = view;
       ++frames;
     }
-    FlushCriticalUsbTrace();
+    ServiceUsbTraceLog();
   }
   if (frames == 0) throw "no textured frames from the player camera";
   for (unsigned i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) TraceHitch(sections[i], worstHitches[i]);
@@ -1160,6 +1186,7 @@ void PlayLoadedSession(CGame& game)
     TraceRoom("SSPS2 POOL STATE: requested=%u ready=%u at_session_exit=1",
               poolPrefetchEnabled ? 1u : 0u, ReadyPackedRoomZoneBytes());
   }
+  if (RoomDiagnosticsEnabled()) traceSuppressed();
   TraceExitStage("disable_input");
   _pInput->DisableInput();
   TraceRoom("SSPS2 PLAY: final health %ld, level kills %ld, %u checkpoint reloads, EE heap %ld B",

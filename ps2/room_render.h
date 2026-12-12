@@ -40,7 +40,7 @@ struct RoomTexture {
   u32 tracedVram = 0;
   u32 tracedClut = 0;
   u64 tracedFormat = 0;
-  unsigned lastReloadTrace = 0;
+
   float effectTick = -1.0f;
   bool effectUploadPending = false;
   float mexWidth = 1.0f;
@@ -151,8 +151,10 @@ void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
 void SetTraceLogFile(const char* path);
 using TraceLogWriter = bool (*)(const char* data, std::size_t size);
 void SetUsbTraceLogWriter(TraceLogWriter writer);
-bool FlushTraceLog();
-void FlushCriticalUsbTrace();
+bool FlushTraceLog(bool gameplayBatch = false);
+bool FlushCardTraceLog();
+void ServiceUsbTraceLog();
+unsigned TakeSuppressedTextureReuploads();
 void TraceExitStage(const char* stage);
 enum class RoomVideoMode { Standard, HalfResolution, Progressive480 };
 void SetRoomVideoMode(RoomVideoMode mode);

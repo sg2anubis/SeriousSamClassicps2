@@ -81,6 +81,20 @@ constexpr unsigned RecentRegionFrames = 90;
 unsigned roomFrame = 0;
 INDEX roomTraceSector = -1;
 bool roomDiagnostics = false;
+unsigned suppressedTextureReuploads = 0;
+u32 tracedReuploads[128]{};
+unsigned tracedReuploadCount = 0;
+
+struct TracePlacement {
+  u64 format;
+  u32 filename;
+  u32 vram;
+  u32 clut;
+  const char* source;
+};
+TracePlacement tracedPlacements[128]{};
+unsigned tracedPlacementCount = 0;
+unsigned nextTracePlacement = 0;
 bool traceRoomLighting = false;
 struct RoomLightingSample {
   unsigned batches = 0;
@@ -977,6 +991,7 @@ bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* materia
 void BeginRoomFrame(INDEX sector, bool sampleLighting)
 {
   roomUsedVu1Projection = false;
+  if (sector != roomTraceSector) tracedReuploadCount = 0;
   roomTraceSector = sector;
   ++roomFrame;
   traceRoomLighting = sampleLighting;
@@ -1193,7 +1208,9 @@ bool traceLogDirty = false;
 const char* traceLogPath = nullptr;
 TraceLogWriter usbTraceWriter = nullptr;
 std::size_t usbTraceWritten = 0;
-bool usbTraceCritical = false;
+constexpr double UsbTraceIntervalSeconds = 1.5;
+CTimerValue lastUsbCommit{0LL};
+unsigned droppedUsbBytes = 0;
 
 void AppendTraceLog(const char* line)
 {
@@ -1204,7 +1221,9 @@ void AppendTraceLog(const char* line)
     const void* newline = std::memchr(keep, '\n', traceLog + traceLogUsed - keep);
     keep = newline ? static_cast<const char*>(newline) + 1 : traceLog + traceLogUsed;
     const auto dropped = static_cast<std::size_t>(keep - traceLog);
-    usbTraceWritten -= std::min(usbTraceWritten, dropped);
+    const auto alreadyWritten = std::min(usbTraceWritten, dropped);
+    if (usbTraceWriter) droppedUsbBytes += static_cast<unsigned>(dropped - alreadyWritten);
+    usbTraceWritten -= alreadyWritten;
     traceLogUsed -= dropped;
     std::memmove(traceLog, keep, traceLogUsed);
   }
@@ -1212,18 +1231,6 @@ void AppendTraceLog(const char* line)
   traceLogUsed += length;
   traceLog[traceLogUsed++] = '\n';
   traceLogDirty = true;
-  if (usbTraceWriter && !usbTraceCritical) {
-    for (const char* prefix : {"SSPS2 STATS:", "SSPS2 SECTOR 33 ENTRY:", "SSPS2 HITCH:",
-                               "SSPS2 ENTRY PACK:", "SSPS2 ROOM ALLOCATION:", "SSPS2 RUNTIME:",
-                               "SSPS2 PLAY: presenting sector", "SSPS2 TEX BIND:",
-                               "SSPS2 GAME HITCH:", "SSPS2 TEX POP:",
-                               "SSPS2 LIGHT STATE:", "SSPS2 POOL MISS:", "SSPS2 POOL STATE:"}) {
-      if (std::strncmp(line, prefix, std::strlen(prefix)) == 0) {
-        usbTraceCritical = true;
-        break;
-      }
-    }
-  }
 }
 } // namespace
 
@@ -1248,9 +1255,24 @@ void SetUsbTraceLogWriter(TraceLogWriter writer)
   usbTraceWriter = writer;
 }
 
-void FlushCriticalUsbTrace()
+void ServiceUsbTraceLog()
 {
-  if (usbTraceCritical) FlushTraceLog();
+  if (usbTraceWriter && traceLogDirty && _pTimer
+      && (_pTimer->GetHighPrecisionTimer() - lastUsbCommit).GetSeconds() >= UsbTraceIntervalSeconds) {
+    FlushTraceLog(true);
+  }
+}
+
+bool FlushCardTraceLog()
+{
+  return !usbTraceWriter && FlushTraceLog();
+}
+
+unsigned TakeSuppressedTextureReuploads()
+{
+  const unsigned count = suppressedTextureReuploads;
+  suppressedTextureReuploads = 0;
+  return count;
 }
 
 void TraceExitStage(const char* stage)
@@ -1260,13 +1282,27 @@ void TraceExitStage(const char* stage)
   FlushTraceLog();
 }
 
-bool FlushTraceLog()
+bool FlushTraceLog(bool gameplayBatch)
 {
   if (!traceLogDirty) return false;
-  usbTraceCritical = false;
   if (usbTraceWriter) {
-    if (usbTraceWriter(traceLog + usbTraceWritten, traceLogUsed - usbTraceWritten)) {
+    const auto start = _pTimer ? _pTimer->GetHighPrecisionTimer() : CTimerValue(0LL);
+    const auto bytes = traceLogUsed - usbTraceWritten;
+    if (usbTraceWriter(traceLog + usbTraceWritten, bytes)) {
       usbTraceWritten = traceLogUsed;
+      if (_pTimer) {
+        const auto finish = _pTimer->GetHighPrecisionTimer();
+        if (gameplayBatch) {
+          TraceRoom("SSPS2 USB WRITE: rf=%u sector=%ld bytes=%u elapsed_us=%u since_commit_us=%u dropped_bytes=%u",
+                    roomFrame, static_cast<long>(roomTraceSector), static_cast<unsigned>(bytes),
+                    static_cast<unsigned>((finish - start).GetSeconds() * 1000000.0 + 0.5),
+                    static_cast<unsigned>((start - lastUsbCommit).GetSeconds() * 1000000.0 + 0.5),
+                    droppedUsbBytes);
+        }
+        lastUsbCommit = finish;
+      }
+      droppedUsbBytes = 0;
+      // A timing line alone does not schedule a new write.
       traceLogDirty = false;
       return true;
     }
@@ -1567,6 +1603,18 @@ void TraceTextureUpload(RoomTexture& material, bool uploaded)
   material.tracedClut = tex.VramClut;
   material.tracedFormat = format;
   material.tracedSource = material.uploadSource;
+  if (uploaded) {
+    const TracePlacement placement{format, material.filename.GetHash(), tex.Vram, tex.VramClut,
+                                   material.uploadSource};
+    const auto* end = tracedPlacements + tracedPlacementCount;
+    if (std::find_if(static_cast<const TracePlacement*>(tracedPlacements), end, [&](const auto& old) {
+      return old.filename == placement.filename && old.format == placement.format
+          && old.vram == placement.vram && old.clut == placement.clut && old.source == placement.source;
+    }) != end) return;
+    constexpr unsigned capacity = sizeof(tracedPlacements) / sizeof(tracedPlacements[0]);
+    tracedPlacements[nextTracePlacement++ % capacity] = placement;
+    tracedPlacementCount = std::min(tracedPlacementCount + 1, capacity);
+  }
   TraceRoom("SSPS2 TEX BIND: %s rf=%u sec=%ld src=%s psm=%u cpsm=%u %ux%u tbw=%u tbp=%x cbp=%x mem=%p clut=%p owns=%u %.90s",
             uploaded ? "queued" : "failed", roomFrame, static_cast<long>(roomTraceSector),
             material.uploadSource, tex.PSM, tex.ClutPSM, tex.Width, tex.Height, tex.TBW,
@@ -1601,12 +1649,18 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
                   roomFrame - skipped->frame, name);
         skipped->frame = 0;
       }
-      if (uploaded && !effectRefresh && material.tracedVram
-          && (!material.lastReloadTrace || roomFrame - material.lastReloadTrace >= 120)) {
-        TraceRoom("SSPS2 TEX POP: rf=%u sector=%ld event=reupload old_tbp=%x new_tbp=%x %.100s",
-                  roomFrame, static_cast<long>(roomTraceSector), material.tracedVram / 256,
-                  texture.Vram / 256, name);
-        material.lastReloadTrace = roomFrame;
+      if (uploaded && !effectRefresh && material.tracedVram) {
+        const u32 key = material.filename.GetHash();
+        const auto* end = tracedReuploads + tracedReuploadCount;
+        if (tracedReuploadCount < sizeof(tracedReuploads) / sizeof(tracedReuploads[0])
+            && std::find(static_cast<const u32*>(tracedReuploads), end, key) == end) {
+          tracedReuploads[tracedReuploadCount++] = key;
+          TraceRoom("SSPS2 TEX POP: rf=%u sector=%ld event=reupload old_tbp=%x new_tbp=%x %.100s",
+                    roomFrame, static_cast<long>(roomTraceSector), material.tracedVram / 256,
+                    texture.Vram / 256, name);
+        } else {
+          ++suppressedTextureReuploads;
+        }
       }
     } else {
       TraceSkippedTexture(name, "gs_bind_failed");
