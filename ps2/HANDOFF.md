@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**Evicted texture recovery 001.77.** The 001.76 hardware freeze log ends in sector 17 without an exit marker. Earlier records show 66 queued uploads with no EE texels and ten indexed binds without a CLUT. 001.77 checks gsKit residency before reusing a source-less texture and restages an evicted payload before binding. [Disc hash and test details](docs/EE_HATSHEPSUT_NOTES.md#evicted-texture-recovery-00177)
+
 **Entity and texture-source diagnostics 001.76.** The Square trace identifies entity 2400 in sector 21 and resolves slow event/mover IDs to live classes and names. Texture records capture pre-bind EE pointers and pre/post GS placement. [Disc hash and test details](docs/EE_HATSHEPSUT_NOTES.md#entity-and-texture-source-diagnostics-00176)
 
 **Batched USB diagnostics 001.75.** Square writes pending gameplay traces at most every 1.5 seconds and retains immediate shutdown checkpoints. The log measures USB write duration, deduplicates recent texture placements, and summarizes repeated reuploads and slower game updates. [Disc hash and comparison](docs/EE_HATSHEPSUT_NOTES.md#batched-usb-diagnostics-00175)
@@ -130,6 +132,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Try 001.77 on the same sector 9 to 17 route through the courtyard. Watch for further rainbow textures or a freeze and send the FAT32 log. Compare USB write costs and room/game timing separately when investigating remaining stutter.
+
 Test 001.76 on the internal HDD with Square. In sector 21, match `ENTITY ID` with `GAME PHASES`. At the first rainbow texture, compare nearby `TEX SOURCE` records with the corresponding `TEX BIND` lines.
 
 Compare 001.75 and 001.74 on the same sector 21 route with Square selected and the same video and FX modes. Use `USB WRITE` and `GAME HITCH` to separate write stalls from gameplay stalls. If testing a freeze, copy the saved prefix before the next Square run.
@@ -219,6 +223,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Found queued null uploads in the physical 001.76 freeze log and restored EE payloads when gsKit had evicted their GS blocks.
 
 - Codex. Added live entity identification and the pre-bind texture-source audit in 001.76.
 

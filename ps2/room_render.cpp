@@ -49,6 +49,20 @@
 #include "experiments/librw/courtyard-capture.h"
 #endif
 
+// gsKit drops the block owner on eviction without clearing GSTEXTURE::Vram.
+// Read the installed texture manager's block list before a source-less bind.
+struct SVramBlock {
+  unsigned iStart;
+  unsigned iSize;
+  unsigned iUseCount;
+  unsigned iUseCountPrev;
+  GSTEXTURE* tex;
+  SVramBlock* pNext;
+  SVramBlock* pPrev;
+};
+
+extern "C" SVramBlock* __head;
+
 bool ps2SerializePackedZoneReads = false;
 bool ps2DoorChunkPriority = false;
 bool ps2TraceDoorwayPack = false;
@@ -1648,16 +1662,47 @@ void TraceTextureSource(RoomTexture& material, bool uploaded, const TextureBindS
             before.pixels, before.palette, static_cast<const char*>(material.filename));
 }
 
+bool HasGsTextureBlock(const GSTEXTURE& texture)
+{
+  for (const auto* block = __head; block; block = block->pNext) {
+    if (block->tex == &texture) return block->iStart == texture.Vram;
+  }
+  return false;
+}
+
+bool IsPaletteTexture(const GSTEXTURE& texture)
+{
+  return texture.PSM == GS_PSM_T8 || texture.PSM == GS_PSM_T4;
+}
+
 bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
 {
   auto& texture = material.texture;
   material.lastUsed = roomFrame;
-  if (!material.HasPixels() && !texture.Vram) DecodeTexture(material, texture.PSM == GS_PSM_CT32);
   EnsureRoomQueueSpace(gs, 0);
   const bool effectRefresh = material.effectUploadPending;
   if (effectRefresh) {
     gsKit_TexManager_invalidate(gs, &texture);
     material.effectUploadPending = false;
+  }
+  const bool needsSource = !texture.Mem || (IsPaletteTexture(texture) && !texture.Clut);
+  if (needsSource && texture.Vram
+      && (!HasGsTextureBlock(texture) || (IsPaletteTexture(texture) && !texture.VramClut))) {
+    const unsigned staleTbp = texture.Vram / 256;
+    gsKit_TexManager_free(gs, &texture);
+    gsKit_TexManager_invalidate(gs, &texture);
+    if (roomDiagnostics) {
+      TraceRoom("SSPS2 TEX RECOVER: rf=%u sector=%ld old_tbp=%x %.105s",
+                roomFrame, static_cast<long>(roomTraceSector), staleTbp,
+                static_cast<const char*>(material.filename));
+    }
+  }
+  if (!texture.Vram && needsSource) {
+    DecodeTexture(material, texture.PSM == GS_PSM_CT32);
+    if (!texture.Mem || (IsPaletteTexture(texture) && !texture.Clut)) {
+      TraceSkippedTexture(material.filename, "missing_upload_source");
+      throw "room texture has no upload source";
+    }
   }
   const TextureBindSource before{texture.Mem, texture.Clut, texture.Vram, texture.VramClut};
   if (roomDiagnostics && !before.pixels && !before.vram) {

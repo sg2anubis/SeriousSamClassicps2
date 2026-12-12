@@ -519,3 +519,13 @@ The 001.75 batching, hitch cooldown, texture placement deduplication, and immedi
 The ps2-usbhdl dry run identified `SSAM_001.76` as a 138,318-sector single-layer CD. SHA-256 `3d669ea96bed99716d561ef96c35cce929347a35520f5ed7bc5dceb775366576`.
 
 The exact disc booted headless and wrote both probes to the FAT32 file before exit, followed by all shutdown checkpoints and RUNTIME PASS. Entity 2400 was not live in the assisted-camera sector 21 run. A slow event did identify 613 as MusicHolder. Hand.tex and other null-EE-source binds used resident GS allocations with no upload queued. The test produced no queued-null-source or missing-CLUT records. Physical behavior remains unverified.
+
+## Evicted texture recovery 001.77
+
+The 001.76 hardware USB trace ends during sector 17 around render frame 849, with no shutdown marker. It contains 66 queued-null-texel records and ten missing-CLUT records. Two queued-null records at render frame 845 involve Frame0004.tex and Storm3.tex. This establishes an invalid upload path. The buffered trace cannot locate the exact instruction that froze the console. Gameplay USB writes were still substantial, with a 174 ms maximum in the preserved log.
+
+The stock gsKit allocator drops the texture owner when evicting its block while retaining the old addresses on the texture object. The port now checks the pinned gsKit block list before binding a texture whose EE source was trimmed. It permits resident binds, invalidates stale GS addresses, and reloads nonresident texels and CLUT through the existing decoder and pack loader. A missing upload source fails before queue submission. This uses the installed gsKit private block layout, version 8ef73d0 on the build VM. [gsKit allocator and bind implementation](https://github.com/ps2dev/gsKit/blob/8ef73d05f022d14b3ded7c70cba670fe333ed61a/ee/gs/src/gsTexManager.c)
+
+The ps2-usbhdl dry run identified `SSAM_001.77` as a 138,318-sector single-layer CD. SHA-256 `89bb2d4479df39765fd8da6803ddc8f3ba393205ffd45cb640cbc2fd55392f73`.
+
+The exact 001.77 disc passed a headless PCSX2 eviction test with 416 KiB of free GS memory reserved in the emulator. The assisted route reached the recorded sector 17 position and produced 16 recovery records and 141 logged queued binds. All queued binds had texel sources, indexed queued binds had CLUT sources, and the FAT32 log ended with RUNTIME PASS. The imposed pressure and geometry traversal do not establish physical frame pacing or identify the hardware freeze instruction.
