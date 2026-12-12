@@ -755,6 +755,15 @@ static void PreloadHatshepsutAssets(const CWorld& world)
             static_cast<unsigned>(sizeof(extraSounds) / sizeof(extraSounds[0])));
 }
 
+static bool TempleInterior(INDEX sector)
+{
+  switch (sector) {
+    case 7: case 9: case 13: case 17: case 21:
+    case 33: case 36: case 39: case 53: return true;
+    default: return false;
+  }
+}
+
 void PlayLoadedSession(CGame& game)
 {
   SE_LoadDefaultFonts();
@@ -1081,7 +1090,9 @@ void PlayLoadedSession(CGame& game)
                                  FLOAT3D(0, 1, 0) * rotation, FLOAT3D(0, 0, -1) * rotation, viewFocal};
     const bool sampleLighting = RoomDiagnosticsEnabled() && sector
         && (sector->bsc_iInWorld != previousSector || effectsChanged);
-    BeginRoomFrame(sector ? sector->bsc_iInWorld : -1, sampleLighting);
+    const bool unlitTemple = profileHatshepsut && ps2ReducedParticles && sector
+        && sector->bsc_colAmbient == 0 && TempleInterior(sector->bsc_iInWorld);
+    BeginRoomFrame(sector ? sector->bsc_iInWorld : -1, sampleLighting, unlitTemple);
     renderer.BeginFrame(world.wo_colBackground);
     unsigned throughPortal, background, modelTriangles, brushTriangles;
     const CTimerValue roomStart = _pTimer->GetHighPrecisionTimer();

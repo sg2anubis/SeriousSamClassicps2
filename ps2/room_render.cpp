@@ -114,6 +114,7 @@ TracePlacement tracedPlacements[128]{};
 unsigned tracedPlacementCount = 0;
 unsigned nextTracePlacement = 0;
 bool traceRoomLighting = false;
+bool templeFloor = false;
 struct RoomLightingSample {
   unsigned batches = 0;
   unsigned staticTint = 0;
@@ -1025,8 +1026,9 @@ bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* materia
 
 } // namespace
 
-void BeginRoomFrame(INDEX sector, bool sampleLighting)
+void BeginRoomFrame(INDEX sector, bool sampleLighting, bool unlitTemple)
 {
+  templeFloor = unlitTemple;
   roomUsedVu1Projection = false;
   if (sector != roomTraceSector) {
     tracedReuploadCount = 0;
@@ -1040,10 +1042,10 @@ void BeginRoomFrame(INDEX sector, bool sampleLighting)
 
 void TraceRoomLighting(COLOR ambient, bool effectsLite, unsigned flareSources)
 {
-  TraceRoom("SSPS2 LIGHT STATE: rf=%u sector=%ld fx=%s authored_ambient=%08x batches=%u static_tint=%u shade_layers=%u shadow_blend=%u dark_modulation=%u lmap_tex=0 flare_sources=%u",
+  TraceRoom("SSPS2 LIGHT STATE: rf=%u sector=%ld fx=%s authored_ambient=%08x batches=%u static_tint=%u shade_layers=%u shadow_blend=%u dark_modulation=%u lmap_tex=0 flare_sources=%u floor=%u",
             roomFrame, static_cast<long>(roomTraceSector), effectsLite ? "LITE" : "FULL",
             static_cast<unsigned>(ambient), roomLighting.batches, roomLighting.staticTint,
-            roomLighting.shadeLayer, roomLighting.shadowBlend, roomLighting.dark, flareSources);
+            roomLighting.shadeLayer, roomLighting.shadowBlend, roomLighting.dark, flareSources, templeFloor ? 64u : 0u);
 }
 
 void TraceSkippedTexture(const char* name, const char* reason)
@@ -1885,11 +1887,21 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
     if (surface.mesh.empty()) continue;
     const unsigned trianglesBeforeSurface = triangles;
     const auto& style = surface.style;
-    const u32 modulation = BrushModulation(style);
+    u32 modulation = BrushModulation(style);
     const unsigned blend = style.world ? style.world->wo_atbTextureBlendings[style.blend].tb_ubBlendingType
                                        : style.blend;
     const bool alphaBlend = blend == STXF_BLEND_ALPHA || material.shadeDetail;
     const bool addBlend = blend == STXF_BLEND_ADD;
+    // The PS2 base pass samples static shading and has no lightmap texture.
+    // Limit attenuation after tint and shadow multiplication, keeping alpha
+    // and brighter channels intact. Leave decals, sky and additive fire alone.
+    if (templeFloor && layer == RoomDepth::World && style.world && !style.layer
+        && !alphaBlend && !addBlend) {
+      modulation = (modulation & 0xff000000u)
+          | std::max(modulation & 255u, 64u)
+          | (std::max((modulation >> 8) & 255u, 64u) << 8)
+          | (std::max((modulation >> 16) & 255u, 64u) << 16);
+    }
     if ((alphaBlend && !(modulation >> 24)) || (addBlend && !(modulation & 0x00ffffffu))) continue;
     bool styleBound = false;
     const auto bindStyle = [&] {

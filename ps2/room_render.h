@@ -121,7 +121,7 @@ enum class BrushLayers { Base, Layered, Background };
 // Cycles the texture-coordinate hardware diagnostic and names the active mode.
 void CycleUvMode(int direction);
 const char* UvModeLabel();
-void BeginRoomFrame(INDEX sector = -1, bool sampleLighting = false);
+void BeginRoomFrame(INDEX sector = -1, bool sampleLighting = false, bool unlitTemple = false);
 void TraceRoomLighting(COLOR ambient, bool effectsLite, unsigned flareSources);
 void TraceSkippedTexture(const char* name, const char* reason);
 void EnableRoomDiagnostics(bool verbose);
