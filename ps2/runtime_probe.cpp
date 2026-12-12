@@ -14,6 +14,7 @@
 #include "runtime_render.h"
 #include "room_render.h"
 #include "pad_input.h"
+#include "usb_trace.h"
 
 #include <debug.h>
 #include <malloc.h>
@@ -47,16 +48,23 @@ constexpr bool PlayByDefault = true;
 constexpr bool PlayByDefault = false;
 #endif
 
-RoomVideoMode ReadStartupVideoMode()
+RoomVideoMode ReadStartupVideoMode(bool discBoot)
 {
   scr_printf("Serious Sam PS2 video test\n"
              "L1: half-res interlaced    R1: 480p (compatible input)\n"
              "X or no button: standard interlaced\n");
+  if (discBoot) scr_printf("Square: USB trace (OPL internal HDD)\n");
   TraceRoom("SSPS2 VIDEO: waiting for startup selection");
   for (int i = 0; i < 100; ++i) {
     const auto pad = PS2ReadPad(0);
-    if (pad.Pressed(PS2L1)) return RoomVideoMode::HalfResolution;
-    if (pad.Pressed(PS2R1)) return RoomVideoMode::Progressive480;
+    const bool halfResolution = pad.Pressed(PS2L1);
+    const bool progressive = pad.Pressed(PS2R1);
+    if (discBoot && pad.Pressed(PS2Square)) {
+      StartUsbTrace();
+      if (!halfResolution && !progressive) break;
+    }
+    if (halfResolution) return RoomVideoMode::HalfResolution;
+    if (progressive) return RoomVideoMode::Progressive480;
     if (pad.Pressed(PS2Cross)) break;
     usleep(30000);
   }
@@ -290,7 +298,8 @@ int main(int argc, char** argv)
   init_scr();
   sio_init(115200, 0, 0, 0, 0);
   if (sbv_patch_fileio() == 0) sio_puts("SSPS2 IOP: applied the PS2SDK FILEIO patch");
-  if (argc > 0 && PS2IsDiscPath(argv[0])) {
+  const bool discBoot = argc > 0 && PS2IsDiscPath(argv[0]);
+  if (discBoot) {
     SifLoadModule("rom0:SIO2MAN", 0, nullptr);
     SifLoadModule("rom0:PADMAN", 0, nullptr);
     if (SifLoadModule("rom0:MCMAN", 0, nullptr) >= 0) {
@@ -314,10 +323,9 @@ int main(int argc, char** argv)
         snprintf(message, sizeof(message), "SSPS2 IOP: mc0:/SSAM mkdir %d errno %d", made, errno);
         sio_puts(message);
       }
-      // Without PS2Link, the memory card is the only way to bring a log home.
-      SetTraceLogFile("mc0:/SSAM/SSPS2LOG.TXT");
-      TraceRoom("SSPS2 LOG: build " __DATE__ " " __TIME__);
     }
+    SetTraceLogFile("mc0:/SSAM/SSPS2LOG.TXT");
+    TraceRoom("SSPS2 LOG: build " __DATE__ " " __TIME__);
   }
   CTStream::EnableStreamHandling();
   sio_puts("SSPS2 RUNTIME: entering SE_InitEngine");
@@ -330,7 +338,7 @@ int main(int argc, char** argv)
       throw "missing linked gameplay symbols";
     }
     sio_puts("SSPS2 RUNTIME: registered Player and GAME_Create");
-    if (PlayByDefault) SetRoomVideoMode(ReadStartupVideoMode());
+    if (PlayByDefault) SetRoomVideoMode(ReadStartupVideoMode(discBoot));
     const SessionMode mode = ReadSessionMode();
     const CTFileName world = mode == SessionMode::Resume ? CTFileName() : ReadWorldName();
     if (mode != SessionMode::None) {

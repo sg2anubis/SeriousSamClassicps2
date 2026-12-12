@@ -1085,13 +1085,15 @@ const char* UvModeLabel()
 }
 
 namespace {
-// Trace lines are kept in RAM and written to the memory card only on request,
-// because memory card writes block the game for a noticeable time.
+// Keep a recent RAM snapshot for the memory card and any USB write failure.
 constexpr std::size_t TraceLogBytes = 48 * 1024;
 char traceLog[TraceLogBytes];
 std::size_t traceLogUsed = 0;
 bool traceLogDirty = false;
 const char* traceLogPath = nullptr;
+TraceLogWriter usbTraceWriter = nullptr;
+std::size_t usbTraceWritten = 0;
+bool usbTraceCritical = false;
 
 void AppendTraceLog(const char* line)
 {
@@ -1101,13 +1103,25 @@ void AppendTraceLog(const char* line)
     const char* keep = traceLog + traceLogUsed / 2;
     const void* newline = std::memchr(keep, '\n', traceLog + traceLogUsed - keep);
     keep = newline ? static_cast<const char*>(newline) + 1 : traceLog + traceLogUsed;
-    traceLogUsed = static_cast<std::size_t>(traceLog + traceLogUsed - keep);
+    const auto dropped = static_cast<std::size_t>(keep - traceLog);
+    usbTraceWritten -= std::min(usbTraceWritten, dropped);
+    traceLogUsed -= dropped;
     std::memmove(traceLog, keep, traceLogUsed);
   }
   std::memcpy(traceLog + traceLogUsed, line, length);
   traceLogUsed += length;
   traceLog[traceLogUsed++] = '\n';
   traceLogDirty = true;
+  if (usbTraceWriter && !usbTraceCritical) {
+    for (const char* prefix : {"SSPS2 STATS:", "SSPS2 SECTOR 33 ENTRY:", "SSPS2 HITCH:",
+                               "SSPS2 ENTRY PACK:", "SSPS2 ROOM ALLOCATION:", "SSPS2 RUNTIME:",
+                               "SSPS2 PLAY: presenting sector"}) {
+      if (std::strncmp(line, prefix, std::strlen(prefix)) == 0) {
+        usbTraceCritical = true;
+        break;
+      }
+    }
+  }
 }
 } // namespace
 
@@ -1127,15 +1141,35 @@ void SetTraceLogFile(const char* path)
   traceLogPath = path;
 }
 
+void SetUsbTraceLogWriter(TraceLogWriter writer)
+{
+  usbTraceWriter = writer;
+}
+
+void FlushCriticalUsbTrace()
+{
+  if (usbTraceCritical) FlushTraceLog();
+}
+
 bool FlushTraceLog()
 {
-  if (!traceLogPath || !traceLogDirty) return false;
+  if (!traceLogDirty) return false;
+  usbTraceCritical = false;
+  if (usbTraceWriter) {
+    if (usbTraceWriter(traceLog + usbTraceWritten, traceLogUsed - usbTraceWritten)) {
+      usbTraceWritten = traceLogUsed;
+      traceLogDirty = false;
+      return true;
+    }
+    usbTraceWriter = nullptr;
+    TraceRoom("SSPS2 LOG: USB write failed, falling back to memory card");
+  }
+  if (!traceLogPath) return false;
   FILE* const file = std::fopen(traceLogPath, "wb");
   if (!file) {
     char message[96];
     snprintf(message, sizeof(message), "SSPS2 LOG: could not open %s (errno %d)", traceLogPath, errno);
     sio_puts(message);
-    traceLogPath = nullptr;
     return false;
   }
   const bool written = std::fwrite(traceLog, 1, traceLogUsed, file) == traceLogUsed;

@@ -137,9 +137,12 @@ unsigned RoomTexturePackReads();
 std::size_t CacheCourtyardRamp(std::vector<DrawSurface>& surfaces, std::size_t bytesAvailable);
 void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
 // Trace lines are also buffered in RAM. Once a path is set, FlushTraceLog
-// rewrites that file with the whole buffer; it blocks, so call it rarely.
+// rewrites the card snapshot or appends pending bytes through the USB writer.
 void SetTraceLogFile(const char* path);
+using TraceLogWriter = bool (*)(const char* data, std::size_t size);
+void SetUsbTraceLogWriter(TraceLogWriter writer);
 bool FlushTraceLog();
+void FlushCriticalUsbTrace();
 enum class RoomVideoMode { Standard, HalfResolution, Progressive480 };
 void SetRoomVideoMode(RoomVideoMode mode);
 RoomGraphics InitRoomGraphics(int oneshotBytes = GS_RENDER_QUEUE_OS_POOLSIZE,

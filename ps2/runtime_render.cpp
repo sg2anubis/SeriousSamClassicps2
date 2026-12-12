@@ -1109,6 +1109,7 @@ void PlayLoadedSession(CGame& game)
       lastView = view;
       ++frames;
     }
+    FlushCriticalUsbTrace();
   }
   if (frames == 0) throw "no textured frames from the player camera";
   for (unsigned i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) TraceHitch(sections[i], worstHitches[i]);

@@ -79,10 +79,23 @@ option(SSPS2_CAPTURE_LIBRW_RAMP "Export the opening ramp fixture to PCSX2 host s
 option(SSPS2_CAPTURE_LIBRW_COURTYARD "Capture opening courtyard brush batches" OFF)
 set(SSPS2_COURTYARD_FIXTURE "" CACHE PATH "Directory containing courtyard-data.inc")
 
+find_program(SSPS2_BIN2C bin2c HINTS "$ENV{PS2SDK}/bin" REQUIRED)
+set(usb_log_modules)
+foreach(module IN ITEMS iomanX fileXio usbd bdm bdmfs_fatfs usbmass_bd)
+  set(irx "$ENV{PS2SDK}/iop/irx/${module}.irx")
+  set(generated "${PS2_GENERATED_DIR}/${module}_irx.c")
+  add_custom_command(OUTPUT "${generated}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${PS2_GENERATED_DIR}"
+    COMMAND "${SSPS2_BIN2C}" "${irx}" "${generated}" "${module}_irx"
+    DEPENDS "${irx}" VERBATIM)
+  list(APPEND usb_log_modules "${generated}")
+endforeach()
+
 foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
   add_executable(${target} EXCLUDE_FROM_ALL
     runtime_probe.cpp runtime_render.cpp runtime_models.cpp runtime_hud.cpp
-    runtime_brushes.cpp runtime_particles.cpp room_render.cpp "${static_symbols}")
+    runtime_brushes.cpp runtime_particles.cpp room_render.cpp usb_trace.cpp
+    ${usb_log_modules} "${static_symbols}")
   add_dependencies(${target} ps2-static-symbols)
   set_target_properties(${target} PROPERTIES SUFFIX ".elf")
   target_include_directories(${target} PRIVATE "${PS2_GENERATED_DIR}")
@@ -122,7 +135,7 @@ foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
   target_link_libraries(${target} PRIVATE
     "-Wl,--start-group" ps2-runtime-engine ps2-game-code ps2-entity-code ps2-pad-platform
     ps2-runtime-shaders Engine ps2-engine-zlib ps2-audio-platform "-Wl,--end-group"
-    -lps2ip -lgskit -ldmakit -ldebug -lpatches -lmc -lcdvd)
+    -lps2ip -lgskit -ldmakit -ldebug -lpatches -lmc -lcdvd -lfileXio)
   target_link_options(${target} PRIVATE
     "LINKER:--gc-sections,--wrap=sceSifAddCmdHandler,-T,${CMAKE_CURRENT_SOURCE_DIR}/ee-exceptions.ld,-Map,${CMAKE_CURRENT_BINARY_DIR}/${target}.map")
   set_property(TARGET ${target} APPEND PROPERTY

@@ -463,3 +463,13 @@ The ps2-usbhdl dry run identified `SSAM_001.71` as a 138,251-sector single-layer
 The exact disc booted into playable Hatshepsut and exited cleanly in headless PCSX2. The scripted route held the camera in sector 9 and the disc staged all 23 textures with its built-in settings. The first sector 33 frame took 250 ms with one packed read and no source decodes. The approach profiler recorded a 751 ms maximum on this route. Console and HDD performance remain to be measured.
 
 Console photos show the opening courtyard and ramp intact, followed by rainbow blocks on world surfaces and enemy meshes while the HUD and Colt stay legible. The photos include an affected 640×448 480p view at 24 FPS / 142 ms MAX and an affected 480i view at 15 FPS / 77 ms MAX. The scene and camera differ, so these are individual readings. The first affected sector and cause are unconfirmed. Compare with staging disabled on the identical fixture before tying this to the new default.
+
+## USB trace logging 001.72
+
+For an internal-HDD OPL boot, plug in a FAT32 drive and hold Square at the startup video screen. Square selects USB trace and the standard video mode. Square with R1 selects 480p. Square with L1 selects half-resolution interlaced. X or the startup timeout uses the original memory-card workflow. The game sees a disc boot path for both HDD and USB OPL launches, so it only tries to load USB drivers when the operator selects Square. Use an internal HDD boot with OPL USB games and USB peripherals disabled for this test.
+
+The ELF embeds the PS2SDK iomanX, fileXio, USBD, BDM, FatFs and USB mass-storage modules. USB write batches append only the pending trace data and close the FatFs file. The first open of a new run replaces the previous USB trace. Stats, sector transitions and other diagnostic checkpoints flush after the frame. If either USB startup or a later write fails, the logger writes the usual recent RAM snapshot to the memory card. USB I/O is synchronous, so use the card mode when measuring frame pacing without USB logging overhead.
+
+The ps2-usbhdl dry run identified `SSAM_001.72` as a 138,309-sector single-layer CD. SHA-256 `41761d25c3891d6fc1b274b2dc22ad44564e675e655b2330a0e719fab961282f`.
+
+Headless PCSX2 tests of this ISO read back the FAT32 file and verified sector and STATS lines before shutdown, then verified RUNTIME PASS after exit. With the USB device absent, the memory card received the fallback trace. Physical HDD/OPL testing is pending.

@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-11)
 
+**USB trace test 001.72.** On an internal-HDD OPL boot, plug in a FAT32 drive and press Square at the startup video screen. Embedded PS2SDK modules provide `mass:/SSAM/SSPS2LOG.TXT` without a memory card. Key trace batches are committed after each relevant gameplay frame, with the usual card snapshots as fallback. X or the timeout keeps card logging. The ISO uses the 001.71 fixture and renderer. [Disc hash and test details](docs/EE_HATSHEPSUT_NOTES.md#usb-trace-logging-00172)
+
 **Sector 33 hardware test 001.71.** VM branch `ps2-hatshepsut-001.71-sector33-hardware-test` uses the 001.70 fixture and stages the 23 verified textures automatically in sector 9. The playable build keeps the FPS and worst-frame overlay. The headless run confirmed all 23 reads staged and a 250 ms sector 33 entry with one packed read and no source decodes. The ps2-usbhdl dry run accepted the 138,251-sector CD. Console photos show an intact opening and later texture corruption across world surfaces and enemies in both 480i and 480p. [Disc hash and setup](docs/EE_HATSHEPSUT_NOTES.md#sector-33-hardware-test-00171)
 
 **Retained sector 33 prewarm 001.70.** VM branch `ps2-hatshepsut-001.70-sector33-retained-prewarm` retained the staged reads and packed the missing Pillar07 format. In two matched PCSX2 replays, staging cut the first entry from 1,151–1,201 ms to 184–200 ms with zero packed reads and decodes on entry. The sector 9 hold had larger spikes from the incremental synchronous reads. The experiment defaults off. [Results](docs/EE_HATSHEPSUT_NOTES.md#retain-staged-entries-and-preconvert-pillar07-00170)
@@ -120,6 +122,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+On physical PS2/OPL internal HDD, select Square with a FAT32 stick and reproduce the rainbow corruption. Copy `SSAM/SSPS2LOG.TXT` from the stick before starting another USB logging run. The no-stick fallback remains `mc0:/SSAM/SSPS2LOG.TXT`.
+
 Reproduce the console texture corruption on the same route with the exact 001.71 fixture and with sector 33 staging disabled. Use the memory-card trace to locate the first affected sector. If both builds show it, instrument shared gsKit texture residency and upload ordering. Compare doorway pacing once the visuals are stable.
 
 Test a bounded asynchronous approach read path for the sector 33 manifest, with the synchronous staging results as a control. Compare the approach and entry together.
@@ -199,6 +203,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Added opt-in USB trace logging and the memory-card fallback on the 001.72 hardware test disc.
 
 - Codex. Recorded the 001.71 console photos and marked the later texture corruption for a matched staging comparison.
 
