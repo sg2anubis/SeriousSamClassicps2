@@ -79,6 +79,8 @@ constexpr unsigned TextureStagingBudget = 160 * 1024;
 constexpr std::size_t RecentRegionTextures = 8;
 constexpr unsigned RecentRegionFrames = 90;
 unsigned roomFrame = 0;
+INDEX roomTraceSector = -1;
+bool roomDiagnostics = false;
 unsigned textureDecodes = 0;
 unsigned texturePackReads = 0;
 bool timeRoomTextures = false;
@@ -288,6 +290,7 @@ public:
                 index + 1, entry->psm, size, ioUs, origin, entry->name);
     }
 
+    material.uploadSource = readFromDisc ? "pack" : origin;
     material.pixelBytes = size;
     material.mexWidth = entry->mexWidth;
     material.mexHeight = entry->mexHeight;
@@ -447,6 +450,7 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
     return;
   }
 #endif
+  material.uploadSource = "decode";
   ++textureDecodes;
   const auto fallbackStart = timeRoomTextures || ps2TraceSector33Entry ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
   CTFileStream source;
@@ -906,10 +910,21 @@ bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* materia
 
 } // namespace
 
-void BeginRoomFrame()
+void BeginRoomFrame(INDEX sector)
 {
   roomUsedVu1Projection = false;
+  roomTraceSector = sector;
   ++roomFrame;
+}
+
+void EnableRoomDiagnostics()
+{
+  roomDiagnostics = true;
+}
+
+bool RoomDiagnosticsEnabled()
+{
+  return roomDiagnostics;
 }
 
 void ReservePackedRoomZone()
@@ -1115,7 +1130,8 @@ void AppendTraceLog(const char* line)
   if (usbTraceWriter && !usbTraceCritical) {
     for (const char* prefix : {"SSPS2 STATS:", "SSPS2 SECTOR 33 ENTRY:", "SSPS2 HITCH:",
                                "SSPS2 ENTRY PACK:", "SSPS2 ROOM ALLOCATION:", "SSPS2 RUNTIME:",
-                               "SSPS2 PLAY: presenting sector"}) {
+                               "SSPS2 PLAY: presenting sector", "SSPS2 TEX BIND:",
+                               "SSPS2 GAME HITCH:"}) {
       if (std::strncmp(line, prefix, std::strlen(prefix)) == 0) {
         usbTraceCritical = true;
         break;
@@ -1331,6 +1347,7 @@ void UpdateRoomFireTexture(RoomTexture& material, CTextureData& source)
     const ULONG opacity = alpha ? ((pixel >> 24) + 1u) / 2u : 0x80u;
     material.pixels.get()[i] = (pixel & 0x00ffffffu) | (opacity << 24);
   }
+  material.uploadSource = "effect";
   material.effectTick = tick;
   material.effectUploadPending = true;
 }
@@ -1444,6 +1461,27 @@ void SetSurfaceAlphaTest(GSGLOBAL* gs, bool enabled)
   gsKit_set_test(gs, enabled ? GS_ATEST_ON : GS_ATEST_OFF);
 }
 
+void TraceTextureUpload(RoomTexture& material, bool uploaded)
+{
+  const auto& tex = material.texture;
+  // Width and height are powers of two, each at most 1024.
+  const u64 format = (static_cast<u64>(tex.PSM) << 28)
+      | (static_cast<u64>(tex.ClutPSM) << 22)
+      | (static_cast<u32>(tex.Width) << 11) | static_cast<u32>(tex.Height);
+  if (uploaded && material.tracedVram == tex.Vram && material.tracedClut == tex.VramClut
+      && material.tracedFormat == format && material.tracedSource == material.uploadSource) return;
+  material.tracedVram = tex.Vram;
+  material.tracedClut = tex.VramClut;
+  material.tracedFormat = format;
+  material.tracedSource = material.uploadSource;
+  TraceRoom("SSPS2 TEX BIND: %s rf=%u sec=%ld src=%s psm=%u cpsm=%u %ux%u tbw=%u tbp=%x cbp=%x mem=%p clut=%p owns=%u %.90s",
+            uploaded ? "queued" : "failed", roomFrame, static_cast<long>(roomTraceSector),
+            material.uploadSource, tex.PSM, tex.ClutPSM, tex.Width, tex.Height, tex.TBW,
+            tex.Vram / 256, tex.VramClut / 256, static_cast<const void*>(tex.Mem),
+            static_cast<const void*>(tex.Clut), material.pixels ? 1u : 0u,
+            static_cast<const char*>(material.filename));
+}
+
 bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
 {
   auto& texture = material.texture;
@@ -1460,6 +1498,7 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
     roomTextureTiming.bindUs += TextureMicroseconds(start);
     roomTextureTiming.uploads += uploaded;
   }
+  if (roomDiagnostics && (uploaded || !texture.Vram)) TraceTextureUpload(material, uploaded);
   if (!texture.Vram) throw "room texture could not be uploaded to the GS";
   return uploaded;
 }

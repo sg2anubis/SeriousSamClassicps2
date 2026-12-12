@@ -14,6 +14,7 @@
 #include <Engine/Light/LightSource.h>
 #include <Engine/Math/Geometry.h>
 #include <Engine/Network/Network.h>
+#include <Engine/Network/PS2GameLoopTiming.h>
 #include <Engine/Sound/SoundData.h>
 #include <Engine/Templates/Stock_CSoundData.h>
 #include <Engine/World/World.h>
@@ -60,6 +61,7 @@ extern unsigned ps2ServerTicksDropped;
 extern INDEX ps2ServerActionsThisFrame;
 extern bool ps2ServerFrameAlreadyCapped;
 bool ps2PrewarmExtraSounds = false;
+unsigned ps2GameHitchThresholdUs = 100000;
 
 namespace {
 
@@ -817,9 +819,34 @@ void PlayLoadedSession(CGame& game)
       previousSector = -1;
       TraceRoom("SSPS2 PLAY: loading checkpoint");
     }
+    const bool diagnostics = RoomDiagnosticsEnabled();
+    PS2GameLoopTiming gameTiming{};
+    const CTimerValue gameMoverStart = ps2MoverTime;
+    const CTimerValue gameClipStart = ps2WorldClipTime;
+    const unsigned ticksBeforeGame = ps2AuthoritativeTicks;
     const CTimerValue gameStart = _pTimer->GetHighPrecisionTimer();
-    game.GameMainLoop();
+    {
+      struct ClearGameTiming {
+        ~ClearGameTiming() { ps2GameLoopTiming = nullptr; }
+      } clearGameTiming;
+      if (diagnostics) ps2GameLoopTiming = &gameTiming;
+      game.GameMainLoop();
+    }
     const CTimerValue gameEnd = _pTimer->GetHighPrecisionTimer();
+    const auto totalGameUs = Microseconds((gameEnd - gameStart).GetSeconds());
+    if (diagnostics && totalGameUs >= ps2GameHitchThresholdUs) {
+      const auto us = [](CTimerValue timing) { return Microseconds(timing.GetSeconds()); };
+      TraceRoom("SSPS2 GAME HITCH: frame=%u sector_before=%ld ticks=%u total=%u us net=%u recv=%u stream=%u predict=%u",
+                frames, static_cast<long>(previousSector), ps2AuthoritativeTicks - ticksBeforeGame,
+                totalGameUs, us(gameTiming.network), us(gameTiming.receive), us(gameTiming.stream),
+                us(gameTiming.prediction));
+      TraceRoom("SSPS2 GAME PHASES: frame=%u us actions=%u timers=%u movers=%u movers_all=%u clip=%u world=%u sync=%u script=%u top_event=%lu:%u top_mover=%lu:%u",
+                frames, us(gameTiming.actions), us(gameTiming.timers), us(gameTiming.movers),
+                us(ps2MoverTime - gameMoverStart), us(ps2WorldClipTime - gameClipStart),
+                us(gameTiming.world), us(gameTiming.sync), us(gameTiming.script),
+                static_cast<unsigned long>(gameTiming.eventId), us(gameTiming.topEvent),
+                static_cast<unsigned long>(gameTiming.moverId), us(gameTiming.topMover));
+    }
     auto mover = ps2MoverTime - startMover;
     auto clip = ps2WorldClipTime - startClip;
     const unsigned clips = ps2WorldClipCalls - startClips;
@@ -932,7 +959,7 @@ void PlayLoadedSession(CGame& game)
     MakeRotationMatrixFast(rotation, view.pl_OrientationAngle);
     const CameraTransform camera{view.pl_PositionVector, FLOAT3D(1, 0, 0) * rotation,
                                  FLOAT3D(0, 1, 0) * rotation, FLOAT3D(0, 0, -1) * rotation, viewFocal};
-    BeginRoomFrame();
+    BeginRoomFrame(sector ? sector->bsc_iInWorld : -1);
     renderer.BeginFrame(world.wo_colBackground);
     unsigned throughPortal, background, modelTriangles, brushTriangles;
     const CTimerValue roomStart = _pTimer->GetHighPrecisionTimer();

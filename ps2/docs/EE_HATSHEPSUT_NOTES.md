@@ -473,3 +473,13 @@ The ELF embeds the PS2SDK iomanX, fileXio, USBD, BDM, FatFs and USB mass-storage
 The ps2-usbhdl dry run identified `SSAM_001.72` as a 138,309-sector single-layer CD. SHA-256 `41761d25c3891d6fc1b274b2dc22ad44564e675e655b2330a0e719fab961282f`.
 
 Headless PCSX2 tests of this ISO read back the FAT32 file and verified sector and STATS lines before shutdown, then verified RUNTIME PASS after exit. With the USB device absent, the memory card received the fallback trace. Physical HDD/OPL testing is pending.
+
+## Texture and game-loop diagnostics 001.73
+
+The Square startup option enables diagnostics and keeps the 001.72 USB transport and memory-card fallback. The renderer records queued texture uploads on first placement or when placement, format, or payload source changes, with failed binds also traced. The record includes render-frame sequence and sector, packed/zone/warm or decoded/procedural source, pixel and CLUT formats, size, TBW, TBP/CBP in 256-byte units, and EE texel and palette pointers. These are submission records. They do not read back GS data. USB writes remain batched at frame boundaries and can add overhead.
+
+GameMainLoop frames of at least 100 ms print elapsed time and the previous presented sector. The network time includes receive, game-stream and prediction phases. The authoritative tick breakdown covers actions, timers, movers, world tick/events, sync and the tick script. the separate total mover and clip measurements are durations measured inside the broader game-loop window. Top event and mover IDs identify the longest individual event dispatch and DoMoving call, respectively. Nested timings should not be added together.
+
+The ps2-usbhdl dry run identified `SSAM_001.73` as a 138,312-sector single-layer CD. SHA-256 `cadc598d959fae42da3704917a479e7255a6d217e77f7ae4508ad7e0231f40ab`.
+
+The final disc booted headless in PCSX2. Both new tags were read from the virtual FAT32 file before exit at the normal 100 ms threshold, and RUNTIME PASS was saved after exit. One sector 54 frame spent approximately 1.49 s in entity timer handling, alongside first-use rain and wind PCM loads. Physical console timing and the rainbow-corruption diagnosis remain pending.

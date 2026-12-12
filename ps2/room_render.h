@@ -35,6 +35,11 @@ struct RoomTexture {
   bool shadeDetail = false;
   unsigned pixelBytes = 0;
   unsigned lastUsed = 0;
+  const char* uploadSource = "unknown";
+  const char* tracedSource = nullptr;
+  u32 tracedVram = 0;
+  u32 tracedClut = 0;
+  u64 tracedFormat = 0;
   float effectTick = -1.0f;
   bool effectUploadPending = false;
   float mexWidth = 1.0f;
@@ -115,7 +120,9 @@ enum class BrushLayers { Base, Layered, Background };
 // Cycles the texture-coordinate hardware diagnostic and names the active mode.
 void CycleUvMode(int direction);
 const char* UvModeLabel();
-void BeginRoomFrame();
+void BeginRoomFrame(INDEX sector = -1);
+void EnableRoomDiagnostics();
+bool RoomDiagnosticsEnabled();
 bool RoomUsedVu1Projection();
 void ReservePackedRoomZone();
 bool StartAsyncPackedRoomZone();

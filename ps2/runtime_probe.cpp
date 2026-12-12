@@ -60,6 +60,8 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
     const bool halfResolution = pad.Pressed(PS2L1);
     const bool progressive = pad.Pressed(PS2R1);
     if (discBoot && pad.Pressed(PS2Square)) {
+      EnableRoomDiagnostics();
+      TraceRoom("SSPS2 DIAGNOSTICS: texture uploads and slow game loops enabled");
       StartUsbTrace();
       if (!halfResolution && !progressive) break;
     }

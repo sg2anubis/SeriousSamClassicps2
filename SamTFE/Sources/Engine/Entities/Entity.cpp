@@ -15,6 +15,10 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 #include "Engine/StdH.h"
 
+#ifdef PLATFORM_PS2
+#include <Engine/Network/PS2GameLoopTiming.h>
+#endif
+
 #ifdef PLATFORM_DREAMCAST
 #include <Engine/Base/Dreamcast/DCPhaseTiming.h>
 #endif
@@ -2310,6 +2314,10 @@ void CEntity::HandleSentEvents(void)
     // if the entity is not destroyed
     if (!(se.se_penEntity->en_ulFlags&ENF_DELETED)) {
       // handle the current event
+#ifdef PLATFORM_PS2
+      PS2EntityWorkTimer eventEntity(se.se_penEntity->en_ulID, &PS2GameLoopTiming::topEvent,
+                                     &PS2GameLoopTiming::eventId);
+#endif
       se.se_penEntity->HandleEvent(*se.se_peeEvent);
     }
     // go to next event

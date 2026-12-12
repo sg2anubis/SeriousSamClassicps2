@@ -15,6 +15,10 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 #include <Engine/StdH.h>
 
+#ifdef PLATFORM_PS2
+#include <Engine/Network/PS2GameLoopTiming.h>
+#endif
+
 #include <Engine/Build.h>
 #include <Engine/Base/Console.h>
 #include <Engine/Base/CRCTable.h>
@@ -1899,8 +1903,15 @@ static void SendAdminResponse(ULONG ulAdr, UWORD uwPort, ULONG ulCode, const CTS
 /*
  * Main loop.
  */
+#ifdef PLATFORM_PS2
+PS2GameLoopTiming* ps2GameLoopTiming = nullptr;
+#endif
+
 void CNetworkLibrary::MainLoop(void)
 {
+#ifdef PLATFORM_PS2
+  PS2GamePhaseTimer networkTimer(&PS2GameLoopTiming::network);
+#endif
   // synchronize access to network
   CTSingleLock slNetwork(&ga_csNetwork, TRUE);
 
@@ -1937,22 +1948,27 @@ void CNetworkLibrary::MainLoop(void)
   _sfStats.StartTimer(CStatForm::STI_MAINLOOP);
   _pfNetworkProfile.StartTimer(CNetworkProfile::PTI_MAINLOOP);
 
-  // handle messages for session state
-  if (!ga_bDemoPlay) {
-    if (_cmiComm.Client_Update() == FALSE) {
-      ga_sesSessionState.Stop();
-      return;
+  {
+#ifdef PLATFORM_PS2
+    PS2GamePhaseTimer receiveTimer(&PS2GameLoopTiming::receive);
+#endif
+    // handle messages for session state
+    if (!ga_bDemoPlay) {
+      if (_cmiComm.Client_Update() == FALSE) {
+        ga_sesSessionState.Stop();
+        return;
+      }
+      ga_sesSessionState.SessionStateLoop();
+      if (_cmiComm.Client_Update() == FALSE) {
+        ga_sesSessionState.Stop();
+        return;
+      }
     }
-    ga_sesSessionState.SessionStateLoop();
-    if (_cmiComm.Client_Update() == FALSE) {
-      ga_sesSessionState.Stop();
-      return;
+    // if this is server computer
+    if (ga_IsServer) {
+      // handle server messages
+      _cmiComm.Server_Update();
     }
-  }
-  // if this is server computer
-  if (ga_IsServer) {
-    // handle server messages
-    _cmiComm.Server_Update();
   }
 
   // let server process game stream
@@ -1981,7 +1997,12 @@ void CNetworkLibrary::MainLoop(void)
     ga_World.MarkForPrediction();
   }
   // process the game stream coming from the server
-  ga_sesSessionState.ProcessGameStream();
+  {
+#ifdef PLATFORM_PS2
+    PS2GamePhaseTimer streamTimer(&PS2GameLoopTiming::stream);
+#endif
+    ga_sesSessionState.ProcessGameStream();
+  }
   // flush actions that don't need to be predicted any more
   ga_sesSessionState.FlushProcessedPredictions();
   // process additional prediction steps
@@ -1989,7 +2010,12 @@ void CNetworkLibrary::MainLoop(void)
     // mark all new predictable entities that might have been spawned
     ga_World.UnmarkForPrediction();
     ga_World.MarkForPrediction();
-    ga_sesSessionState.ProcessPrediction();
+    {
+#ifdef PLATFORM_PS2
+      PS2GamePhaseTimer predictionTimer(&PS2GameLoopTiming::prediction);
+#endif
+      ga_sesSessionState.ProcessPrediction();
+    }
     // unmark all predictable entities marked for prediction
     ga_World.UnmarkForPrediction();
   }

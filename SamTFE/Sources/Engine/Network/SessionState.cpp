@@ -15,6 +15,10 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 #include <Engine/StdH.h>
 
+#ifdef PLATFORM_PS2
+#include <Engine/Network/PS2GameLoopTiming.h>
+#endif
+
 #ifdef PLATFORM_DREAMCAST
 #include <Engine/Base/Dreamcast/DCPhaseTiming.h>
 #endif
@@ -662,7 +666,13 @@ void CSessionState::HandleMovers(void)
 #ifdef PLATFORM_DREAMCAST
     DCCountMove(DC_MOVE_ENTITIES);
 #endif
-    penMoving->DoMoving();
+    {
+#ifdef PLATFORM_PS2
+      PS2EntityWorkTimer movingEntity(penMoving->en_ulID, &PS2GameLoopTiming::topMover,
+                                      &PS2GameLoopTiming::moverId);
+#endif
+      penMoving->DoMoving();
+    }
 //    CPrintF("\n");
 
     // if any mover is re-added, put it to the end of active list
@@ -965,40 +975,55 @@ void CSessionState::ProcessGameTick(CNetworkMessage &nmMessage, TIME tmCurrentTi
   // random is allowed only here, during entity ai
   ses_bAllowRandom = TRUE;
 
-  _pfPhysicsProfile.StartTimer(CPhysicsProfile::PTI_APPLYACTIONS);
-  // for all clients
-  //INDEX iClient = 0;
-  FOREACHINSTATICARRAY(ses_apltPlayers, CPlayerTarget, itplt) {
-    // if client is active
-    if (itplt->IsActive()) {
-// player indices transmission is unneccessary unless if debugging
-//      // check that it is present in message
-//      INDEX iClientInMessage;
-//      nmMessage>>iClientInMessage;     // client index
-//      ASSERT(iClient==iClientInMessage);
-      // read the action
-      CPlayerAction paAction;
-      nmMessage>>paAction;
-      // apply the action
-      itplt->ApplyActionPacket(paAction);
+  {
+#ifdef PLATFORM_PS2
+    PS2GamePhaseTimer phaseTimer(&PS2GameLoopTiming::actions);
+#endif
+    _pfPhysicsProfile.StartTimer(CPhysicsProfile::PTI_APPLYACTIONS);
+    // for all clients
+    //INDEX iClient = 0;
+    FOREACHINSTATICARRAY(ses_apltPlayers, CPlayerTarget, itplt) {
+      // if client is active
+      if (itplt->IsActive()) {
+  // player indices transmission is unneccessary unless if debugging
+  //      // check that it is present in message
+  //      INDEX iClientInMessage;
+  //      nmMessage>>iClientInMessage;     // client index
+  //      ASSERT(iClient==iClientInMessage);
+        // read the action
+        CPlayerAction paAction;
+        nmMessage>>paAction;
+        // apply the action
+        itplt->ApplyActionPacket(paAction);
 
-      // desync emulation!
-      if( cli_bEmulateDesync) {
-        itplt->plt_penPlayerEntity->SetHealth(1.0f);
+        // desync emulation!
+        if( cli_bEmulateDesync) {
+          itplt->plt_penPlayerEntity->SetHealth(1.0f);
+        }
       }
+      //iClient++;
     }
-    //iClient++;
-  }
-  cli_bEmulateDesync = FALSE;
+    cli_bEmulateDesync = FALSE;
 
-  // handle all the sent events
-  CEntity::HandleSentEvents();
-  _pfPhysicsProfile.StopTimer(CPhysicsProfile::PTI_APPLYACTIONS);
+    // handle all the sent events
+    CEntity::HandleSentEvents();
+    _pfPhysicsProfile.StopTimer(CPhysicsProfile::PTI_APPLYACTIONS);
+  }
 
   // do thinking
-  HandleTimers(tmCurrentTick);
+  {
+#ifdef PLATFORM_PS2
+    PS2GamePhaseTimer phaseTimer(&PS2GameLoopTiming::timers);
+#endif
+    HandleTimers(tmCurrentTick);
+  }
   // do physics
-  HandleMovers();
+  {
+#ifdef PLATFORM_PS2
+    PS2GamePhaseTimer phaseTimer(&PS2GameLoopTiming::movers);
+#endif
+    HandleMovers();
+  }
 
   // notify all entities of level change as needed
   if (_lphCurrent==LCP_INITIATED) {
@@ -1016,20 +1041,30 @@ void CSessionState::ProcessGameTick(CNetworkMessage &nmMessage, TIME tmCurrentTi
     _lphCurrent=LCP_NOCHANGE;
   }
 
-  _pfPhysicsProfile.StartTimer(CPhysicsProfile::PTI_WORLDBASETICK);
-  // let the worldbase execute its tick function
-  if (_pNetwork->ga_World.wo_pecWorldBaseClass!=NULL
-    &&_pNetwork->ga_World.wo_pecWorldBaseClass->ec_pdecDLLClass!=NULL
-    &&_pNetwork->ga_World.wo_pecWorldBaseClass->ec_pdecDLLClass->dec_OnWorldTick!=NULL) {
-    _pNetwork->ga_World.wo_pecWorldBaseClass->ec_pdecDLLClass->
-      dec_OnWorldTick(&_pNetwork->ga_World);
+  {
+#ifdef PLATFORM_PS2
+    PS2GamePhaseTimer phaseTimer(&PS2GameLoopTiming::world);
+#endif
+    _pfPhysicsProfile.StartTimer(CPhysicsProfile::PTI_WORLDBASETICK);
+    // let the worldbase execute its tick function
+    if (_pNetwork->ga_World.wo_pecWorldBaseClass!=NULL
+      &&_pNetwork->ga_World.wo_pecWorldBaseClass->ec_pdecDLLClass!=NULL
+      &&_pNetwork->ga_World.wo_pecWorldBaseClass->ec_pdecDLLClass->dec_OnWorldTick!=NULL) {
+      _pNetwork->ga_World.wo_pecWorldBaseClass->ec_pdecDLLClass->
+        dec_OnWorldTick(&_pNetwork->ga_World);
+    }
+    // handle all the sent events
+    CEntity::HandleSentEvents();
+    _pfPhysicsProfile.StopTimer(CPhysicsProfile::PTI_WORLDBASETICK);
   }
-  // handle all the sent events
-  CEntity::HandleSentEvents();
-  _pfPhysicsProfile.StopTimer(CPhysicsProfile::PTI_WORLDBASETICK);
 
   // make sync-check and send to server if needed
-  MakeSynchronisationCheck();
+  {
+#ifdef PLATFORM_PS2
+    PS2GamePhaseTimer phaseTimer(&PS2GameLoopTiming::sync);
+#endif
+    MakeSynchronisationCheck();
+  }
 
 #if DEBUG_SYNCSTREAMDUMPING
   extern INDEX cli_bDumpSyncEachTick;
@@ -1052,6 +1087,9 @@ void CSessionState::ProcessGameTick(CNetworkMessage &nmMessage, TIME tmCurrentTi
   extern CTString cmd_cmdOnTick;
   if (cmd_cmdOnTick!="") {
     cmd_tmTick = tmCurrentTick;
+#ifdef PLATFORM_PS2
+    PS2GamePhaseTimer scriptTimer(&PS2GameLoopTiming::script);
+#endif
     _pShell->Execute(cmd_cmdOnTick);
   }
 }
