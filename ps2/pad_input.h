@@ -11,6 +11,7 @@ enum PS2PadAxis { PS2LeftX, PS2LeftY, PS2RightX, PS2RightY, PS2PadAxisCount };
 struct PS2PadState {
   unsigned buttons = 0;
   float axes[PS2PadAxisCount]{};
+  bool valid = false;
 
   bool Pressed(PS2PadButton button) const { return (buttons & (1u << button)) != 0; }
 };

@@ -42,8 +42,8 @@ void PS2SetDefaultGameControls(CControls& controls)
   SetButton(controls, PS2Triangle, "NETRICSA", "ctl_bComputer");
   SetButton(controls, PS2L3, "Save checkpoint", "gam_bQuickSave");
   SetButton(controls, PS2Select, "Load checkpoint", "gam_bQuickLoad");
-  SetButton(controls, PS2R1, "Fire", "ctl_bFire");
-  SetButton(controls, PS2R2, "Reload", "ctl_bReload");
+  SetButton(controls, PS2R2, "Fire", "ctl_bFire");
+  SetButton(controls, PS2R1, "Reload", "ctl_bReload");
   SetButton(controls, PS2L1, "Previous weapon", "ctl_bWeaponPrev");
   SetButton(controls, PS2L2, "Next weapon", "ctl_bWeaponNext");
 }

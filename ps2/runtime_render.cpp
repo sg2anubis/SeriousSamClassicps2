@@ -828,6 +828,8 @@ void PlayLoadedSession(CGame& game)
   constexpr const char* sections[] = {"courtyard", "doorway", "pool", "final chamber"};
 
   while (game.gm_bGameOn) {
+    // Sample even when this frame is too early to run a game tick.
+    _pInput->GetInput(TRUE);
     // TimerLoop can call ServerLoop multiple times before one render.
     ps2ServerActionsThisFrame = 0;
     ps2ServerFrameAlreadyCapped = false;

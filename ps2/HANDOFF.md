@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-12)
 
+**Controller response 001.80.** R2 fires, R1 reloads, and both sticks use a 14% deadzone and a progressive curve. Gameplay button presses sampled between ticks reach the next tick. This disc uses the 001.79 renderer, texture guard, PCM conversion and log profiles. [Disc hash and checks](docs/EE_HATSHEPSUT_NOTES.md#controller-response-00180)
+
 **Block PCM conversion 001.79.** The PS2's 16-bit PCM block reader also handles the 4:1 conversion used by Hatshepsut's rain sound. It preserves the previous samples and buffer sizing, including partial final groups. [Comparison and disc hash](docs/EE_HATSHEPSUT_NOTES.md#block-pcm-conversion-00179)
 
 **Slim USB diagnostics 001.78.** Square selects the slim trace and Triangle + Square selects the detailed trace. The texture-residency fix remains active in both. The build uses an empty build directory and a fresh, byte-checked asset stage. [Disc hash and tests](docs/EE_HATSHEPSUT_NOTES.md#slim-usb-diagnostics-00178)
@@ -136,6 +138,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Test 001.80 from the internal HDD with the Square trace. Verify the trigger layout and slow stick movement, then replay the route through sectors 54, 21 and 17. Copy the USB log before booting again and note the sector of any corruption or freeze. Use the detailed trace only if the slim run needs follow-up.
+
 Check the opening rain hitch on hardware with 001.79. PCM cache eviction and remaining first-use sound stalls are separate from the conversion cost.
 
 Run 001.78 from the internal HDD with Square and replay the sector 17 freeze route. Compare the saved breadcrumbs and write timings with the earlier run. Use Triangle + Square only if a full texture trace is needed. The rain load remains a separate performance investigation.
@@ -231,6 +235,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Applied the controller audit to the PS2 pad path and built 001.80 with the existing slim trace and texture guard.
 
 - Codex. Extended block PCM reads to the 4:1 rain conversion and verified sample parity with the previous path.
 

@@ -267,8 +267,9 @@ stick. The check passes when both inputs move the actual player.
 Square skips each skippable shot in the Hatshepsut intro.
 
 The default game controls use Cross to jump, Circle to duck, Square to
-use, Triangle for NETRICSA, R1 to fire, R2 to reload, and L1/L2 to cycle
-weapons. Existing player control files take precedence.
+use, Triangle for NETRICSA, R2 to fire, R1 to reload, and L1/L2 to cycle
+weapons. Both sticks use a 14% deadzone and a gradual response near center.
+Existing player control files take precedence.
 
 For TechTest or Hatshepsut, set `runtime-session.txt` to `play` to draw
 textured brush geometry, the visible sectors through portals, and the
@@ -276,9 +277,10 @@ authored brush background from the moving game camera. The renderer also
 draws opaque and alpha-tested model surfaces and nearby detail brushes
 in the camera's active sector.
 The original first-person weapon and its animated attachments render in
-a separate depth range. The left stick moves, the right stick looks, R1
-fires, Square skips skippable intro shots, pressing the left stick (L3)
-saves a checkpoint, Select reloads the most recent checkpoint, and Start exits.
+a separate depth range. The left stick moves, the right stick looks, R2
+fires, and R1 reloads. Square skips skippable intro shots. Pressing the left
+stick (L3) saves a checkpoint, Select loads the most recent checkpoint, and
+Start exits.
 
 The PS2 backend submits the regular in-game HUD through the engine's 2D
 triangles and preserves alpha for its graphics and fonts. The original

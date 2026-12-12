@@ -549,3 +549,13 @@ The opening rain is 16-bit stereo at 44,100 Hz and converts to 11,025 Hz on PS2.
 The ISO uses fresh copies of the 001.78 staged inputs, verified against their checksums. The ps2-usbhdl dry run found 138,319 sectors. SHA-256 `de50b851fceb8ffa19ffa5ba75329a5428c27e048bea4894817af5b7237303b2`.
 
 One paired headless PCSX2 opening replay used the exact 001.78 and 001.79 ISOs with the same staged data and full trace mode. Initial rain prewarm took 1,006 ms on 001.78 and 382 ms on 001.79. Both runs released idle PCM during the opening. The gameplay rain reload took 987 ms on 001.78 and 382 ms on 001.79, a 61% reduction. Wind still took 502 ms on its 001.79 gameplay load. The worst logged opening game-loop spike remained around 1.1 seconds on both runs, with different events and memory recovery paths. This isolates the rain conversion improvement without establishing a whole-frame speedup. Both USB logs recorded a clean shutdown. Physical PS2 timing remains unverified.
+
+## Controller response 001.80
+
+The PS2 defaults place primary fire on R2 and reload on R1. Cross, Circle, Square, Triangle and L1/L2 retain their existing gameplay actions. Start exits the playable test, and D-pad diagnostics stay available. Existing control files can supply their own mappings.
+
+Both sticks use a 14% deadzone with a blend of linear and quadratic response outside it. The playable loop samples the pad before the timer handlers, even on frames without a tick. The next authoritative scan uses the current axes and consumes sampled gameplay presses. A host replay with the actual pad backend and stubbed libpad verified a press released between scans, held and released buttons, the diagnostic button boundary, disconnect cancellation, and the full analog range.
+
+001.80 carries the 001.77 texture residency check, 001.78 slim USB profile and 001.79 block PCM conversion. The release uses fresh copies of the checksum-verified 001.78 fixture. The ps2-usbhdl dry run identifies `SSAM_001.80` as a 138,319-sector single-layer CD. SHA-256 `d76bed25021a7c89c5d2e4bd3eceff2ebf145c3b86de74440e0e01268a40d26c`.
+
+Headless PCSX2 booted the packaged ISO and verified the fire and reload controls on press and release. Left-stick input moved the player and right-stick input changed yaw. In the slim run, the FAT32 trace included gameplay stats and all shutdown checkpoints through `return_to_loader`. PCSX2 console output showed `RUNTIME: PASS`. The run covered the opening courtyard. Stick feel, the sector 17 freeze, and the rainbow textures still need testing on the console.
