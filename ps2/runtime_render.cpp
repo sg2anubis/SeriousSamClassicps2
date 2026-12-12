@@ -9,6 +9,7 @@
 
 #include <Engine/Base/Input.h>
 #include <Engine/Brushes/Brush.h>
+#include <Engine/Entities/EntityClass.h>
 #include <Engine/Entities/EntityProperties.h>
 #include <Engine/Light/LensFlares.h>
 #include <Engine/Light/LightSource.h>
@@ -780,6 +781,31 @@ void PlayLoadedSession(CGame& game)
   unsigned worstLoggedGameUs = 0;
   unsigned suppressedGameHitches = 0;
   unsigned suppressedGamePeakUs = 0;
+  INDEX entityTraceSector = -1;
+  ULONG tracedEntityIds[24]{};
+  unsigned tracedEntityCount = 0;
+  const auto traceEntity = [&](ULONG id, const char* role, unsigned elapsedUs) {
+    auto* const end = tracedEntityIds + tracedEntityCount;
+    if (!id || tracedEntityCount == sizeof(tracedEntityIds) / sizeof(tracedEntityIds[0])
+        || std::find(tracedEntityIds, end, id) != end) return;
+    tracedEntityIds[tracedEntityCount++] = id;
+    // An event can delete its source. Resolve the ID after the loop without
+    // using EntityFromID, which asserts when an entity is absent.
+    FOREACHINDYNAMICCONTAINER(_pNetwork->ga_World.wo_cenAllEntities, CEntity, candidate) {
+      if (candidate->en_ulID != id || (candidate->en_ulFlags & ENF_DELETED)) continue;
+      const auto* entityClass = candidate->en_pecClass;
+      const char* className = entityClass && entityClass->ec_pdecDLLClass
+          ? entityClass->ec_pdecDLLClass->dec_strName : "?";
+      TraceRoom("SSPS2 ENTITY ID: sector=%ld role=%s id=%lu class=%.50s name=\"%.70s\" cost_us=%u",
+                static_cast<long>(previousSector), role, static_cast<unsigned long>(id), className,
+                static_cast<const char*>(candidate->GetName()), elapsedUs);
+      return;
+    }
+    TraceRoom("SSPS2 ENTITY ID: sector=%ld role=%s id=%lu status=not_live cost_us=%u",
+              static_cast<long>(previousSector), role, static_cast<unsigned long>(id), elapsedUs);
+    // A watched entity that has not spawned can still be identified later.
+    if (elapsedUs == 0) --tracedEntityCount;
+  };
   const auto traceSuppressed = [&] {
     const unsigned reuploads = TakeSuppressedTextureReuploads();
     if (suppressedGameHitches || reuploads) {
@@ -853,6 +879,27 @@ void PlayLoadedSession(CGame& game)
     }
     const CTimerValue gameEnd = _pTimer->GetHighPrecisionTimer();
     const auto totalGameUs = Microseconds((gameEnd - gameStart).GetSeconds());
+    constexpr ULONG WatchedEntity = 2400;
+    constexpr unsigned EntityTraceThresholdUs = 5000;
+    const auto us = [](CTimerValue timing) { return Microseconds(timing.GetSeconds()); };
+    if (diagnostics && previousSector >= 0) {
+      const bool enteringSector = entityTraceSector != previousSector;
+      if (enteringSector) {
+        entityTraceSector = previousSector;
+        tracedEntityCount = 0;
+      }
+      if (totalGameUs >= ps2GameHitchThresholdUs) {
+        const unsigned eventUs = us(gameTiming.topEvent);
+        const unsigned moverUs = us(gameTiming.topMover);
+        if (eventUs >= EntityTraceThresholdUs || gameTiming.eventId == WatchedEntity) {
+          traceEntity(gameTiming.eventId, "event", eventUs);
+        }
+        if (moverUs >= EntityTraceThresholdUs || gameTiming.moverId == WatchedEntity) {
+          traceEntity(gameTiming.moverId, "mover", moverUs);
+        }
+      }
+      if (enteringSector && previousSector == 21) traceEntity(WatchedEntity, "watch", 0);
+    }
     if (diagnostics && totalGameUs >= ps2GameHitchThresholdUs) {
       constexpr unsigned CooldownFrames = 30;
       constexpr unsigned RecordMarginUs = 25000;
@@ -861,7 +908,6 @@ void PlayLoadedSession(CGame& game)
       if (!worstLoggedGameUs || newRecord || frames - lastGameHitchFrame >= CooldownFrames) {
         worstLoggedGameUs = std::max(worstLoggedGameUs, totalGameUs);
         lastGameHitchFrame = frames;
-        const auto us = [](CTimerValue timing) { return Microseconds(timing.GetSeconds()); };
         TraceRoom("SSPS2 GAME HITCH: frame=%u sector_before=%ld ticks=%u total=%u us net=%u recv=%u stream=%u predict=%u",
                   frames, static_cast<long>(previousSector), ps2AuthoritativeTicks - ticksBeforeGame,
                   totalGameUs, us(gameTiming.network), us(gameTiming.receive), us(gameTiming.stream),

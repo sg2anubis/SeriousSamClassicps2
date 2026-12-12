@@ -1590,7 +1590,14 @@ void SetSurfaceAlphaTest(GSGLOBAL* gs, bool enabled)
   gsKit_set_test(gs, enabled ? GS_ATEST_ON : GS_ATEST_OFF);
 }
 
-void TraceTextureUpload(RoomTexture& material, bool uploaded)
+struct TextureBindSource {
+  const void* pixels;
+  const void* palette;
+  u32 vram;
+  u32 vramClut;
+};
+
+void TraceTextureUpload(RoomTexture& material, bool uploaded, const TextureBindSource& before)
 {
   const auto& tex = material.texture;
   // Width and height are powers of two, each at most 1024.
@@ -1615,12 +1622,30 @@ void TraceTextureUpload(RoomTexture& material, bool uploaded)
     tracedPlacements[nextTracePlacement++ % capacity] = placement;
     tracedPlacementCount = std::min(tracedPlacementCount + 1, capacity);
   }
-  TraceRoom("SSPS2 TEX BIND: %s rf=%u sec=%ld src=%s psm=%u cpsm=%u %ux%u tbw=%u tbp=%x cbp=%x mem=%p clut=%p owns=%u %.90s",
+  TraceRoom("SSPS2 TEX BIND: %s rf=%u sec=%ld src=%s psm=%u cpsm=%u %ux%u tbw=%u tbp=%x cbp=%x pre=%x/%x mem=%p clut=%p owns=%u %.84s",
             uploaded ? "queued" : "failed", roomFrame, static_cast<long>(roomTraceSector),
             material.uploadSource, tex.PSM, tex.ClutPSM, tex.Width, tex.Height, tex.TBW,
-            tex.Vram / 256, tex.VramClut / 256, static_cast<const void*>(tex.Mem),
-            static_cast<const void*>(tex.Clut), material.pixels ? 1u : 0u,
+            tex.Vram / 256, tex.VramClut / 256, before.vram / 256, before.vramClut / 256,
+            before.pixels, before.palette, material.pixels ? 1u : 0u,
             static_cast<const char*>(material.filename));
+}
+
+void TraceTextureSource(RoomTexture& material, bool uploaded, const TextureBindSource& before)
+{
+  const auto& tex = material.texture;
+  const bool indexed = tex.PSM == GS_PSM_T8 || tex.PSM == GS_PSM_T4;
+  const bool missingPalette = indexed && !before.palette && !tex.VramClut;
+  if ((!tex.Vram || before.pixels) && !missingPalette) return;
+  const unsigned outcome = missingPalette ? 3u : uploaded ? 2u : 1u;
+  const u64 state = (static_cast<u64>(tex.Vram) << 32)
+      | (static_cast<u64>(tex.VramClut) << 2) | outcome;
+  if (state == material.tracedSourceState) return;
+  material.tracedSourceState = state;
+  const char* result = missingPalette ? "missing_clut" : uploaded ? "queued_null_texels" : "resident_no_ee_copy";
+  TraceRoom("SSPS2 TEX SOURCE: rf=%u sector=%ld result=%s psm=%u queued=%u pre=%x/%x post=%x/%x mem=%p clut=%p %.85s",
+            roomFrame, static_cast<long>(roomTraceSector), result, tex.PSM, uploaded ? 1u : 0u,
+            before.vram / 256, before.vramClut / 256, tex.Vram / 256, tex.VramClut / 256,
+            before.pixels, before.palette, static_cast<const char*>(material.filename));
 }
 
 bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
@@ -1633,6 +1658,11 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
   if (effectRefresh) {
     gsKit_TexManager_invalidate(gs, &texture);
     material.effectUploadPending = false;
+  }
+  const TextureBindSource before{texture.Mem, texture.Clut, texture.Vram, texture.VramClut};
+  if (roomDiagnostics && !before.pixels && !before.vram) {
+    TraceRoom("SSPS2 TEX SOURCE: rf=%u sector=%ld result=prebind_null_texels %.100s",
+              roomFrame, static_cast<long>(roomTraceSector), static_cast<const char*>(material.filename));
   }
   const auto start = timeRoomTextures ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
   const bool uploaded = gsKit_TexManager_bind(gs, &texture) != 0;
@@ -1665,7 +1695,8 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
     } else {
       TraceSkippedTexture(name, "gs_bind_failed");
     }
-    if (uploaded || !texture.Vram) TraceTextureUpload(material, uploaded);
+    TraceTextureSource(material, uploaded, before);
+    if (uploaded || !texture.Vram) TraceTextureUpload(material, uploaded, before);
   }
   if (!texture.Vram) throw "room texture could not be uploaded to the GS";
   return uploaded;

@@ -509,3 +509,13 @@ The ps2-usbhdl dry run identified `SSAM_001.75` as a 138,316-sector single-layer
 Both exact ISOs booted in headless PCSX2 and used the same scripted approach and assisted camera in sector 21. Both FAT32 logs saved all nine EXIT checkpoints and final PASS. 001.75 recorded 13 sector 21 writes, all spaced at least 1.517 seconds after the previous commit, and no unsaved buffer loss. The sector 21 write took 30.1 ms median and 50.6 ms maximum in emulated time. Across the full run, 001.74 emitted 20 game-hitch records and 001.75 emitted four. This route did not produce a nonzero suppression rollup.
 
 Sector 21 median sampled FPS was 27 on 001.74 and 13 on 001.75, with worst sampled frames of 64 and 277 ms. The two runs differed in combat damage and game/audio load despite the shared camera. The comparison confirms the USB cadence, but it does not isolate the effect on frame pacing. Repeat on the physical PS2 with the same route, video/FX settings and early combat behavior.
+
+## Entity and texture-source diagnostics 001.76
+
+The 001.75 batching, hitch cooldown, texture placement deduplication, and immediate exit saves remain in use. `ENTITY ID` logs the class and authored name of the watched entity 2400 on arrival in sector 21 and the live top event and mover IDs from slow game-loop frames. The trace deduplicates IDs within the sector visit. It records an absent or deleted entity as not live at sampling time.
+
+`TEX BIND` records the EE texel and CLUT pointers immediately before gsKit binds, along with pre/post GS addresses in 256-byte units. `TEX SOURCE` distinguishes resident binds without an EE copy, queued binds with a null texel pointer, and indexed binds without a CLUT. The gsKit return value can indicate texels or CLUT queued and does not certify DMA completion or GS memory contents.
+
+The ps2-usbhdl dry run identified `SSAM_001.76` as a 138,318-sector single-layer CD. SHA-256 `3d669ea96bed99716d561ef96c35cce929347a35520f5ed7bc5dceb775366576`.
+
+The exact disc booted headless and wrote both probes to the FAT32 file before exit, followed by all shutdown checkpoints and RUNTIME PASS. Entity 2400 was not live in the assisted-camera sector 21 run. A slow event did identify 613 as MusicHolder. Hand.tex and other null-EE-source binds used resident GS allocations with no upload queued. The test produced no queued-null-source or missing-CLUT records. Physical behavior remains unverified.

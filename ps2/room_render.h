@@ -40,6 +40,7 @@ struct RoomTexture {
   u32 tracedVram = 0;
   u32 tracedClut = 0;
   u64 tracedFormat = 0;
+  u64 tracedSourceState = 0;
 
   float effectTick = -1.0f;
   bool effectUploadPending = false;
