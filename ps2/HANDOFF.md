@@ -12,7 +12,9 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 - One hypothesis per hardware build, or a runtime switch that tests several on one disc, as in .14.
 - Commit as the existing author (`sg2anubis`); don't change global git config.
 
-## Current state (2026-12-11)
+## Current state (2026-12-12)
+
+**Block PCM conversion 001.79.** The PS2's 16-bit PCM block reader also handles the 4:1 conversion used by Hatshepsut's rain sound. It preserves the previous samples and buffer sizing, including partial final groups. [Comparison and disc hash](docs/EE_HATSHEPSUT_NOTES.md#block-pcm-conversion-00179)
 
 **Slim USB diagnostics 001.78.** Square selects the slim trace and Triangle + Square selects the detailed trace. The texture-residency fix remains active in both. The build uses an empty build directory and a fresh, byte-checked asset stage. [Disc hash and tests](docs/EE_HATSHEPSUT_NOTES.md#slim-usb-diagnostics-00178)
 
@@ -134,6 +136,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Check the opening rain hitch on hardware with 001.79. PCM cache eviction and remaining first-use sound stalls are separate from the conversion cost.
+
 Run 001.78 from the internal HDD with Square and replay the sector 17 freeze route. Compare the saved breadcrumbs and write timings with the earlier run. Use Triangle + Square only if a full texture trace is needed. The rain load remains a separate performance investigation.
 
 Try 001.77 on the same sector 9 to 17 route through the courtyard. Watch for further rainbow textures or a freeze and send the FAT32 log. Compare USB write costs and room/game timing separately when investigating remaining stutter.
@@ -227,6 +231,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Extended block PCM reads to the 4:1 rain conversion and verified sample parity with the previous path.
 
 - Codex. Added the slim USB profile and rebuilt the 001.78 disc with a fresh asset stage.
 

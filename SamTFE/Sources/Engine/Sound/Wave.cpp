@@ -114,27 +114,30 @@ void PCMWaveInput::ShrinkData_t(CTStream *pCstrInput)
   ASSERT(pwi_dRatio>1.0);
 
 #ifdef PLATFORM_PS2
-  if (pwi_dRatio == 2.0 && pwi_wfeWave.wBitsPerSample == 16) {
+  if ((pwi_dRatio == 2.0 || pwi_dRatio == 4.0) && pwi_wfeWave.wBitsPerSample == 16) {
+    const ULONG groupFrames = static_cast<ULONG>(pwi_dRatio);
     const ULONG channels = pwi_wfeWave.nChannels;
     ULONG frames = GetDataLength();
     alignas(64) SWORD input[2048];
     const ULONG framesPerRead = sizeof(input) / sizeof(input[0]) / channels;
-    while (frames > 1) {
-      // Read complete pairs. A final odd frame is copied unchanged.
-      const ULONG count = std::min(frames & ~ULONG{1}, framesPerRead);
+    const ULONG batchFrames = framesPerRead - framesPerRead % groupFrames;
+    while (frames) {
+      const ULONG count = std::min(frames, batchFrames);
       pCstrInput->Read_t(input, count * channels * sizeof(input[0]));
-      for (ULONG index = 0; index < count * channels; index += channels * 2) {
-        for (ULONG channel = 0; channel < channels; channel++) {
-          // Match the rounding of the generic unsigned 24-bit mixer.
-          const int sum = input[index + channel] + input[index + channels + channel];
-          *pwi_pswMemory++ = (sum + 65536) / 2 - 32768;
+      for (ULONG frame = 0; frame < count; frame += groupFrames) {
+        // Match the generic mixer, including its average of a partial final group.
+        const ULONG span = std::min(groupFrames, count - frame);
+        for (ULONG channel = 0; channel < channels; ++channel) {
+          const SWORD* sample = input + frame * channels + channel;
+          unsigned sum = sample[0] + 32768;
+          if (span >= 2) sum += sample[channels] + 32768;
+          if (span >= 3) sum += sample[2 * channels] + 32768;
+          if (span == 4) sum += sample[3 * channels] + 32768;
+          const unsigned average = span == 4 ? sum >> 2 : span == 2 ? sum >> 1 : sum / span;
+          *pwi_pswMemory++ = static_cast<int>(average) - 32768;
         }
       }
       frames -= count;
-    }
-    if (frames) {
-      pCstrInput->Read_t(pwi_pswMemory, channels * sizeof(*pwi_pswMemory));
-      pwi_pswMemory += channels;
     }
     return;
   }

@@ -541,3 +541,11 @@ The ELF was built from an empty build directory. The user-owned fixture was stag
 Extracted ISO members matched the staged game, music and script archives, texture pack, level, audio driver, world selector, license and freshly built ELF. The ps2-usbhdl dry run identified `SSAM_001.78` as a 138,319-sector single-layer CD. SHA-256 `3d2087be5492b487c4f656c33e904939d9d64b9f947d89a78b2b551e63f2b3ba`.
 
 Headless PCSX2 booted this exact ISO in both trace modes. The slim run used an assisted sector 17 and 33 route under GS memory pressure. Its FAT32 log recorded both entry breadcrumbs and successful shutdown without healthy bind or resident-source messages. The full mode retained those messages. Both runs verified their interval, exit stages, and final PASS in the USB file. Physical performance remains pending.
+
+## Block PCM conversion 001.79
+
+The opening rain is 16-bit stereo at 44,100 Hz and converts to 11,025 Hz on PS2. The 001.78 trace showed the same asset load twice, once during prewarm and again after idle PCM eviction. The new 4:1 block path reduces per-sample input and resampling work, while keeping the same sample rate, cache size, and PCM values. Wind uses the existing 2:1 ratio and provides a timing control. A host harness compiled both the original and revised conversion functions and confirmed byte parity across 16,420 deterministic mono and stereo cases, including partial groups and block boundaries.
+
+The ISO uses fresh copies of the 001.78 staged inputs, verified against their checksums. The ps2-usbhdl dry run found 138,319 sectors. SHA-256 `de50b851fceb8ffa19ffa5ba75329a5428c27e048bea4894817af5b7237303b2`.
+
+One paired headless PCSX2 opening replay used the exact 001.78 and 001.79 ISOs with the same staged data and full trace mode. Initial rain prewarm took 1,006 ms on 001.78 and 382 ms on 001.79. Both runs released idle PCM during the opening. The gameplay rain reload took 987 ms on 001.78 and 382 ms on 001.79, a 61% reduction. Wind still took 502 ms on its 001.79 gameplay load. The worst logged opening game-loop spike remained around 1.1 seconds on both runs, with different events and memory recovery paths. This isolates the rain conversion improvement without establishing a whole-frame speedup. Both USB logs recorded a clean shutdown. Physical PS2 timing remains unverified.
