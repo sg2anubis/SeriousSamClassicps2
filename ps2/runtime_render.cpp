@@ -781,6 +781,8 @@ void PlayLoadedSession(CGame& game)
   unsigned worstLoggedGameUs = 0;
   unsigned suppressedGameHitches = 0;
   unsigned suppressedGamePeakUs = 0;
+  bool savedSector17 = false;
+  bool savedSector33 = false;
   INDEX entityTraceSector = -1;
   ULONG tracedEntityIds[24]{};
   unsigned tracedEntityCount = 0;
@@ -808,9 +810,10 @@ void PlayLoadedSession(CGame& game)
   };
   const auto traceSuppressed = [&] {
     const unsigned reuploads = TakeSuppressedTextureReuploads();
-    if (suppressedGameHitches || reuploads) {
-      TraceRoom("SSPS2 TRACE COUNTS: frame=%u game_hitches=%u game_peak_us=%u texture_reuploads=%u",
-                frames, suppressedGameHitches, suppressedGamePeakUs, reuploads);
+    const unsigned recoveries = TakeTextureRecoveries();
+    if (suppressedGameHitches || reuploads || recoveries) {
+      TraceRoom("SSPS2 TRACE COUNTS: frame=%u game_hitches=%u game_peak_us=%u texture_reuploads=%u texture_recoveries=%u",
+                frames, suppressedGameHitches, suppressedGamePeakUs, reuploads, recoveries);
     }
     suppressedGameHitches = 0;
     suppressedGamePeakUs = 0;
@@ -865,6 +868,7 @@ void PlayLoadedSession(CGame& game)
       TraceRoom("SSPS2 PLAY: loading checkpoint");
     }
     const bool diagnostics = RoomDiagnosticsEnabled();
+    const bool fullTrace = RoomDiagnosticsVerbose();
     PS2GameLoopTiming gameTiming{};
     const CTimerValue gameMoverStart = ps2MoverTime;
     const CTimerValue gameClipStart = ps2WorldClipTime;
@@ -880,7 +884,8 @@ void PlayLoadedSession(CGame& game)
     const CTimerValue gameEnd = _pTimer->GetHighPrecisionTimer();
     const auto totalGameUs = Microseconds((gameEnd - gameStart).GetSeconds());
     constexpr ULONG WatchedEntity = 2400;
-    constexpr unsigned EntityTraceThresholdUs = 5000;
+    const unsigned entityTraceThresholdUs = fullTrace ? 5000 : 50000;
+    const unsigned gameHitchThresholdUs = fullTrace ? ps2GameHitchThresholdUs : 250000;
     const auto us = [](CTimerValue timing) { return Microseconds(timing.GetSeconds()); };
     if (diagnostics && previousSector >= 0) {
       const bool enteringSector = entityTraceSector != previousSector;
@@ -888,19 +893,19 @@ void PlayLoadedSession(CGame& game)
         entityTraceSector = previousSector;
         tracedEntityCount = 0;
       }
-      if (totalGameUs >= ps2GameHitchThresholdUs) {
+      if (totalGameUs >= gameHitchThresholdUs) {
         const unsigned eventUs = us(gameTiming.topEvent);
         const unsigned moverUs = us(gameTiming.topMover);
-        if (eventUs >= EntityTraceThresholdUs || gameTiming.eventId == WatchedEntity) {
+        if (eventUs >= entityTraceThresholdUs || gameTiming.eventId == WatchedEntity) {
           traceEntity(gameTiming.eventId, "event", eventUs);
         }
-        if (moverUs >= EntityTraceThresholdUs || gameTiming.moverId == WatchedEntity) {
+        if (moverUs >= entityTraceThresholdUs || gameTiming.moverId == WatchedEntity) {
           traceEntity(gameTiming.moverId, "mover", moverUs);
         }
       }
       if (enteringSector && previousSector == 21) traceEntity(WatchedEntity, "watch", 0);
     }
-    if (diagnostics && totalGameUs >= ps2GameHitchThresholdUs) {
+    if (diagnostics && totalGameUs >= gameHitchThresholdUs) {
       constexpr unsigned CooldownFrames = 30;
       constexpr unsigned RecordMarginUs = 25000;
       const bool newRecord = totalGameUs > worstLoggedGameUs
@@ -1001,6 +1006,15 @@ void PlayLoadedSession(CGame& game)
     const bool atPoolEntry = profileHatshepsut && z <= -318.0f && z >= -343.0f;
     CapturePoolTextureRequests(atPoolEntry);
     auto* const sector = FindCameraSector(*viewer, view.pl_PositionVector);
+    if (diagnostics && !fullTrace && sector) {
+      const INDEX sectorId = sector->bsc_iInWorld;
+      if ((sectorId == 17 && !savedSector17) || (sectorId == 33 && !savedSector33)) {
+        savedSector17 |= sectorId == 17;
+        savedSector33 |= sectorId == 33;
+        TraceRoom("SSPS2 BREADCRUMB: frame=%u approaching_sector=%ld", frames, static_cast<long>(sectorId));
+        ServiceUsbTraceLog(true);
+      }
+    }
     const bool corridorApproach = profileHatshepsut && !player->m_penCamera && sector
         && sector->bsc_iInWorld == 9 && !tracedSector33;
     ps2TraceSector33Entry = profileHatshepsut && !player->m_penCamera && sector
@@ -1103,35 +1117,37 @@ void PlayLoadedSession(CGame& game)
                     fps, worstFrameMs, busyMs, triangles, static_cast<long>(sector ? sector->bsc_iInWorld : -1),
                     UvModeLabel(), static_cast<long>(mallinfo().uordblks));
           if (diagnostics) traceSuppressed();
-          TraceRoom("SSPS2 PROFILE: room/models %u us, model transform %u us, particles %u us, %u texture decodes in %u frames",
-                    static_cast<unsigned>(roomSeconds * 1000000.0 / fpsFrames),
-                    static_cast<unsigned>(transformSeconds * 1000000.0 / fpsFrames),
-                    static_cast<unsigned>(particleSeconds * 1000000.0 / fpsFrames),
-                    RoomTextureDecodes() - decodesAtWindowStart, fpsFrames);
-          TraceRoom("SSPS2 CPU: game %u us, sound %u us, %u packed texture reads",
-                    static_cast<unsigned>(gameSeconds * 1000000.0 / fpsFrames),
-                    static_cast<unsigned>(soundSeconds * 1000000.0 / fpsFrames),
-                    RoomTexturePackReads() - packReadsAtWindowStart);
-          TraceRoom("SSPS2 MOVERS: %u us per frame, world clips %u us per frame, %u clips in %u frames",
-                    static_cast<unsigned>(ps2MoverTime.GetSeconds() * 1000000.0 / fpsFrames),
-                    static_cast<unsigned>(ps2WorldClipTime.GetSeconds() * 1000000.0 / fpsFrames),
-                    ps2WorldClipCalls, fpsFrames);
-          TraceRoom("SSPS2 BRUSH PROJECTIONS: %u built, %u reused in %u frames, mode %s",
-                    ps2BrushProjections, ps2BrushProjectionReuses, fpsFrames,
-                    ps2ReuseStaticBrushProjection ? "on" : "off");
-          TraceRoom("SSPS2 COLLISION AUDIT: %u polygon sweeps, %u plane rejects possible, plane %s, sqrtf %s",
-                    ps2BrushPolygonSweeps, ps2BrushPlaneRejectCandidates,
-                    ps2RejectSweepsOutsidePolygonPlane ? "on" : "off",
-                    ps2UseFloatCollisionSqrt ? "on" : "off");
-          TraceRoom("SSPS2 SIMULATION: %u authoritative ticks, %u predicted ticks in %u frames",
-                    ps2AuthoritativeTicks, ps2PredictedTicks, fpsFrames);
-          TraceRoom("SSPS2 FRAME BUDGET: cap %d, capped frames %u, dropped ticks %u, weapon cache %d, sphere %u B",
-                    ps2CapServerFrame, ps2ServerCappedFrames, ps2ServerTicksDropped,
-                    ps2KeepViewModelTextures, static_cast<unsigned>(sizeof(CMovingSphere)));
-          TraceRoom("SSPS2 TICK HANDLERS: %u us per frame",
-                    static_cast<unsigned>(tickHandlerSeconds * 1000000.0 / fpsFrames));
-          TraceRoom("SSPS2 FX PROFILE: %s, %u particle triangles per frame",
-                    effectsLabel(), particleTrianglesPerWindow / fpsFrames);
+          if (!diagnostics || fullTrace) {
+            TraceRoom("SSPS2 PROFILE: room/models %u us, model transform %u us, particles %u us, %u texture decodes in %u frames",
+                      static_cast<unsigned>(roomSeconds * 1000000.0 / fpsFrames),
+                      static_cast<unsigned>(transformSeconds * 1000000.0 / fpsFrames),
+                      static_cast<unsigned>(particleSeconds * 1000000.0 / fpsFrames),
+                      RoomTextureDecodes() - decodesAtWindowStart, fpsFrames);
+            TraceRoom("SSPS2 CPU: game %u us, sound %u us, %u packed texture reads",
+                      static_cast<unsigned>(gameSeconds * 1000000.0 / fpsFrames),
+                      static_cast<unsigned>(soundSeconds * 1000000.0 / fpsFrames),
+                      RoomTexturePackReads() - packReadsAtWindowStart);
+            TraceRoom("SSPS2 MOVERS: %u us per frame, world clips %u us per frame, %u clips in %u frames",
+                      static_cast<unsigned>(ps2MoverTime.GetSeconds() * 1000000.0 / fpsFrames),
+                      static_cast<unsigned>(ps2WorldClipTime.GetSeconds() * 1000000.0 / fpsFrames),
+                      ps2WorldClipCalls, fpsFrames);
+            TraceRoom("SSPS2 BRUSH PROJECTIONS: %u built, %u reused in %u frames, mode %s",
+                      ps2BrushProjections, ps2BrushProjectionReuses, fpsFrames,
+                      ps2ReuseStaticBrushProjection ? "on" : "off");
+            TraceRoom("SSPS2 COLLISION AUDIT: %u polygon sweeps, %u plane rejects possible, plane %s, sqrtf %s",
+                      ps2BrushPolygonSweeps, ps2BrushPlaneRejectCandidates,
+                      ps2RejectSweepsOutsidePolygonPlane ? "on" : "off",
+                      ps2UseFloatCollisionSqrt ? "on" : "off");
+            TraceRoom("SSPS2 SIMULATION: %u authoritative ticks, %u predicted ticks in %u frames",
+                      ps2AuthoritativeTicks, ps2PredictedTicks, fpsFrames);
+            TraceRoom("SSPS2 FRAME BUDGET: cap %d, capped frames %u, dropped ticks %u, weapon cache %d, sphere %u B",
+                      ps2CapServerFrame, ps2ServerCappedFrames, ps2ServerTicksDropped,
+                      ps2KeepViewModelTextures, static_cast<unsigned>(sizeof(CMovingSphere)));
+            TraceRoom("SSPS2 TICK HANDLERS: %u us per frame",
+                      static_cast<unsigned>(tickHandlerSeconds * 1000000.0 / fpsFrames));
+            TraceRoom("SSPS2 FX PROFILE: %s, %u particle triangles per frame",
+                      effectsLabel(), particleTrianglesPerWindow / fpsFrames);
+          }
         }
         if (statsSeconds % 60 == 0 && FlushCardTraceLog()) lastFrame = _pTimer->GetHighPrecisionTimer();
         fpsFrames = 0;

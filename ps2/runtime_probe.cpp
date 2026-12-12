@@ -53,15 +53,16 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
   scr_printf("Serious Sam PS2 video test\n"
              "L1: half-res interlaced    R1: 480p (compatible input)\n"
              "X or no button: standard interlaced\n");
-  if (discBoot) scr_printf("Square: USB trace (OPL internal HDD)\n");
+  if (discBoot) scr_printf("Square: slim USB trace (OPL HDD)\nTriangle + Square: full USB trace\n");
   TraceRoom("SSPS2 VIDEO: waiting for startup selection");
   for (int i = 0; i < 100; ++i) {
     const auto pad = PS2ReadPad(0);
     const bool halfResolution = pad.Pressed(PS2L1);
     const bool progressive = pad.Pressed(PS2R1);
     if (discBoot && pad.Pressed(PS2Square)) {
-      EnableRoomDiagnostics();
-      TraceRoom("SSPS2 DIAGNOSTICS: texture, lighting, pool, game-loop and exit tracing enabled");
+      const bool verbose = pad.Pressed(PS2Triangle);
+      EnableRoomDiagnostics(verbose);
+      TraceRoom("SSPS2 DIAGNOSTICS: mode=%s", verbose ? "full" : "slim");
       StartUsbTrace();
       if (!halfResolution && !progressive) break;
     }

@@ -95,6 +95,10 @@ constexpr unsigned RecentRegionFrames = 90;
 unsigned roomFrame = 0;
 INDEX roomTraceSector = -1;
 bool roomDiagnostics = false;
+bool verboseRoomDiagnostics = false;
+unsigned textureRecoveries = 0;
+u32 tracedDownscales[32]{};
+unsigned tracedDownscaleCount = 0;
 unsigned suppressedTextureReuploads = 0;
 u32 tracedReuploads[128]{};
 unsigned tracedReuploadCount = 0;
@@ -391,9 +395,13 @@ public:
       approach[slot].index = key - 1;
       approach[slot].pixels = std::shared_ptr<u32>(std::move(pixels));
       approachBytes += size;
-      const unsigned elapsed = TextureMicroseconds(start);
-      TraceRoom("SSPS2 APPROACH PREWARM: %u, %u B, %u us, retained %u B, %s",
-                key, size, elapsed, approachBytes, entry.name);
+      if (!roomDiagnostics || verboseRoomDiagnostics) {
+        const unsigned elapsed = TextureMicroseconds(start);
+        TraceRoom("SSPS2 APPROACH PREWARM: %u, %u B, %u us, retained %u B, %s",
+                  key, size, elapsed, approachBytes, entry.name);
+      } else if (approachCursor % 8 == 0 || !ps2Sector33PrewarmEntries[approachCursor % 32]) {
+        TraceRoom("SSPS2 APPROACH PREWARM: slot=%u retained=%u B", approachCursor, approachBytes);
+      }
       return;
     }
   }
@@ -600,7 +608,15 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
     texture.Width = Max(1u, texture.Width / 2);
     texture.Height = Max(1u, texture.Height / 2);
   }
-  if (texture.Width != initialWidth || texture.Height != initialHeight) {
+  bool traceDownscale = texture.Width != initialWidth || texture.Height != initialHeight;
+  if (traceDownscale && roomDiagnostics && !verboseRoomDiagnostics) {
+    const auto key = material.filename.GetHash();
+    auto* const end = tracedDownscales + tracedDownscaleCount;
+    traceDownscale = tracedDownscaleCount < sizeof(tracedDownscales) / sizeof(tracedDownscales[0])
+        && std::find(tracedDownscales, end, key) == end;
+    if (traceDownscale) tracedDownscales[tracedDownscaleCount++] = key;
+  }
+  if (traceDownscale) {
     const auto heap = mallinfo();
     TraceRoom("SSPS2 ROOM ALLOCATION: %.105s reduced %ux%u to %ux%u reason=ee_alloc_fail heap_free=%u heap_top=%u",
               static_cast<const char*>(material.filename), initialWidth, initialHeight,
@@ -683,7 +699,7 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
 #ifdef SSPS2_CAPTURE_ROOM_TEXTURES
   if (firstDecode) ExportRoomTexture(material);
 #endif
-  if (firstDecode) TraceRoom("SSPS2 ROOM: texture %s %ux%u", static_cast<const char*>(material.filename),
+  if (firstDecode && (!roomDiagnostics || verboseRoomDiagnostics)) TraceRoom("SSPS2 ROOM: texture %s %ux%u", static_cast<const char*>(material.filename),
         static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height));
   if (ps2TraceSector33Entry) {
     TraceRoom("SSPS2 ENTRY DECODE: %u us %s", TextureMicroseconds(fallbackStart),
@@ -1005,7 +1021,10 @@ bool UsesTexture(const std::vector<RoomMesh>& meshes, const RoomTexture* materia
 void BeginRoomFrame(INDEX sector, bool sampleLighting)
 {
   roomUsedVu1Projection = false;
-  if (sector != roomTraceSector) tracedReuploadCount = 0;
+  if (sector != roomTraceSector) {
+    tracedReuploadCount = 0;
+    tracedDownscaleCount = 0;
+  }
   roomTraceSector = sector;
   ++roomFrame;
   traceRoomLighting = sampleLighting;
@@ -1031,9 +1050,15 @@ void TraceSkippedTexture(const char* name, const char* reason)
             roomFrame, static_cast<long>(roomTraceSector), reason, name);
 }
 
-void EnableRoomDiagnostics()
+void EnableRoomDiagnostics(bool verbose)
 {
   roomDiagnostics = true;
+  verboseRoomDiagnostics = verbose;
+}
+
+bool RoomDiagnosticsVerbose()
+{
+  return verboseRoomDiagnostics;
 }
 
 bool RoomDiagnosticsEnabled()
@@ -1222,7 +1247,6 @@ bool traceLogDirty = false;
 const char* traceLogPath = nullptr;
 TraceLogWriter usbTraceWriter = nullptr;
 std::size_t usbTraceWritten = 0;
-constexpr double UsbTraceIntervalSeconds = 1.5;
 CTimerValue lastUsbCommit{0LL};
 unsigned droppedUsbBytes = 0;
 
@@ -1269,11 +1293,12 @@ void SetUsbTraceLogWriter(TraceLogWriter writer)
   usbTraceWriter = writer;
 }
 
-void ServiceUsbTraceLog()
+void ServiceUsbTraceLog(bool breadcrumb)
 {
+  const double interval = verboseRoomDiagnostics ? 1.5 : 2.0;
   if (usbTraceWriter && traceLogDirty && _pTimer
-      && (_pTimer->GetHighPrecisionTimer() - lastUsbCommit).GetSeconds() >= UsbTraceIntervalSeconds) {
-    FlushTraceLog(true);
+      && (breadcrumb || (_pTimer->GetHighPrecisionTimer() - lastUsbCommit).GetSeconds() >= interval)) {
+    FlushTraceLog(breadcrumb ? "breadcrumb" : "interval");
   }
 }
 
@@ -1289,6 +1314,13 @@ unsigned TakeSuppressedTextureReuploads()
   return count;
 }
 
+unsigned TakeTextureRecoveries()
+{
+  const unsigned count = textureRecoveries;
+  textureRecoveries = 0;
+  return count;
+}
+
 void TraceExitStage(const char* stage)
 {
   if (!roomDiagnostics) return;
@@ -1296,7 +1328,7 @@ void TraceExitStage(const char* stage)
   FlushTraceLog();
 }
 
-bool FlushTraceLog(bool gameplayBatch)
+bool FlushTraceLog(const char* usbBatch)
 {
   if (!traceLogDirty) return false;
   if (usbTraceWriter) {
@@ -1306,12 +1338,12 @@ bool FlushTraceLog(bool gameplayBatch)
       usbTraceWritten = traceLogUsed;
       if (_pTimer) {
         const auto finish = _pTimer->GetHighPrecisionTimer();
-        if (gameplayBatch) {
-          TraceRoom("SSPS2 USB WRITE: rf=%u sector=%ld bytes=%u elapsed_us=%u since_commit_us=%u dropped_bytes=%u",
+        if (usbBatch) {
+          TraceRoom("SSPS2 USB WRITE: rf=%u sector=%ld bytes=%u elapsed_us=%u since_commit_us=%u dropped_bytes=%u reason=%s",
                     roomFrame, static_cast<long>(roomTraceSector), static_cast<unsigned>(bytes),
                     static_cast<unsigned>((finish - start).GetSeconds() * 1000000.0 + 0.5),
                     static_cast<unsigned>((start - lastUsbCommit).GetSeconds() * 1000000.0 + 0.5),
-                    droppedUsbBytes);
+                    droppedUsbBytes, usbBatch);
         }
         lastUsbCommit = finish;
       }
@@ -1650,6 +1682,7 @@ void TraceTextureSource(RoomTexture& material, bool uploaded, const TextureBindS
   const bool indexed = tex.PSM == GS_PSM_T8 || tex.PSM == GS_PSM_T4;
   const bool missingPalette = indexed && !before.palette && !tex.VramClut;
   if ((!tex.Vram || before.pixels) && !missingPalette) return;
+  if (!verboseRoomDiagnostics && !missingPalette && !uploaded) return;
   const unsigned outcome = missingPalette ? 3u : uploaded ? 2u : 1u;
   const u64 state = (static_cast<u64>(tex.Vram) << 32)
       | (static_cast<u64>(tex.VramClut) << 2) | outcome;
@@ -1691,7 +1724,8 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
     const unsigned staleTbp = texture.Vram / 256;
     gsKit_TexManager_free(gs, &texture);
     gsKit_TexManager_invalidate(gs, &texture);
-    if (roomDiagnostics) {
+    if (roomDiagnostics) ++textureRecoveries;
+    if (verboseRoomDiagnostics) {
       TraceRoom("SSPS2 TEX RECOVER: rf=%u sector=%ld old_tbp=%x %.105s",
                 roomFrame, static_cast<long>(roomTraceSector), staleTbp,
                 static_cast<const char*>(material.filename));
@@ -1719,12 +1753,12 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
     const auto* name = static_cast<const char*>(material.filename);
     if (texture.Vram) {
       if (auto* skipped = FindSkippedTexture(name)) {
-        TraceRoom("SSPS2 TEX POP: rf=%u sector=%ld event=bound_after_skip from_sector=%ld waitFrames=%u %.100s",
+        if (verboseRoomDiagnostics) TraceRoom("SSPS2 TEX POP: rf=%u sector=%ld event=bound_after_skip from_sector=%ld waitFrames=%u %.100s",
                   roomFrame, static_cast<long>(roomTraceSector), static_cast<long>(skipped->sector),
                   roomFrame - skipped->frame, name);
         skipped->frame = 0;
       }
-      if (uploaded && !effectRefresh && material.tracedVram) {
+      if (verboseRoomDiagnostics && uploaded && !effectRefresh && material.tracedVram) {
         const u32 key = material.filename.GetHash();
         const auto* end = tracedReuploads + tracedReuploadCount;
         if (tracedReuploadCount < sizeof(tracedReuploads) / sizeof(tracedReuploads[0])
@@ -1741,7 +1775,7 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
       TraceSkippedTexture(name, "gs_bind_failed");
     }
     TraceTextureSource(material, uploaded, before);
-    if (uploaded || !texture.Vram) TraceTextureUpload(material, uploaded, before);
+    if ((verboseRoomDiagnostics && uploaded) || !texture.Vram) TraceTextureUpload(material, uploaded, before);
   }
   if (!texture.Vram) throw "room texture could not be uploaded to the GS";
   return uploaded;

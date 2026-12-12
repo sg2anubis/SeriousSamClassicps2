@@ -529,3 +529,15 @@ The stock gsKit allocator drops the texture owner when evicting its block while 
 The ps2-usbhdl dry run identified `SSAM_001.77` as a 138,318-sector single-layer CD. SHA-256 `89bb2d4479df39765fd8da6803ddc8f3ba393205ffd45cb640cbc2fd55392f73`.
 
 The exact 001.77 disc passed a headless PCSX2 eviction test with 416 KiB of free GS memory reserved in the emulator. The assisted route reached the recorded sector 17 position and produced 16 recovery records and 141 logged queued binds. All queued binds had texel sources, indexed queued binds had CLUT sources, and the FAT32 log ended with RUNTIME PASS. The imposed pressure and geometry traversal do not establish physical frame pacing or identify the hardware freeze instruction.
+
+## Slim USB diagnostics 001.78
+
+Square enables the slim trace. Triangle + Square enables the detailed 001.77 trace. Slim mode suppresses healthy bind and resident-source records and counts recovered textures in the stats summaries. It retains abnormal texture and allocation records, coarse FPS, lighting snapshots, and 250 ms game hitches with the existing cooldown. Top event or mover identity records normally require 50 ms in the slim trace. The ID 2400 watch remains available.
+
+Slim mode batches USB traffic every two seconds when records are pending. It saves a breadcrumb before the first sector 17 and first sector 33 rendering transition, and flushes immediately before each shutdown step. Detailed mode retains the 1.5-second interval. USB timing lines identify interval writes and breadcrumb writes. The 001.77 texture recovery and the established USB/card transport carry forward.
+
+The ELF was built from an empty build directory. The user-owned fixture was staged as fresh regular files and checked against the validated 001.70 inputs. The rain audio path was kept for a separate performance experiment.
+
+Extracted ISO members matched the staged game, music and script archives, texture pack, level, audio driver, world selector, license and freshly built ELF. The ps2-usbhdl dry run identified `SSAM_001.78` as a 138,319-sector single-layer CD. SHA-256 `3d2087be5492b487c4f656c33e904939d9d64b9f947d89a78b2b551e63f2b3ba`.
+
+Headless PCSX2 booted this exact ISO in both trace modes. The slim run used an assisted sector 17 and 33 route under GS memory pressure. Its FAT32 log recorded both entry breadcrumbs and successful shutdown without healthy bind or resident-source messages. The full mode retained those messages. Both runs verified their interval, exit stages, and final PASS in the USB file. Physical performance remains pending.
