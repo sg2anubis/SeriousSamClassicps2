@@ -589,3 +589,11 @@ With async prefetch and 1,179,648 bytes held in 8 KiB blocks, the old renderer r
 ### Lighting comparison
 
 FX Lite applies a minimum of 64 per RGB channel after shadow and tint modulation in the base world brush pass in nine Hatshepsut interiors with zero authored ambient. The path uses no extra lightmap pass. Background, translucent layers, additive effects and view models keep their prior modulation. FX Full leaves the floor off.
+
+The first lighting replay was discarded after the player died and restarted. The repeat used a test-only floor switch with the engine's invulnerability and invisibility controls in PCSX2, leaving memory changes fixed. FX Lite reported floor=64 in sectors 21, 17, 13, 9, 33, 53, 36, 39 and 7. Sector 24 kept floor=0. At a fixed sector 33 camera, dark batches went from 145 of 216 to 0 of 216. Median sampled FPS was 6 in both modes (5 off, 4 on). At the sector 7 entry, dark batches went from 14 of 138 to 0 of 138. Median FPS was 10 in both modes (5 samples each). These short emulator samples cannot predict physical performance.
+
+The repeat held 819,200 extra bytes, reclaimed 770,064 bytes and had 923,000 free with a 2,024-byte heap tail at the pickup. It switched to 4, fired and reached return_to_loader without a logged texture downscale. The firing sound reloaded in 228 ms. PCSX2 reported an OHCI DMA error after runtime PASS during reset. Confirm the actual return on console.
+
+### Combined hardware image
+
+Disc `SSAM_001.82`, code `bbefaa7f96`, branch `ps2-hatshepsut-001.82`. SHA-256 `8503448e9dc4c30c1177de17167158d70c429e57ca830de192be2df365b34862`. The installer host check verified 138,316 sectors. The exact ISO booted, rendered the first-person model, received movement and R2 input, and wrote the expected build header and return_to_loader checkpoint. The assisted route used a separate test executable. Both hardware images use the same OPL partition ID. Install one at a time and preserve the USB trace between runs.

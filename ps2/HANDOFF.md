@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-12)
 
+**001.82 combined hardware candidate.** Build `bbefaa7f96` on `ps2-hatshepsut-001.82` combines the memory changes and the FX Lite temple floor. Both release images passed PCSX2 startup and exit. The assisted comparisons used separate executables. [Checksums, route and timing results](docs/EE_HATSHEPSUT_NOTES.md#pickup-and-temple-lighting-00182)
+
 **001.82A memory test.** The zone now has one owner and retained pixels use the ordinary texture budget. The assisted pickup with 819200 B of pressure reclaimed 770064 B and switched to 4. The unmodified physical route still needs console verification.
 
 **Pool lifetime and logging 001.81.** Physical test of b4cee23 reached sector 7 and ended with Not enough memory! before a logged switch to 4. Pool release reclaimed 0 B. The following successful pickup result was from the test fixture only. The Hatshepsut pool starts reading on the sector 33 approach and releases its reservation after the corridor, including when prefetch never started. Under imposed heap pressure, the old reservation lifetime reproduced the sector 7 shotgun OOM. Releasing the reservation let the weapon equip and the game exit. The slim USB trace batches every ten seconds and preserves transition and exit checkpoints. [Disc hash and separate comparison results](docs/EE_HATSHEPSUT_NOTES.md#pool-lifetime-and-logging-00181)
@@ -142,7 +144,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Test SSAM_001.82 with Square. Check the first line for the build revision, pool reclamation before sector 7, switch to 4, firing, and return to loader. Save the USB trace before rebooting.
+Install one SSAM_001.82 image at a time. Start with 001.82A (1845d50798) for memory isolation, then use 001.82 (bbefaa7f96) with default FX Lite to check the temple. Select Square at startup. Check the first line for the build revision, pool reclamation before sector 7, switch to 4, firing, and return to loader. Save the USB trace before rebooting.
 
 Test 001.80 from the internal HDD with the Square trace. Verify the trigger layout and slow stick movement, then replay the route through sectors 54, 21 and 17. Copy the USB log before booting again and note the sector of any corruption or freeze. Use the detailed trace only if the slim run needs follow-up.
 
@@ -241,6 +243,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Verified both release images, compared the floor at fixed cameras and tested the sector 7 pickup under pressure. Hardware acceptance pending.
 
 - Codex. Tested the 001.82A memory changes in PCSX2 with async prefetch and the pickup handler. The real console remains the acceptance test.
 
