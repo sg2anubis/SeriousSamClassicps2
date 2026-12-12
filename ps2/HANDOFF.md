@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-12)
 
+**Pool lifetime and logging 001.81.** The Hatshepsut pool starts reading on the sector 33 approach and releases its reservation after the corridor, including when prefetch never started. Under imposed heap pressure, the old reservation lifetime reproduced the sector 7 shotgun OOM. Releasing the reservation let the weapon equip and the game exit. The slim USB trace batches every ten seconds and preserves transition and exit checkpoints. [Disc hash and separate comparison results](docs/EE_HATSHEPSUT_NOTES.md#pool-lifetime-and-logging-00181)
+
 **Controller response 001.80.** R2 fires, R1 reloads, and both sticks use a 14% deadzone and a progressive curve. Gameplay button presses sampled between ticks reach the next tick. This disc uses the 001.79 renderer, texture guard, PCM conversion and log profiles. [Disc hash and checks](docs/EE_HATSHEPSUT_NOTES.md#controller-response-00180)
 
 **Block PCM conversion 001.79.** The PS2's 16-bit PCM block reader also handles the 4:1 conversion used by Hatshepsut's rain sound. It preserves the previous samples and buffer sizing, including partial final groups. [Comparison and disc hash](docs/EE_HATSHEPSUT_NOTES.md#block-pcm-conversion-00179)
@@ -138,6 +140,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+Install 001.81 on the internal HDD and select the slim trace with Square. Replay sectors 33, 24, 53 and 7, pick up the single shotgun, and fire it. Copy `SSAM/SSPS2LOG.TXT` before another boot. Look for `POOL RELEASE`, `PREFETCH`, any `FATAL` marker, and the remaining write stalls.
+
 Test 001.80 from the internal HDD with the Square trace. Verify the trigger layout and slow stick movement, then replay the route through sectors 54, 21 and 17. Copy the USB log before booting again and note the sector of any corruption or freeze. Use the detailed trace only if the slim run needs follow-up.
 
 Check the opening rain hitch on hardware with 001.79. PCM cache eviction and remaining first-use sound stalls are separate from the conversion cost.
@@ -235,6 +239,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Replayed the sector 7 pickup under EE heap pressure and tested the pool lifetime, prefetch, and USB batching changes independently for 001.81.
 
 - Codex. Applied the controller audit to the PS2 pad path and built 001.80 with the existing slim trace and texture guard.
 

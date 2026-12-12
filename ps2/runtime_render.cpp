@@ -55,7 +55,7 @@ extern bool ps2KeepViewModelTextures;
 extern bool ps2TraceDoorwayPack;
 extern bool ps2TraceSector33Entry;
 extern bool ps2Sector33Prewarm;
-bool ps2AutoStartPoolPrefetch = false;
+bool ps2AutoStartPoolPrefetch = true;
 extern bool ps2CapServerFrame;
 extern unsigned ps2ServerCappedFrames;
 extern unsigned ps2ServerTicksDropped;
@@ -161,9 +161,9 @@ public:
   {
     TraceExitStage("wait_for_gs");
     gsKit_finish();
-    if (poolPrefetchStarted || poolZoneReserved) {
+    if (poolZoneReserved) {
       TraceExitStage("clear_pool_reads");
-      ClearPackedRoomPrefetch();
+      ReleasePool();
     }
     TraceExitStage("release_render_resources");
     ClearSector();
@@ -183,7 +183,7 @@ public:
     ClearViewModel();
     hud.Reset();
     skyFlares.clear();
-    if (poolPrefetchStarted) ClearPackedRoomPrefetch();
+    if (poolPrefetchStarted) ReleasePool();
     ClearSector33Prewarm();
     poolPrefetchStarted = false;
     poolZoneBytes = 0;
@@ -276,10 +276,24 @@ public:
     poolZoneReserved = true;
   }
 
+  void ReleasePool()
+  {
+    if (!poolZoneReserved) return;
+    const bool trace = RoomDiagnosticsEnabled();
+    const auto heapBefore = trace ? mallinfo().uordblks : 0;
+    ClearPackedRoomPrefetch();
+    poolZoneReserved = false;
+    if (trace) {
+      TraceRoom("SSPS2 POOL RELEASE: reclaimed=%ld B",
+                static_cast<long>(heapBefore) - static_cast<long>(mallinfo().uordblks));
+    }
+  }
+
   void PrefetchPool(bool synchronous)
   {
     if (!poolPrefetchStarted) {
       poolPrefetchStarted = true;
+      poolZoneReserved = true;
       poolAsync = !synchronous;
       const auto start = _pTimer->GetHighPrecisionTimer();
       poolStartedAt = start;
@@ -295,7 +309,7 @@ public:
 
   void ServicePool()
   {
-    if (!poolAsync) return;
+    if (!poolAsync || !poolZoneReserved) return;
     const auto start = _pTimer->GetHighPrecisionTimer();
     PollAsyncPackedRoomZone();
     poolZoneMicroseconds = std::max(poolZoneMicroseconds,
@@ -1045,8 +1059,10 @@ void PlayLoadedSession(CGame& game)
         renderer.ServicePool();
       }
       if (atPoolEntry) renderer.MarkPoolDoor();
-      if (z < -381.0f) ClearPackedRoomPrefetch();
     }
+    // The renderer can reserve the zone even when no disc read was started.
+    // Free that reservation once the player has cleared the pool corridor.
+    if (profileHatshepsut && !player->m_penCamera && z < -381.0f) renderer.ReleasePool();
     const auto sectorEnd = _pTimer->GetHighPrecisionTimer();
     FLOATmatrix3D rotation;
     MakeRotationMatrixFast(rotation, view.pl_OrientationAngle);

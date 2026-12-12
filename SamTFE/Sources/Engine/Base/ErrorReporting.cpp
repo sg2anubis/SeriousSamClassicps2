@@ -71,6 +71,15 @@ void FatalError(const char *strFormat, ...)
   sio_puts(message);
   init_scr();
   scr_printf("Fatal error:\n%s\n", message);
+#ifdef PS2_RUNTIME_UI
+  extern bool RoomDiagnosticsEnabled();
+  extern void TraceRoom(const char* format, ...);
+  extern bool FlushTraceLog(const char* usbBatch);
+  if (RoomDiagnosticsEnabled()) {
+    TraceRoom("SSPS2 FATAL: %.230s", message);
+    FlushTraceLog("fatal");
+  }
+#endif
   sleep(3);
   exit(EXIT_FAILURE);
 #else

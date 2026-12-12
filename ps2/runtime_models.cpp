@@ -265,7 +265,7 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
     }
     trianglesLeft -= available - share;
     static unsigned traces = 0;
-    if (traces < 32 && share < available) {
+    if (RoomDiagnosticsVerbose() && traces < 32 && share < available) {
       TraceRoom("SSPS2 ENEMY DRAW: entity %lu submitted %ld triangles at %ld m",
                 static_cast<unsigned long>(item.entity->en_ulID),
                 static_cast<long>(available - share), static_cast<long>(item.depth));
