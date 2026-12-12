@@ -573,3 +573,19 @@ In the USB-only run prefetch stayed off. Interval writes fell from 13 to 5 and t
 The fixture was copied fresh and verified against the 001.78 checksums. ps2-usbhdl dry run accepted `SSAM_001.81` as a 138,319-sector single-layer CD. SHA-256 `8580e53334f6b0cb7df77b411967f96c8d1caaa570850fd92c1ff5e82f34aaf0`.
 
 The exact release ISO booted headless with the slim trace, accepted movement and fire, and wrote gameplay stats plus `return_to_loader` to FAT32. Two steady-state interval writes were about ten simulated seconds apart. The guest console reported `RUNTIME: PASS`. The sector 7 and corridor comparisons used instrumented builds.
+
+## Pickup and temple lighting 001.82
+
+The physical 001.81 run (USB hash prefix 32cee9ac) freed 0 bytes before sector 36 and reported a fatal allocation failure in sector 7. No switch to 4 was logged. The allocation size and caller were absent. The remaining free heap and its tail are different measurements.
+
+### Memory-only 001.82A
+
+Disc `SSAM_001.82`, code `1845d50798`, 138,316 sectors. SHA-256 `3c9fab9f69d79cdba212a5caca2c065dd67a6a48de660350090af8fac83fc48e`. The hardware ISO booted, rendered the first-person model, saved a slim trace with the expected revision, and reached return_to_loader in PCSX2. Source builds now refresh the version and git revision independently of the timestamp in runtime_probe.cpp. The EE runtime records failed ordinary scalar and array new requests and return addresses for matching with the build symbols.
+
+The packed disc range is transient. Materials own aligned copies of ready texels and palettes. Approach warmup is capped at 256 KiB. Each consumed buffer moves into normal DMA-safe texture eviction, and the rest is cleared at the end of the approach. Startup obtains both shotgun component sets through the engine, adding 631,744 bytes in the test, and warms three sound buffers in the reclaimable PCM cache. An idle sample can still reload during firing. The longer route logged 185 ms to reload the single-shotgun firing sample.
+
+With async prefetch and 1,179,648 bytes held in 8 KiB blocks, the old renderer reclaimed 0 bytes, had 294,264 free at pickup and downscaled the handle to 64x64. The patched renderer reclaimed 770,064 bytes, had 589,816 free at pickup and logged no handle reduction. Both switched from 2 to 4 and reached runtime PASS. The patched heap tail at pickup was 8,456 bytes. The freed zone was an interior block. No minimum heap tail or absence of new allocations is established. A longer assisted replay with 819,200 bytes held had 1,156,088 free at pickup, switched to 4, fired and exited. Teleports, pressure allocations and scripted pickup of entity 1402 are test-only. The control did not reproduce the exact hardware fatal. Some emulator runs including the control reported OHCI DMA errors during IOP reset after runtime PASS. Console testing is pending.
+
+### Lighting comparison
+
+FX Lite applies a minimum of 64 per RGB channel after shadow and tint modulation in the base world brush pass in nine Hatshepsut interiors with zero authored ambient. The path uses no extra lightmap pass. Background, translucent layers, additive effects and view models keep their prior modulation. FX Full leaves the floor off.
