@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-12)
 
+**001.82A physical crash (USB 4bf568aa).** Build 1845d50798 entered sector 21 from 54 after nine allocation reductions. Fatal new=65536 caller=0x1b351c free=592488 top=552. The matching ELF calls array new at 0x1b3514 for the frequency table in ps2/indexed_courtyard.h:67. FX returned to Lite and UV ended at 1920. Causality unknown. Sector 7 was never reached.
+
 **001.82 combined hardware candidate.** Build `bbefaa7f96` on `ps2-hatshepsut-001.82` combines the memory changes and the FX Lite temple floor. Both release images passed PCSX2 startup and exit. The assisted comparisons used separate executables. [Checksums, route and timing results](docs/EE_HATSHEPSUT_NOTES.md#pickup-and-temple-lighting-00182)
 
 **001.82A memory test.** The zone now has one owner and retained pixels use the ordinary texture budget. The assisted pickup with 819200 B of pressure reclaimed 770064 B and switched to 4. The unmodified physical route still needs console verification.
@@ -144,6 +146,8 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
+For 001.83, check the physical 54 to 21 transition, pool reads and sector 7 pickup with default UV first. Save the Square USB trace before trying changed settings. Earlier build instructions below are historical.
+
 Install one SSAM_001.82 image at a time. Start with 001.82A (1845d50798) for memory isolation, then use 001.82 (bbefaa7f96) with default FX Lite to check the temple. Select Square at startup. Check the first line for the build revision, pool reclamation before sector 7, switch to 4, firing, and return to loader. Save the USB trace before rebooting.
 
 Test 001.80 from the internal HDD with the Square trace. Verify the trigger layout and slow stick movement, then replay the route through sectors 54, 21 and 17. Copy the USB log before booting again and note the sector of any corruption or freeze. Use the detailed trace only if the slim run needs follow-up.
@@ -243,6 +247,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Symbolized the physical 001.82A texture conversion failure against the saved hardware ELF.
 
 - Codex. Verified both release images, compared the floor at fixed cameras and tested the sector 7 pickup under pressure. Hardware acceptance pending.
 

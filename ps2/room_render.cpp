@@ -200,19 +200,26 @@ public:
   {
     constexpr unsigned limit = 1024 * 1024;
     const unsigned size = zoneRange[1];
-    if (zone || entries.empty() || !size || size > limit || zoneRange[0] > static_cast<unsigned>(bytes)
+    if (capacity || entries.empty() || !size || size > limit || zoneRange[0] > static_cast<unsigned>(bytes)
         || size > static_cast<unsigned>(bytes) - zoneRange[0]) return;
-    if (auto* data = static_cast<u32*>(memalign(128, size))) {
-      zone.reset(data);
-      SyncDCache(data, reinterpret_cast<u8*>(data) + size);
+    while (capacity < size) {
+      const unsigned length = std::min(ChunkBytes, size - capacity);
+      auto* data = static_cast<u32*>(memalign(128, length));
+      if (!data) break;
+      pages[capacity / ChunkBytes].pixels.reset(data);
+      SyncDCache(data, reinterpret_cast<u8*>(data) + length);
+      capacity += length;
     }
   }
 
   unsigned WarmZone()
   {
     ReserveZone();
-    if (!zone || lseek(descriptor, zoneRange[0], SEEK_SET) < 0 || !ReadAll(zone.get(), zoneRange[1])) return 0;
-    readyBytes = zoneRange[1];
+    if (!capacity || lseek(descriptor, zoneRange[0], SEEK_SET) < 0) return 0;
+    for (unsigned pos = 0; pos < capacity; pos += ChunkBytes) {
+      if (!ReadAll(PageData(pos), std::min(ChunkBytes, capacity - pos))) return 0;
+    }
+    readyBytes = capacity;
     readyChunks = ChunkMask(0, readyBytes);
     return readyBytes;
   }
@@ -222,11 +229,11 @@ public:
     constexpr unsigned sectorBytes = 2048;
     ReserveZone();
     if (async) return true;
-    if (!zone || !PS2IsDiscPath(_fnmApplicationPath)
-        || zoneRange[0] % sectorBytes || zoneRange[1] % sectorBytes) return false;
+    if (!capacity || !PS2IsDiscPath(_fnmApplicationPath)
+        || zoneRange[0] % sectorBytes || capacity % sectorBytes) return false;
     sceCdlFILE file{};
     if (!sceCdInit(SCECdINIT) || !sceCdSearchFile(&file, "\\ROOMTEX.PAK;1")
-        || zoneRange[0] > file.size || zoneRange[1] > file.size - zoneRange[0]) return false;
+        || zoneRange[0] > file.size || capacity > file.size - zoneRange[0]) return false;
     zoneLba = file.lsn + zoneRange[0] / sectorBytes;
     readyBytes = 0;
     readyChunks = 0;
@@ -239,13 +246,13 @@ public:
   {
     if (!async) return;
     if (!FinishPendingRead(false)) return;
-    if (readyBytes == zoneRange[1]) {
+    if (readyBytes == capacity) {
       async = false;
       return;
     }
 
     constexpr unsigned sectorBytes = 2048;
-    const unsigned chunkCount = (zoneRange[1] + ChunkBytes - 1) / ChunkBytes;
+    const unsigned chunkCount = (capacity + ChunkBytes - 1) / ChunkBytes;
     unsigned chunk = 0;
     if (ps2DoorChunkPriority) {
       for (const unsigned oneBased : ps2DoorChunkOrder) {
@@ -257,8 +264,8 @@ public:
     }
     while (readyChunks & (1u << chunk)) ++chunk;
     const unsigned offset = chunk * ChunkBytes;
-    const unsigned size = std::min(ChunkBytes, zoneRange[1] - offset);
-    auto* const data = reinterpret_cast<u8*>(zone.get()) + offset;
+    const unsigned size = std::min(ChunkBytes, capacity - offset);
+    auto* const data = PageData(offset);
     if (sceCdRead(zoneLba + offset / sectorBytes, size / sectorBytes, data, &readMode)) {
       pendingOffset = offset;
       pendingBytes = size;
@@ -276,16 +283,28 @@ public:
     readyBytes = 0;
     readyChunks = 0;
     async = false;
-    zone.reset();
+    for (auto& page : pages) page.pixels.reset();
+    capacity = 0;
   }
 
   bool ReclaimStaging()
   {
-    if (!zone && !approachBytes) return false;
-    const unsigned released = (zone ? zoneRange[1] : 0u) + approachBytes;
-    // ClearWarm drains the CD read. No GPU upload borrows this storage.
-    ClearWarm();
-    TraceRoom("SSPS2 POOL PRESSURE: released=%u B", released);
+    if (!capacity && !approachBytes) return false;
+    // Keep the highest-priority prefix. Never return a CD DMA target to malloc.
+    if (!FinishPendingRead(true) && pendingBytes) return false;
+    const unsigned previous = capacity + approachBytes;
+    ClearApproach();
+    for (unsigned i = 0; i < 2 && capacity; ++i) {
+      const unsigned last = (capacity - 1) / ChunkBytes;
+      pages[last].pixels.reset();
+      if (readyChunks & (1u << last)) {
+        readyBytes -= capacity - last * ChunkBytes;
+        readyChunks &= ~(1u << last);
+      }
+      capacity = last * ChunkBytes;
+    }
+    if (readyBytes == capacity) async = false;
+    TraceRoom("SSPS2 POOL PRESSURE: released=%u B retained=%u B", previous - capacity, capacity);
     return true;
   }
 
@@ -323,15 +342,15 @@ public:
       TracePoolMiss(material, "invalid_pack_range", entry->offset);
       return false;
     }
-    const bool inZone = zone && entry->offset >= zoneRange[0];
+    const bool inZone = capacity && entry->offset >= zoneRange[0];
     const unsigned relative = inZone ? entry->offset - zoneRange[0] : 0;
-    const bool withinZone = inZone && size && relative <= zoneRange[1] && size <= zoneRange[1] - relative;
+    const bool withinZone = inZone && size && relative <= capacity && size <= capacity - relative;
     const unsigned requiredChunks = withinZone ? ChunkMask(relative, size) : 0;
     const auto isReady = [&] {
       return withinZone && (readyChunks & requiredChunks) == requiredChunks;
     };
     if (!isReady()) {
-      const char* reason = !zone ? "no_zone" : !withinZone ? "outside_zone"
+      const char* reason = !capacity ? "no_zone" : !withinZone ? "outside_zone"
           : async ? "not_ready" : "zone_inactive";
       TracePoolMiss(material, reason, entry->offset);
     }
@@ -361,6 +380,9 @@ public:
       while (!pixels) {
         pixels.reset(static_cast<u32*>(memalign(128, texels + paletteBytes)));
         if (pixels) break;
+        // The first eight pages cover the doorway. Give up lower-priority
+        // staging before reducing visible surfaces. Recheck residency on retry.
+        if (capacity > 8 * ChunkBytes && ReclaimStaging()) return Load(material, readFromDisc);
         if (width <= 8 && height <= 8) {
           if (ReclaimStaging()) return Load(material, readFromDisc);
           return false;
@@ -374,7 +396,12 @@ public:
       auto* input = reduced ? reinterpret_cast<u8*>(&scratch) : output;
       if (reduced && size > sizeof(scratch)) return false;
       if (fromZone) {
-        std::memcpy(input, reinterpret_cast<u8*>(zone.get()) + relative, size);
+        for (unsigned done = 0; done < size;) {
+          const unsigned pos = relative + done;
+          const unsigned count = std::min(size - done, ChunkBytes - pos % ChunkBytes);
+          std::memcpy(input + done, PageData(pos) + pos % ChunkBytes, count);
+          done += count;
+        }
         ++poolHits;
       } else {
         const auto start = ps2TraceSector33Entry ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
@@ -505,7 +532,7 @@ private:
       TraceRoom("SSPS2 PREFETCH: async read error %d", error);
       return false;
     }
-    auto* const data = reinterpret_cast<u8*>(zone.get()) + pendingOffset;
+    auto* const data = PageData(pendingOffset);
     InvalidDCache(data, data + completed);
     readyChunks |= ChunkMask(pendingOffset, completed);
     readyBytes += completed;
@@ -537,7 +564,7 @@ private:
     record.psm = material.texture.PSM;
     std::snprintf(record.name, sizeof(record.name), "%s", name);
     TraceRoom("SSPS2 POOL MISS: %s psm=%u off=%u zone=%u+%u ready=%u pending=%u chunks=%x %.100s",
-              reason, record.psm, offset, zoneRange[0], zoneRange[1], readyBytes, pendingBytes,
+              reason, record.psm, offset, zoneRange[0], capacity, readyBytes, pendingBytes,
               readyChunks, name);
   }
   struct PoolMiss {
@@ -552,7 +579,15 @@ private:
   std::vector<PackedRoomTexture> entries;
   long bytes = 0;
   unsigned zoneRange[2]{};
-  PackedPixels zone{nullptr, free};
+  struct Page { PackedPixels pixels{nullptr, free}; };
+  Page pages[1024 * 1024 / ChunkBytes]{};
+  unsigned capacity = 0;
+
+  u8* PageData(unsigned offset) const
+  {
+    return reinterpret_cast<u8*>(pages[offset / ChunkBytes].pixels.get());
+  }
+
   sceCdRMode readMode{4, SCECdSpinNom, SCECdSecS2048, 0};
   unsigned zoneLba = 0;
   unsigned readyBytes = 0;
@@ -1292,9 +1327,6 @@ void CycleUvMode(int direction)
 
 const char* UvModeLabel()
 {
-#if defined(SSPS2_RAMP_LIBRW)
-  if (uvMode == 0) return librwRampMode.label;
-#endif
   return UvModes[uvMode].label;
 }
 
@@ -2173,18 +2205,21 @@ void ReleaseUploadedRoomTextures(std::vector<std::unique_ptr<RoomTexture>>& mate
   if (bytes <= budget) return;
   // Keep recently used copies in EE RAM so that GS evictions need not
   // reopen and decode assets from the much slower disc or host filesystem.
-  std::vector<RoomTexture*> cached;
-  for (const auto& material : materials) {
-    if (material->pixels && material->lastUsed) cached.push_back(material.get());
-  }
-  std::stable_sort(cached.begin(), cached.end(), [](const RoomTexture* left, const RoomTexture* right) {
-    return left->lastUsed < right->lastUsed;
-  });
-  unsigned remaining = bytes;
-  if (!cached.empty()) dmaKit_wait_fast();
-  for (auto* material : cached) {
-    if (remaining <= budget) break;
-    remaining -= material->pixelBytes;
+  // Usually only one or two copies need eviction. Avoid temporary heap
+  // storage and retain the original tie order when timestamps match.
+  bool drained = false;
+  while (bytes > budget) {
+    RoomTexture* material = nullptr;
+    for (const auto& candidate : materials) {
+      if (candidate->pixels && candidate->lastUsed &&
+          (!material || candidate->lastUsed < material->lastUsed)) material = candidate.get();
+    }
+    if (!material) break;
+    if (!drained) {
+      dmaKit_wait_fast();
+      drained = true;
+    }
+    bytes -= material->pixelBytes;
     material->texture.Mem = nullptr;
     material->texture.Clut = nullptr;
     material->pixels.reset();

@@ -65,7 +65,8 @@ static voidpf AllocateZipMemoryPS2(voidpf, uInt items, uInt size)
     memory = calloc(items, size);
     if (memory) return memory;
   }
-  return ReclaimPackedRoomStaging() ? calloc(items, size) : nullptr;
+  while (!memory && ReclaimPackedRoomStaging()) memory = calloc(items, size);
+  return memory;
 }
 #endif
 

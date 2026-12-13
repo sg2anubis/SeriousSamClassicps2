@@ -171,7 +171,7 @@ void *AllocMemory( SLONG memsize)
   pmem = malloc( memsize);
 #endif
 #if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
-  if (!pmem && ReclaimPS2Memory()) pmem = malloc(memsize);
+  while (!pmem && ReclaimPS2Memory()) pmem = malloc(memsize);
 #endif
 #ifdef PLATFORM_DREAMCAST
   // memory budget: report big allocations and who made them
@@ -256,7 +256,7 @@ void ResizeMemory( void **ppv, SLONG slSize )
   void *pv = realloc(*ppv, slSize);
 #endif
 #if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
-  if (!pv && slSize > 0 && ReclaimPS2Memory()) pv = realloc(*ppv, slSize);
+  while (!pv && slSize > 0 && ReclaimPS2Memory()) pv = realloc(*ppv, slSize);
 #endif
   // memory handler asures no null results here?!
   if (pv==NULL) {

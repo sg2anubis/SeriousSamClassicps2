@@ -37,10 +37,15 @@ def read_capture(source):
     return sorted(result.values())
 
 
-def write_pack(destination, textures, zone_count=0):
+def write_pack(destination, textures, zone_count=0, payload_order=None):
+    if payload_order is None:
+        payload_order = list(range(len(textures)))
+    if sorted(payload_order) != list(range(len(textures))):
+        raise ValueError("Expected a permutation of texture indices")
+    ordered = [textures[i] for i in payload_order]
     table_end = PACK_HEADER.size + len(textures) * ENTRY.size
     if zone_count:
-        zone_size = sum(align_sector(len(data)) for _, _, data in textures[:zone_count])
+        zone_size = sum(align_sector(len(data)) for _, _, data in ordered[:zone_count])
         if zone_size > 1024 * 1024:
             raise ValueError("The texture zone exceeds 1 MiB")
         table_end += 8
@@ -50,10 +55,14 @@ def write_pack(destination, textures, zone_count=0):
         stream.write(PACK_HEADER.pack(b"TEX1", 2 if zone_count else 1, len(textures)))
         if zone_count:
             stream.write(struct.pack("<2I", start, zone_size))
-        for name, metadata, data in textures:
-            stream.write(ENTRY.pack(name, *metadata, offset))
+        # The sector 33 prewarm list indexes the table, independent of disc order.
+        records = [None] * len(textures)
+        for i in payload_order:
+            name, metadata, data = textures[i]
+            records[i] = ENTRY.pack(name, *metadata, offset)
             offset = align_sector(offset + len(data))
-        for _, metadata, data in textures:
+        stream.writelines(records)
+        for _, metadata, data in ordered:
             width, height, psm, _, _, _, texels, _ = metadata
             payload = width * height * BYTES_PER_TEXEL[psm]
             if not 0 < payload <= texels:
@@ -67,8 +76,10 @@ def write_pack(destination, textures, zone_count=0):
 def read_pack(source):
     with source.open("rb") as stream:
         magic, version, count = PACK_HEADER.unpack(stream.read(PACK_HEADER.size))
-        if magic != b"TEX1" or version != 1 or not 0 < count <= 512:
-            raise ValueError("Expected an existing TEX1 version 1 texture pack")
+        if magic != b"TEX1" or version not in (1, 2) or not 0 < count <= 512:
+            raise ValueError("Expected an existing TEX1 version 1 or 2 texture pack")
+        if version == 2:
+            stream.read(8)
         entries = [ENTRY.unpack(stream.read(ENTRY.size)) for _ in range(count)]
         textures = []
         for name, *metadata, offset in entries:
@@ -95,8 +106,8 @@ def convert_v4_texture(name, source, psm):
     if len(source) < 40 + src_width * src_height * stride:
         raise ValueError(f"{name}: truncated texture")
     width, height = min(src_width, 128), min(src_height, 128)
-    if (width, height) != (128, 128) or psm not in (0, 2):
-        raise ValueError(f"{name}: expected a 128x128 CT16 or CT32 output")
+    if psm not in (0, 2) or width < 32 or height < (64 if psm == 2 else 32):
+        raise ValueError(f"{name}: unsupported GS storage dimensions or format")
     bpp = BYTES_PER_TEXEL[psm]
     storage_bytes = width * height * bpp
     pixels = bytearray(storage_bytes)
@@ -154,6 +165,30 @@ def prioritize_zone(textures, manifest):
     return zone + remaining, len(zone)
 
 
+def hatshepsut_door_pack(source, archive, output):
+    import hashlib
+    # One-based keys from the 001.82 pack. Keep the most frequent doorway
+    # reads together at the front when memory pressure trims the last pages.
+    if hashlib.sha256(source.read_bytes()).hexdigest() != "cf7027e259716459a4a49e94e214aa6ce439ea4ea1b754d2ff1ba2c71bfe17c9":
+        raise ValueError("Expected the 001.82 Hatshepsut texture pack")
+    textures = read_pack(source)
+    extra = add_zone_textures(textures, archive, [
+        "ct16:Models/Items/Armor/Armor_1.tex",
+        "ct32:Models/Items/Health/Medium/Medium.tex",
+        "ct32:Textures/Interface/ArStrong.tex",
+        "ct16:Models/Enemies/Headman/Bomberman.tex",
+        "ct16:Models/Enemies/Headman/Projectile/Bomb.tex",
+    ])
+    priority = [8, 27, 11, 12, 107, 21, 20, 22, 17, 16, 25, 19, 13, 23, 15, 9, 1,
+                40, 99, 101, 102, 104, 106, 108, 121, 26, 10, 24, 14]
+    zone = [i - 1 for i in priority] + list(range(len(textures), len(textures) + len(extra)))
+    textures.extend(extra)
+    if sum(align_sector(len(textures[i][2])) for i in zone) > 770048:
+        raise ValueError("Door zone exceeds the 001.82 allocation")
+    order = zone + [i for i in range(len(textures)) if i not in zone]
+    write_pack(output, textures, len(zone), order)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
@@ -163,7 +198,13 @@ if __name__ == "__main__":
     parser.add_argument("--gro", type=Path, help="GRO archive for additional static texture entries")
     parser.add_argument("--add-texture", action="append", default=[], metavar="FORMAT:PATH",
                         help="Convert a static version 4 texture to 128x128 ct16 or ct32 and include it in the zone")
+    parser.add_argument("--hatshepsut-door", action="store_true", help="Reorder 001.82 pack for the temple route")
     args = parser.parse_args()
+    if args.hatshepsut_door:
+        if not args.gro or args.pool_manifest or args.add_texture:
+            parser.error("--hatshepsut-door requires --gro only")
+        hatshepsut_door_pack(args.capture, args.gro, args.output)
+        raise SystemExit
     if args.add_texture and (not args.gro or not args.pool_manifest):
         parser.error("--add-texture requires --gro and --pool-manifest")
     if args.pool_manifest:
