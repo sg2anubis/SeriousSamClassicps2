@@ -140,6 +140,9 @@ SkippedTexture* FindSkippedTexture(const char* name)
   });
   return entry == end ? nullptr : entry;
 }
+// Serialized EE decode scratch. A packed source can also use its byte
+// representation while downsampling, before any GRO decode begins.
+alignas(128) courtyard::QuantizeScratch scratch;
 unsigned textureDecodes = 0;
 unsigned texturePackReads = 0;
 bool timeRoomTextures = false;
@@ -155,6 +158,10 @@ struct PackedRoomTexture {
   char name[128];
   u32 width, height, psm, clutPsm, mexWidth, mexHeight, texels, palette, offset;
 };
+
+class RoomTexturePack;
+// May be null during startup. Never construct the pack from a failed allocation.
+RoomTexturePack* activePack = nullptr;
 
 class RoomTexturePack {
 public:
@@ -178,11 +185,13 @@ public:
       entries.clear();
       return;
     }
+    activePack = this;
     TraceRoom("SSPS2 TEXTURE PACK: %u entries, %ld bytes", header[2], bytes);
   }
 
   ~RoomTexturePack()
   {
+    activePack = nullptr;
     ClearWarm();
     if (descriptor >= 0) close(descriptor);
   }
@@ -270,6 +279,16 @@ public:
     zone.reset();
   }
 
+  bool ReclaimStaging()
+  {
+    if (!zone && !approachBytes) return false;
+    const unsigned released = (zone ? zoneRange[1] : 0u) + approachBytes;
+    // ClearWarm drains the CD read. No GPU upload borrows this storage.
+    ClearWarm();
+    TraceRoom("SSPS2 POOL PRESSURE: released=%u B", released);
+    return true;
+  }
+
   void TracePoolRequests() const
   {
     for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -328,34 +347,62 @@ public:
     readFromDisc = false;
     const char* origin = "zone";
     unsigned ioUs = 0;
-    u32* source = nullptr;
-    if (fromZone) {
-      // The zone is disc staging only. Retain exactly this texture and its
-      // palette for VRAM recovery, never a reference to the whole corridor.
-      material.pixels.reset(static_cast<u32*>(memalign(128, size)));
-      if (!material.pixels) return false;
-      source = material.pixels.get();
-      std::memcpy(source, reinterpret_cast<u8*>(zone.get()) + relative, size);
-      ++poolHits;
+    unsigned width = entry->width, height = entry->height, texels = entry->texels;
+    auto* held = std::find_if(std::begin(approach), std::end(approach),
+        [&](const ApproachEntry& item) { return item.pixels && item.index == index; });
+    if (held != std::end(approach) && !fromZone) {
+      material.pixels = std::move(held->pixels);
+      approachBytes -= size;
+      origin = "warm";
     } else {
-      auto* held = std::find_if(std::begin(approach), std::end(approach),
-          [&](const ApproachEntry& item) { return item.pixels && item.index == index; });
-      if (held != std::end(approach)) {
-        // Hand off to the normal DMA-safe texture eviction budget.
-        material.pixels = std::move(held->pixels);
-        approachBytes -= size;
-        origin = "warm";
+      // A packed hit must not turn into a more expensive GRO inflate just
+      // because the full-size retained copy cannot fit in one EE block.
+      PackedPixels pixels(nullptr, free);
+      while (!pixels) {
+        pixels.reset(static_cast<u32*>(memalign(128, texels + paletteBytes)));
+        if (pixels) break;
+        if (width <= 8 && height <= 8) {
+          if (ReclaimStaging()) return Load(material, readFromDisc);
+          return false;
+        }
+        width = std::max(1u, width / 2);
+        height = std::max(1u, height / 2);
+        texels = gsKit_texture_size(width, height, texture.PSM);
+      }
+      auto* output = reinterpret_cast<u8*>(pixels.get());
+      const bool reduced = width != entry->width || height != entry->height;
+      auto* input = reduced ? reinterpret_cast<u8*>(&scratch) : output;
+      if (reduced && size > sizeof(scratch)) return false;
+      if (fromZone) {
+        std::memcpy(input, reinterpret_cast<u8*>(zone.get()) + relative, size);
+        ++poolHits;
       } else {
         const auto start = ps2TraceSector33Entry ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
-        auto pixels = ReadPackedPixels(*entry, size);
-        if (!pixels) return false;
+        if (lseek(descriptor, entry->offset, SEEK_SET) < 0 || !ReadAll(input, size)) return false;
         if (ps2TraceSector33Entry) ioUs = TextureMicroseconds(start);
-        material.pixels = std::move(pixels);
-        readFromDisc = true;
         origin = "disc";
+        readFromDisc = true;
       }
-      source = material.pixels.get();
+      if (reduced) {
+        const unsigned stride = texture.PSM == GS_PSM_T8 ? 1 : texture.PSM == GS_PSM_CT16 ? 2 : 4;
+        std::memset(output, 0, texels);
+        for (unsigned y = 0; y < height; ++y) {
+          const unsigned row = y * (entry->height / height) * entry->width;
+          for (unsigned x = 0; x < width; ++x) {
+            const unsigned pos = row + x * (entry->width / width);
+            std::memcpy(output + (y * width + x) * stride, input + pos * stride, stride);
+          }
+        }
+        if (paletteBytes) std::memcpy(output + texels, input + entry->texels, paletteBytes);
+        if (roomDiagnostics && (verboseRoomDiagnostics || tracedDownscaleCount < 32)) {
+          if (!verboseRoomDiagnostics) tracedDownscales[tracedDownscaleCount++] = material.filename.GetHash();
+          TraceRoom("SSPS2 PACK REDUCED: %.100s %ux%u to %ux%u", entry->name,
+                    entry->width, entry->height, width, height);
+        }
+      }
+      material.pixels = std::move(pixels);
     }
+    auto* source = material.pixels.get();
     if (capturePool) poolRequests[index] = true;
     if (ps2TraceDoorwayPack) {
       TraceRoom("SSPS2 DOOR PACK: %u PSM %u %u B %s %s",
@@ -367,16 +414,16 @@ public:
     }
 
     material.uploadSource = readFromDisc ? "pack" : origin;
-    material.pixelBytes = size;
+    material.pixelBytes = texels + paletteBytes;
     material.mexWidth = entry->mexWidth;
     material.mexHeight = entry->mexHeight;
-    texture.Width = entry->width;
-    texture.Height = entry->height;
+    texture.Width = width;
+    texture.Height = height;
     texture.Filter = GS_FILTER_LINEAR;
     texture.Mem = source;
     if (paletteBytes) {
       texture.ClutPSM = entry->clutPsm;
-      texture.Clut = reinterpret_cast<u32*>(reinterpret_cast<u8*>(source) + entry->texels);
+      texture.Clut = reinterpret_cast<u32*>(reinterpret_cast<u8*>(source) + texels);
     }
     return true;
   }
@@ -594,8 +641,12 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
   texture.Height = Min(height, MaxTextureSide);
   const bool quantizeColor = texture.PSM == GS_PSM_T8 && !material.shadeDetail;
   texture.Filter = GS_FILTER_LINEAR;
-  const int decodeFormat = quantizeColor ? GS_PSM_CT16 : texture.PSM;
-  const unsigned clutBytes = material.shadeDetail ? gsKit_texture_size(16, 16, GS_PSM_CT32) : 0;
+  static_assert(MaxTextureSide <= courtyard::QuantizeScratch::Side);
+
+  // Allocate just the retained format. Retry smaller sizes with the CLUT
+  // included, so conversion never requires a second contiguous EE block.
+  const int decodeFormat = texture.PSM;
+  const unsigned clutBytes = (material.shadeDetail || quantizeColor) ? gsKit_texture_size(16, 16, GS_PSM_CT32) : 0;
   const unsigned initialWidth = texture.Width;
   const unsigned initialHeight = texture.Height;
   unsigned bytes;
@@ -673,7 +724,7 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
         const ULONG opacity = alpha ? ((pixel >> 24) + 1u) / 2u : 0x80u;
         material.pixels.get()[destination] = (pixel & 0x00ffffffu) | (opacity << 24);
       } else {
-        auto* const texels = reinterpret_cast<u16*>(material.pixels.get());
+        auto* const texels = quantizeColor ? scratch.input : reinterpret_cast<u16*>(material.pixels.get());
         texels[destination] = ((pixel >> 3) & 0x001f) | ((pixel >> 6) & 0x03e0)
                             | ((pixel >> 9) & 0x7c00) | 0x8000;
       }
@@ -686,22 +737,13 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
   }
   if (quantizeColor) {
     texture.ClutPSM = GS_PSM_CT32;
-    const unsigned texBytes = gsKit_texture_size(texture.Width, texture.Height, texture.PSM);
-    const unsigned clutBytes = gsKit_texture_size(16, 16, texture.ClutPSM);
-    std::unique_ptr<u32, decltype(&free)> indexedPixels(
-        static_cast<u32*>(memalign(128, texBytes + clutBytes)), free);
-    if (!indexedPixels) throw "could not allocate indexed courtyard texture";
-    std::memset(indexedPixels.get(), 0, texBytes + clutBytes);
-    auto* const indices = reinterpret_cast<u8*>(indexedPixels.get());
-    auto* const palette = reinterpret_cast<u32*>(indices + texBytes);
-    courtyard::Quantize(reinterpret_cast<const u16*>(material.pixels.get()),
-                        texture.Width * texture.Height, indices, palette);
-    material.pixels = std::move(indexedPixels);
-    texture.Mem = material.pixels.get();
+    auto* const indices = reinterpret_cast<u8*>(material.pixels.get());
+    auto* const palette = reinterpret_cast<u32*>(indices + bytes);
+    std::memset(palette, 0, clutBytes);
+    courtyard::Quantize(scratch, texture.Width * texture.Height, indices, palette);
     texture.Clut = palette;
-    material.pixelBytes = texBytes + clutBytes;
     if (firstDecode) TraceRoom("COURTYARD CLUT: %s vram=%u direct=%u", static_cast<const char*>(material.filename),
-              texBytes + clutBytes, gsKit_texture_size(texture.Width, texture.Height, GS_PSM_CT16));
+              material.pixelBytes, gsKit_texture_size(texture.Width, texture.Height, GS_PSM_CT16));
   }
   if (timeRoomTextures) roomTextureTiming.fallbackUs += TextureMicroseconds(fallbackStart);
 #ifdef SSPS2_CAPTURE_ROOM_TEXTURES
@@ -1073,6 +1115,15 @@ bool RoomDiagnosticsVerbose()
 bool RoomDiagnosticsEnabled()
 {
   return roomDiagnostics;
+}
+
+bool ReclaimPackedRoomStaging()
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  return activePack && activePack->ReclaimStaging();
+#else
+  return false;
+#endif
 }
 
 void ReservePackedRoomZone()

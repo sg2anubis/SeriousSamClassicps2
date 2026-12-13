@@ -52,15 +52,20 @@ extern CTCriticalSection zip_csLock; // critical section for access to zlib func
 #include <Engine/Sound/SoundData.h>
 #include <sio.h>
 
+extern bool ReclaimPackedRoomStaging();
+
 static voidpf AllocateZipMemoryPS2(voidpf, uInt items, uInt size)
 {
   void* memory = calloc(items, size);
   if (memory) return memory;
   // An inactive PCM cache entry is still holding a heap allocation.
   // Let the original zlib caller handle failure if a retry cannot fit.
-  if (CSoundData::ReleaseIdlePS2PCM() == 0) return nullptr;
-  sio_puts("SSPS2 ZIP MEMORY: released idle PCM buffers before retrying");
-  return calloc(items, size);
+  if (CSoundData::ReleaseIdlePS2PCM()) {
+    sio_puts("SSPS2 ZIP MEMORY: released idle PCM buffers before retrying");
+    memory = calloc(items, size);
+    if (memory) return memory;
+  }
+  return ReclaimPackedRoomStaging() ? calloc(items, size) : nullptr;
 }
 #endif
 

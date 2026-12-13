@@ -44,9 +44,11 @@ extern "C" void* __wrap__Znaj(size_t size)
   return __real__Znaj(size);
 }
 
+extern bool ReclaimPackedRoomStaging();
+
 static bool ReclaimPS2Memory()
 {
-  if (CSoundData::ReleaseIdlePS2PCM() == 0) return false;
+  if (CSoundData::ReleaseIdlePS2PCM() == 0) return ReclaimPackedRoomStaging();
   sio_puts("SSPS2 HEAP: released idle PCM buffers before retrying");
   return true;
 }

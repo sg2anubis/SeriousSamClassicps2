@@ -2,8 +2,7 @@
 
 #include <array>
 #include <cstring>
-#include <memory>
-#include <vector>
+#include <algorithm>
 
 namespace courtyard {
 
@@ -32,7 +31,7 @@ struct Box {
   unsigned begin, end, population, channel, range;
 };
 
-inline Box Measure(const std::vector<u16>& colors, const u16* counts, unsigned begin, unsigned end)
+inline Box Measure(const u16* colors, const u16* counts, unsigned begin, unsigned end)
 {
   Box box{begin, end, 0, 0, 0};
   std::array<unsigned, 3> lo{31, 31, 31}, hi{};
@@ -61,19 +60,30 @@ constexpr unsigned ClutSlot(unsigned index)
   return (index & ~0x18u) | ((index & 8u) << 1) | ((index & 16u) >> 1);
 }
 
-inline void Quantize(const u16* input, unsigned count, u8* indices, u32* clut)
+// Decoding is serialized on the EE. Only the final indices and CLUT may
+// survive a decode. No texture or DMA packet references this workspace.
+struct QuantizeScratch {
+  static constexpr unsigned Side = 128;
+  static constexpr unsigned ColorCount = 1u << 15;
+  u16 input[Side * Side];
+  u16 colors[Side * Side];
+  u16 frequencies[ColorCount];
+};
+
+inline void Quantize(QuantizeScratch& scratch, unsigned count, u8* indices, u32* clut)
 {
-  constexpr unsigned colorCount = 1 << 15;
-  auto frequencies = std::make_unique<u16[]>(colorCount);
-  auto lookup = std::make_unique<u8[]>(colorCount);
-  std::vector<u16> colors;
-  colors.reserve(count);
+  constexpr unsigned colorCount = QuantizeScratch::ColorCount;
+  auto& frequencies = scratch.frequencies;
+  auto* colors = scratch.colors;
+  const auto* input = scratch.input;
+  std::memset(frequencies, 0, sizeof(frequencies));
+  unsigned used = 0;
   for (unsigned i = 0; i < count; ++i) {
     const u16 color = input[i] & (colorCount - 1);
-    if (!frequencies[color]++) colors.push_back(color);
+    if (!frequencies[color]++) colors[used++] = color;
   }
   std::array<Box, 256> boxes{};
-  boxes[0] = Measure(colors, frequencies.get(), 0, colors.size());
+  boxes[0] = Measure(colors, frequencies, 0, used);
   unsigned paletteSize = 1;
   while (paletteSize < boxes.size()) {
     unsigned best = 0;
@@ -87,7 +97,7 @@ inline void Quantize(const u16* input, unsigned count, u8* indices, u32* clut)
     }
     if (!score) break;
     const Box box = boxes[best];
-    std::sort(colors.begin() + box.begin, colors.begin() + box.end, [&](u16 a, u16 b) {
+    std::sort(colors + box.begin, colors + box.end, [&](u16 a, u16 b) {
       return Channel(a, box.channel) < Channel(b, box.channel);
     });
     unsigned mid = box.begin;
@@ -95,25 +105,27 @@ inline void Quantize(const u16* input, unsigned count, u8* indices, u32* clut)
     do {
       countBefore += frequencies[colors[mid++]];
     } while (mid < box.end - 1 && countBefore < box.population / 2);
-    boxes[best] = Measure(colors, frequencies.get(), box.begin, mid);
-    boxes[paletteSize++] = Measure(colors, frequencies.get(), mid, box.end);
+    boxes[best] = Measure(colors, frequencies, box.begin, mid);
+    boxes[paletteSize++] = Measure(colors, frequencies, mid, box.end);
   }
   for (unsigned i = 0; i < paletteSize; ++i) {
     const Box& box = boxes[i];
     std::array<unsigned, 3> sum{};
     for (unsigned j = box.begin; j < box.end; ++j) {
       const unsigned color = colors[j];
-      lookup[color] = i;
       for (unsigned axis = 0; axis < 3; ++axis) {
         sum[axis] += Channel(color, axis) * frequencies[color];
       }
+      // The boxes partition the colors. Once counted, a frequency slot
+      // is free to hold the palette index for the final pass.
+      frequencies[color] = static_cast<u16>(i);
     }
     const unsigned r = (sum[0] + box.population / 2) / box.population;
     const unsigned g = (sum[1] + box.population / 2) / box.population;
     const unsigned b = (sum[2] + box.population / 2) / box.population;
     clut[ClutSlot(i)] = 0x80000000u | (r << 3) | (g << 11) | (b << 19);
   }
-  for (unsigned i = 0; i < count; ++i) indices[i] = lookup[input[i] & (colorCount - 1)];
+  for (unsigned i = 0; i < count; ++i) indices[i] = static_cast<u8>(frequencies[input[i] & (colorCount - 1)]);
 }
 
 } // namespace courtyard
