@@ -17,6 +17,9 @@
 #include <Engine/Network/Network.h>
 #include <Engine/Network/PS2GameLoopTiming.h>
 #include <Engine/Sound/SoundData.h>
+#include <Engine/Sound/SoundDecoder.h>
+#include <Engine/Sound/SoundObject.h>
+#include <Engine/Base/ListIterator.inl>
 #include <Engine/Templates/Stock_CSoundData.h>
 #include <Engine/World/World.h>
 #include <Engine/World/WorldRayCasting.h>
@@ -57,6 +60,10 @@ extern bool ps2TraceSector33Entry;
 extern bool ps2Sector33Prewarm;
 bool ps2AutoStartPoolPrefetch = true;
 extern bool ps2CapServerFrame;
+bool ps2CombatPacing = true;
+unsigned ps2TimerTicksDropped = 0;
+extern unsigned ps2FrameTicks, ps2DeferredFrames;
+extern bool PrimePS2Music(CSoundDecoder&);
 extern unsigned ps2ServerCappedFrames;
 extern unsigned ps2ServerTicksDropped;
 extern INDEX ps2ServerActionsThisFrame;
@@ -700,6 +707,16 @@ static void PreloadHatshepsutAssets(const CWorld& world)
   CPlayerWeapons_Precache((1ul << 3) | (1ul << 4));
   TraceRoom("SSPS2 SHOTGUN CACHE: models and textures delta=%ld B",
             static_cast<long>(mallinfo().uordblks) - static_cast<long>(before));
+  if (ps2CombatPacing) {
+    unsigned primed = 0;
+    FOREACHINLIST(CSoundData, sd_Node, _pSound->sl_ClhAwareList, sound) {
+      FOREACHINLIST(CSoundObject, so_Node, sound->sd_ClhLinkList, voice) {
+        if ((voice->so_slFlags & SOF_MUSIC) && voice->IsPaused() && voice->so_psdcDecoder
+            && PrimePS2Music(*voice->so_psdcDecoder)) ++primed;
+      }
+    }
+    TraceRoom("SSPS2 AUDIO: primed %u paused music streams", primed);
+  }
   // This list covers the opening courtyard. PCM stays in the standard cache,
   // where the next level and low-memory recovery can release it.
   constexpr const char* openingSounds[] = {
@@ -768,8 +785,14 @@ static bool TempleInterior(INDEX sector)
   }
 }
 
-void PlayLoadedSession(CGame& game)
+bool PlayLoadedSession(CGame& game)
 {
+  bool startPressed = false;
+  unsigned peakTicks = 0, sessionPeak = 0, sessionTicks = 0;
+  ps2TimerTicksDropped = ps2ServerTicksDropped = ps2ServerCappedFrames = ps2DeferredFrames = 0;
+  ps2RejectSweepsOutsidePolygonPlane = ps2UseFloatCollisionSqrt = ps2CombatPacing;
+  TraceRoom("SSPS2 PACING: local_cap=%u plane=%u sqrtf=%u", ps2CombatPacing ? 2u : 0u,
+            unsigned(ps2RejectSweepsOutsidePolygonPlane), unsigned(ps2UseFloatCollisionSqrt));
   SE_LoadDefaultFonts();
   _pInput->EnableInput(static_cast<HWND>(nullptr));
   if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
@@ -869,6 +892,11 @@ void PlayLoadedSession(CGame& game)
     // Sample even when this frame is too early to run a game tick.
     _pInput->GetInput(TRUE);
     // TimerLoop can call ServerLoop multiple times before one render.
+    ps2FrameTicks = 0;
+    ps2CapServerFrame = ps2CombatPacing && !_pNetwork->IsNetworkEnabled() && !_pNetwork->ga_bDemoPlay;
+    struct EndFrameBudget {
+      ~EndFrameBudget() { ps2CapServerFrame = false; }
+    } endFrameBudget;
     ps2ServerActionsThisFrame = 0;
     ps2ServerFrameAlreadyCapped = false;
     const auto tickStart = _pTimer->GetHighPrecisionTimer();
@@ -882,6 +910,7 @@ void PlayLoadedSession(CGame& game)
     tickHandlerSeconds += tickSeconds;
     bool loadCheckpoint = _pShell->GetINDEX("gam_bQuickLoad") != 0;
     bool restarted = false;
+    if (loadCheckpoint) ps2CapServerFrame = false;
     if (loadCheckpoint && !FileExists(game.GetQuickSaveName(FALSE))) {
       _pShell->SetINDEX("gam_bQuickLoad", 0);
       loadCheckpoint = false;
@@ -921,9 +950,12 @@ void PlayLoadedSession(CGame& game)
       if (diagnostics) ps2GameLoopTiming = &gameTiming;
       game.GameMainLoop();
     }
+    peakTicks = std::max(peakTicks, ps2FrameTicks);
+    sessionPeak = std::max(sessionPeak, ps2FrameTicks);
+    sessionTicks += ps2FrameTicks;
     const CTimerValue gameEnd = _pTimer->GetHighPrecisionTimer();
     const auto totalGameUs = Microseconds((gameEnd - gameStart).GetSeconds());
-    constexpr ULONG WatchedEntity = 2400;
+    constexpr ULONG WatchedEntity = 1458;
     const unsigned entityTraceThresholdUs = fullTrace ? 5000 : 50000;
     const unsigned gameHitchThresholdUs = fullTrace ? ps2GameHitchThresholdUs : 250000;
     const auto us = [](CTimerValue timing) { return Microseconds(timing.GetSeconds()); };
@@ -943,7 +975,10 @@ void PlayLoadedSession(CGame& game)
           traceEntity(gameTiming.moverId, "mover", moverUs);
         }
       }
-      if (enteringSector && previousSector == 21) traceEntity(WatchedEntity, "watch", 0);
+      if (enteringSector && (previousSector == 21 || previousSector == 54))
+        traceEntity(WatchedEntity, "watch", 0);
+      if (gameTiming.moverId && us(gameTiming.topMover) >= 8000)
+        traceEntity(gameTiming.moverId, "mover", us(gameTiming.topMover));
     }
     if (diagnostics && totalGameUs >= gameHitchThresholdUs) {
       constexpr unsigned CooldownFrames = 30;
@@ -976,7 +1011,11 @@ void PlayLoadedSession(CGame& game)
       ++reloads;
       TraceRoom("SSPS2 PLAY: checkpoint loaded");
     }
-    if (_pInput->GetButtonState(FIRST_JOYBUTTON + PS2Start)) break;
+    if (_pInput->GetButtonState(FIRST_JOYBUTTON + PS2Start)) {
+      startPressed = true;
+      TraceRoom("SSPS2 EXIT: Start pressed at frame %u", frames);
+      break;
+    }
     // D-pad up and down step through the texture-coordinate hardware diagnostic.
     const bool up = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2Up) != 0;
     const bool down = _pInput->GetButtonState(FIRST_JOYBUTTON + PS2Down) != 0;
@@ -1160,7 +1199,17 @@ void PlayLoadedSession(CGame& game)
           TraceRoom("SSPS2 STATS: %u fps, worst %u ms, busy %u ms, %u triangles, sector %ld, %s, heap %ld B",
                     fps, worstFrameMs, busyMs, triangles, static_cast<long>(sector ? sector->bsc_iInWorld : -1),
                     UvModeLabel(), static_cast<long>(mallinfo().uordblks));
-          if (diagnostics) traceSuppressed();
+          if (diagnostics) {
+            traceSuppressed();
+            TraceRoom("SSPS2 PACING: frames=%u ticks=%u max=%u game_ms=%u wall_ms=%u timer_drop=%u action_drop=%u deferred=%u",
+                      fpsFrames, ps2AuthoritativeTicks, peakTicks, ps2AuthoritativeTicks * 50u,
+                      unsigned(elapsed * 1000.0), ps2TimerTicksDropped, ps2ServerTicksDropped, ps2DeferredFrames);
+            TraceRoom("SSPS2 COST: us/frame movers=%u clip=%u sound=%u rejected=%u/%u",
+                      unsigned(ps2MoverTime.GetSeconds()*1000000.0/fpsFrames),
+                      unsigned(ps2WorldClipTime.GetSeconds()*1000000.0/fpsFrames),
+                      unsigned(soundSeconds*1000000.0/fpsFrames),
+                      ps2RejectSweepsOutsidePolygonPlane ? ps2BrushPlaneRejectCandidates : 0u, ps2BrushPolygonSweeps);
+          }
           if (!diagnostics || fullTrace) {
             TraceRoom("SSPS2 PROFILE: room/models %u us, model transform %u us, particles %u us, %u texture decodes in %u frames",
                       static_cast<unsigned>(roomSeconds * 1000000.0 / fpsFrames),
@@ -1195,6 +1244,7 @@ void PlayLoadedSession(CGame& game)
         }
         if (statsSeconds % 60 == 0 && FlushCardTraceLog()) lastFrame = _pTimer->GetHighPrecisionTimer();
         fpsFrames = 0;
+        peakTicks = 0;
         particleTrianglesPerWindow = 0;
         worstFrameMs = 0;
         fpsStart = now;
@@ -1293,6 +1343,8 @@ void PlayLoadedSession(CGame& game)
               poolPrefetchEnabled ? 1u : 0u, ReadyPackedRoomZoneBytes());
   }
   if (RoomDiagnosticsEnabled()) traceSuppressed();
+  TraceRoom("SSPS2 PACING END: ticks=%u max=%u timer_drop=%u action_drop=%u deferred=%u",
+            sessionTicks, sessionPeak, ps2TimerTicksDropped, ps2ServerTicksDropped, ps2DeferredFrames);
   TraceExitStage("disable_input");
   _pInput->DisableInput();
   TraceRoom("SSPS2 PLAY: final health %ld, level kills %ld, %u checkpoint reloads, EE heap %ld B",
@@ -1304,4 +1356,5 @@ void PlayLoadedSession(CGame& game)
             static_cast<double>(lastView.pl_PositionVector(3)),
             static_cast<double>(lastView.pl_OrientationAngle(1)));
   FlushTraceLog();
+  return startPressed;
 }

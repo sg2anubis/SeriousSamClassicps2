@@ -9,6 +9,7 @@
 #include <vorbis/vorbisfile.h>
 #include <algorithm>
 #include <memory>
+#include <cstring>
 
 class CDecodeData_OGG {
 public:
@@ -17,6 +18,8 @@ public:
   WAVEFORMATEX format{};
   SLONG size = 0;
   bool open = false;
+  unsigned char firstFrame[4]{};
+  bool primed = false;
 
   ~CDecodeData_OGG()
   {
@@ -148,6 +151,20 @@ void CSoundDecoder::GetFormat(WAVEFORMATEX& format)
 #endif
 }
 
+// Force the first Vorbis packet decode during level startup. Keep the first
+// stereo sample so playback starts at the original position without seeking.
+bool PrimePS2Music(CSoundDecoder& decoder)
+{
+#ifdef PS2_VORBIS
+  auto* data = decoder.sdc_pogg;
+  if (data && !data->primed && ov_pcm_tell(&data->vorbis) == 0) {
+    data->primed = decoder.Decode(data->firstFrame, 4) == 4;
+    return data->primed;
+  }
+#endif
+  return false;
+}
+
 INDEX CSoundDecoder::Decode(void* output, INDEX bytes)
 {
 #ifdef PS2_VORBIS
@@ -156,6 +173,11 @@ INDEX CSoundDecoder::Decode(void* output, INDEX bytes)
   bytes -= bytes % frameSize;
   auto* pcm = static_cast<char*>(output);
   INDEX total = 0;
+  if (sdc_pogg->primed && bytes >= 4) {
+    std::memcpy(pcm, sdc_pogg->firstFrame, 4);
+    sdc_pogg->primed = false;
+    total = 4;
+  }
   while (total < bytes) {
     int section;
     const long read = ov_read(&sdc_pogg->vorbis, pcm + total, bytes - total, 0, 2, 1, &section);
@@ -176,6 +198,7 @@ INDEX CSoundDecoder::Decode(void* output, INDEX bytes)
 void CSoundDecoder::Reset()
 {
 #ifdef PS2_VORBIS
+  if (sdc_pogg) sdc_pogg->primed = false;
   if (sdc_pogg && ov_pcm_seek(&sdc_pogg->vorbis, 0) != 0) Clear();
 #endif
 }

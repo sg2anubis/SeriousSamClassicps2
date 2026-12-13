@@ -18,6 +18,7 @@
 #include "usb_trace.h"
 
 #include <debug.h>
+#include <kernel.h>
 #include <malloc.h>
 #include <libmc.h>
 #include <loadfile.h>
@@ -54,17 +55,19 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
   scr_printf("Serious Sam PS2 video test\n"
              "L1: half-res interlaced    R1: 480p (compatible input)\n"
              "X or no button: standard interlaced\n");
-  if (discBoot) scr_printf("Square: slim USB trace (OPL HDD)\nTriangle + Square: full USB trace\n");
+  if (discBoot) scr_printf("Square: slim USB trace (OPL HDD)\nTriangle + Square: full USB trace\nHold L2 with selection for original pacing\n");
   TraceRoom("SSPS2 VIDEO: waiting for startup selection");
   RoomVideoMode video = RoomVideoMode::Standard;
   for (int i = 0; i < 100; ++i) {
     const auto pad = PS2ReadPad(0);
+    ps2CombatPacing = !pad.Pressed(PS2L2);
     if (pad.Pressed(PS2L1)) video = RoomVideoMode::HalfResolution;
     else if (pad.Pressed(PS2R1)) video = RoomVideoMode::Progressive480;
     if (discBoot && pad.Pressed(PS2Square)) {
       const bool verbose = pad.Pressed(PS2Triangle);
       const char* mode = verbose ? "FULL" : "SLIM";
       scr_printf("\n  %s selected. Release buttons now.\n  Checking USB...\n", mode);
+      scr_printf("  Combat pacing: %s\n", ps2CombatPacing ? "2 ticks" : "original");
       EnableRoomDiagnostics(verbose);
       TraceRoom("SSPS2 DIAGNOSTICS: mode=%s", verbose ? "full" : "slim");
       const auto destination = StartUsbTrace();
@@ -260,6 +263,8 @@ void VerifyNewSession(CGame& game)
   }
 }
 
+bool browserRequested = false;
+
 void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mode)
 {
   std::unique_ptr<CGame> pending(create());
@@ -296,7 +301,7 @@ void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mod
   }
 
   if (play) {
-    PlayLoadedSession(*game);
+    browserRequested = PlayLoadedSession(*game);
   } else {
     if (mode == SessionMode::ControllerCheck) VerifyController(*game);
     RenderLoadedWorld(_pNetwork->ga_World);
@@ -381,6 +386,16 @@ int main(int argc, char** argv)
       char message[96];
       snprintf(message, sizeof(message), "SSPS2 IOP: ignored %u completions with no pending RPC", discarded);
       sio_puts(message);
+    }
+    // The disc build has no reliable caller to resume on an OPL launch.
+    // Finish all filesystem work before the non-returning BIOS handoff.
+    if (discBoot && browserRequested) {
+      TraceRoom("SSPS2 EXIT: engine shutdown complete, requesting PS2 Browser");
+      TraceExitStage("exec_osd");
+      FlushTraceLog();
+      char browser[] = "Browser";
+      char* args[] = {browser, nullptr};
+      ExecOSD(1, args);
     }
     TraceExitStage("return_to_loader");
     TraceRoom("SSPS2 RUNTIME: PASS, engine startup and shutdown");

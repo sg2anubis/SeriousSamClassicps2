@@ -363,14 +363,25 @@ void CTimer_TimerFunc_internal(void)
     // Run the handlers once per elapsed tick, with a bounded catch-up
     // budget so a long asset load cannot create an unbounded backlog.
     {
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+      extern bool ps2CapServerFrame;
+      extern unsigned ps2TimerTicksDropped;
+      const INDEX MaxTicksPerFrame = ps2CapServerFrame ? 2 : 5;
+#else
       const INDEX MaxTicksPerFrame = 5;
+#endif
       INDEX ctTicks = 0;
       while (t >= _pTimer->TickQuantum) {
         _pTimer->tm_InitialTimerUpkeep += highResQuantum;
         t -= _pTimer->TickQuantum;
         ctTicks++;
       }
-      if (ctTicks > MaxTicksPerFrame) ctTicks = MaxTicksPerFrame;
+      if (ctTicks > MaxTicksPerFrame) {
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+        ps2TimerTicksDropped += ctTicks - MaxTicksPerFrame;
+#endif
+        ctTicks = MaxTicksPerFrame;
+      }
       for (INDEX iTick = 0; iTick < ctTicks; iTick++) {
         _pTimer->tm_RealTimeTimer += _pTimer->TickQuantum;
         CTimerValue tvTimeNow = _pTimer->GetHighPrecisionTimer();

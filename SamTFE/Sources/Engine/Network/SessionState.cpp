@@ -937,6 +937,9 @@ void ClearDumpStream(void)
 
 #ifdef PLATFORM_PS2
 unsigned ps2AuthoritativeTicks = 0;
+unsigned ps2FrameTicks = 0;
+unsigned ps2DeferredFrames = 0;
+extern bool ps2CapServerFrame;
 unsigned ps2PredictedTicks = 0;
 #endif
 
@@ -945,6 +948,7 @@ void CSessionState::ProcessGameTick(CNetworkMessage &nmMessage, TIME tmCurrentTi
 {
 #ifdef PLATFORM_PS2
   ++ps2AuthoritativeTicks;
+  ++ps2FrameTicks;
 #endif
   ses_tmLastPredictionProcessed = -1;
 
@@ -1224,6 +1228,15 @@ void CSessionState::ProcessGameStream(void)
     CNetworkStream::Result res = ses_nsGameStream.GetBlockBySequence(iSequence, pnsbBlock);
     // if it is found
     if (res==CNetworkStream::R_OK) {
+#ifdef PLATFORM_PS2
+      // Leave an already sequenced local block intact for the next render.
+      // Never discard, acknowledge or reorder an unprocessed action.
+      if (ps2CapServerFrame && ps2FrameTicks >= 2 && !_pNetwork->ga_bDemoPlay
+          && !_pNetwork->IsNetworkEnabled() && pnsbBlock->GetType()==MSG_SEQ_ALLACTIONS) {
+        ++ps2DeferredFrames;
+        break;
+      }
+#endif
       // if recording a demo
       if (_pNetwork->ga_bDemoRec) {
         // try to
