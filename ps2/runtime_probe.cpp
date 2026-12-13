@@ -56,23 +56,35 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
              "X or no button: standard interlaced\n");
   if (discBoot) scr_printf("Square: slim USB trace (OPL HDD)\nTriangle + Square: full USB trace\n");
   TraceRoom("SSPS2 VIDEO: waiting for startup selection");
+  RoomVideoMode video = RoomVideoMode::Standard;
   for (int i = 0; i < 100; ++i) {
     const auto pad = PS2ReadPad(0);
-    const bool halfResolution = pad.Pressed(PS2L1);
-    const bool progressive = pad.Pressed(PS2R1);
+    if (pad.Pressed(PS2L1)) video = RoomVideoMode::HalfResolution;
+    else if (pad.Pressed(PS2R1)) video = RoomVideoMode::Progressive480;
     if (discBoot && pad.Pressed(PS2Square)) {
       const bool verbose = pad.Pressed(PS2Triangle);
+      const char* mode = verbose ? "FULL" : "SLIM";
+      scr_printf("\n  %s selected. Release buttons now.\n  Checking USB...\n", mode);
       EnableRoomDiagnostics(verbose);
       TraceRoom("SSPS2 DIAGNOSTICS: mode=%s", verbose ? "full" : "slim");
-      StartUsbTrace();
-      if (!halfResolution && !progressive) break;
+      const auto destination = StartUsbTrace();
+      if (destination == TraceDestination::WriteFailed) {
+        scr_setfontcolor(0x004080ff);
+        scr_printf("\n  [ LOG SAVE FAILED ]  %s\n  Check USB drive and memory card.\n", mode);
+      } else {
+        const bool usb = destination == TraceDestination::Usb;
+        scr_setfontcolor(usb ? 0x0080ff80 : 0x0040dfff);
+        scr_printf("\n  [ LOGGING ON ]  %s  /  %s\n", mode, usb ? "USB" : "MEMORY CARD 1");
+        if (!usb) scr_printf("  USB unavailable. Saved to card.\n");
+      }
+      scr_setfontcolor(0x00ffffff);
+      return video;
     }
-    if (halfResolution) return RoomVideoMode::HalfResolution;
-    if (progressive) return RoomVideoMode::Progressive480;
-    if (pad.Pressed(PS2Cross)) break;
+    if (video != RoomVideoMode::Standard || pad.Pressed(PS2Cross)) break;
     usleep(30000);
   }
-  return RoomVideoMode::Standard;
+  if (discBoot) scr_printf("\n  [ USB LOGGING OFF ]\n");
+  return video;
 }
 
 SessionMode ReadSessionMode()

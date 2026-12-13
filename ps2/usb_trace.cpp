@@ -79,7 +79,7 @@ bool OpenUsbLog()
 }
 } // namespace
 
-void StartUsbTrace()
+TraceDestination StartUsbTrace()
 {
   if (!OpenUsbLog()) {
     TraceRoom("SSPS2 LOG: USB unavailable, using memory card");
@@ -87,5 +87,7 @@ void StartUsbTrace()
     SetUsbTraceLogWriter(AppendUsbLog);
     TraceRoom("SSPS2 LOG: writing to %s", UsbLogPath);
   }
-  FlushTraceLog();
+  // FlushTraceLog can recover a failed USB write by saving to mc0.
+  if (!FlushTraceLog()) return TraceDestination::WriteFailed;
+  return usbLogStarted ? TraceDestination::Usb : TraceDestination::MemoryCard;
 }

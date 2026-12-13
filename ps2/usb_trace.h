@@ -1,3 +1,4 @@
 #pragma once
 
-void StartUsbTrace();
+enum class TraceDestination { Usb, MemoryCard, WriteFailed };
+TraceDestination StartUsbTrace();
