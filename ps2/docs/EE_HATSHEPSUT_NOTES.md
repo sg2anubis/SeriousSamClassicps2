@@ -597,3 +597,38 @@ The repeat held 819,200 extra bytes, reclaimed 770,064 bytes and had 923,000 fre
 ### Combined hardware image
 
 Disc `SSAM_001.82`, code `bbefaa7f96`, branch `ps2-hatshepsut-001.82`. SHA-256 `8503448e9dc4c30c1177de17167158d70c429e57ca830de192be2df365b34862`. The installer host check verified 138,316 sectors. The exact ISO booted, rendered the first-person model, received movement and R2 input, and wrote the expected build header and return_to_loader checkpoint. The assisted route used a separate test executable. Both hardware images use the same OPL partition ID. Install one at a time and preserve the USB trace between runs.
+
+## Memory and doorway texture pool 001.83
+
+Use disc `SSAM_001.83`, code `2ebafdbcd8` on `ps2-hatshepsut-001.83`. The release contains 138,342 sectors. SHA-256 is `e2b8700d810c619f205551633818af905f2fa3b2b938318f85d0e97ce3fa23c3`. The earlier local image at `998fe85d4d` (SHA-256 `56d3545c20577a1ad9176470c36379af6ff33685475f5e153660407cc29042f0`) was superseded during pack validation. Its armor entry lacked GS page padding.
+
+### Changes and reproduction
+
+The 001.82A physical failure at caller 0x1b351c was the quantizer's 65,536-byte array allocation. Commit `8731979` moved the serialized conversion to 128 KiB of reusable static storage. Indexed conversion now writes directly into the retained allocation. CT16, CT32 and indexed packed sources can shrink under fragmentation without reopening the compressed archive. Failed engine and zip allocations may release idle audio and optional staging.
+
+The memory-only PCSX2 checks preceded renderer optimization. All three separate assisted runs held 720,896 extra bytes, passed 54 to 21, reached sector 7, switched from 2 to 4, fired and returned to the loader. The forced fallback used 81 palette conversions. The two unmodified packs lost the full preload area and read 17 doorway entries from disc each.
+
+The optimized implementation loads 64 KiB pages in priority order, drains pending reads before reclaiming pages and releases the tail first. The first eight pages hold the common doorway textures. Material eviction uses the original oldest-first policy without a temporary vector or sort. The UV label now reports the world setting, initially ±1920. The separate courtyard ramp cache retains its 1024 limit. gsKit still controls GS residency. Hard pinning, speculative cutscene uploads and fire DMA changes remain untested and disabled. USB writes were already incremental.
+
+Reproduce the pack from the owner's 001.82 fixture. Replace ROOMTEX.PAK in a separate copy of that fixture with the new output before building the ISO.
+
+```sh
+python3 ps2/pack-room-textures.py "$OLD/ROOMTEX.PAK" "$OUT/ROOMTEX.PAK" --hatshepsut-door --gro "$OLD/1_00c.gro"
+python3 ps2/tests/test_room_pack.py
+g++ -std=c++17 -O2 ps2/tests/quantize.cpp -o /tmp/ssps2-quantize && /tmp/ssps2-quantize
+```
+
+Pack SHA-256 is `a6b0f57e76f853345747958080986ca7b2f46f6f8040450c381da12a70d6b330`. The original 122 table indices, metadata and payloads matched. Five static variants were added. All 127 texture sizes and palettes matched gsKit. The zone holds 34 entries in 753,664 bytes, down from 770,048. Host checks covered 384 palette conversions, 390 packed reductions and 180 simulated page trimming and read error scenarios.
+
+### Release checks
+
+The VM release directory is `~/codex-work/ssam-librw-experiment/courtyard-build/overnight/release-001.83/release`. The host installer verified every sector in a dry run. The clean image contains the stripped release ELF and no assisted test symbols. Assisted PCSX2 tests use teleportation, god mode, invisibility and a scripted pickup event. Their dirty build headers identify instrumented executables. They cannot establish physical frame rates or validate the natural pickup trigger.
+
+The exact image booted in PCSX2, rendered first person, received movement and fire input and saved the expected USB header and return_to_loader. Four textures downscaled in the opening area. The corrected pack was byte-identical in the assisted and release images.
+
+| Assisted route | Free EE bytes at pickup | Sector 24 RAM / disc reads | Pool misses | Packed reductions |
+| --- | ---: | ---: | ---: | ---: |
+| Default | 1,855,992 | 17 / 0 | 10 | 5 |
+| 001.82A FX and UV sequence plus 720,896 bytes held | 1,248,344 | 17 / 0 | 10 | 4 |
+
+Both routes crossed 54 to 21, reached 7, equipped and fired the shotgun, and exited cleanly. Both kept 524,288 bytes for the doorway. All ten misses per route were outside the retained zone. No missing source or CLUT errors appeared. An additional forced-miss run before the armor padding correction exercised 81 conversions. Physical acceptance remains open.
