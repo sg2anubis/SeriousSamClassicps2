@@ -52,10 +52,10 @@ constexpr bool PlayByDefault = false;
 
 RoomVideoMode ReadStartupVideoMode(bool discBoot)
 {
-  scr_printf("Serious Sam PS2 video test\n"
+  scr_printf("Serious Sam PS2 001.87\n"
              "L1: half-res interlaced    R1: 480p (compatible input)\n"
              "X or no button: standard interlaced\n");
-  if (discBoot) scr_printf("Square: slim USB trace (OPL HDD)\nTriangle + Square: full USB trace\nHold L2 with selection for original pacing\n");
+  if (discBoot) scr_printf("Square: unified FPS and USB diagnostics\nSaves on slowdowns and exit\nHold L2 with selection for original pacing\n");
   TraceRoom("SSPS2 VIDEO: waiting for startup selection");
   RoomVideoMode video = RoomVideoMode::Standard;
   for (int i = 0; i < 100; ++i) {
@@ -64,12 +64,11 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
     if (pad.Pressed(PS2L1)) video = RoomVideoMode::HalfResolution;
     else if (pad.Pressed(PS2R1)) video = RoomVideoMode::Progressive480;
     if (discBoot && pad.Pressed(PS2Square)) {
-      const bool verbose = pad.Pressed(PS2Triangle);
-      const char* mode = verbose ? "FULL" : "SLIM";
+      const char* mode = "UNIFIED";
       scr_printf("\n  %s selected. Release buttons now.\n  Checking USB...\n", mode);
       scr_printf("  Combat pacing: %s\n", ps2CombatPacing ? "2 ticks" : "original");
-      EnableRoomDiagnostics(verbose);
-      TraceRoom("SSPS2 DIAGNOSTICS: mode=%s", verbose ? "full" : "slim");
+      EnableRoomDiagnostics(false);
+      TraceRoom("SSPS2 DIAGNOSTICS: mode=unified pacing=%s", ps2CombatPacing ? "limited" : "original");
       const auto destination = StartUsbTrace();
       if (destination == TraceDestination::WriteFailed) {
         scr_setfontcolor(0x004080ff);
@@ -283,10 +282,12 @@ void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mod
   for (int slot = 1; slot < 4; ++slot) game->gm_aiStartLocalPlayers[slot] = -1;
   game->gm_StartSplitScreenCfg = CGame::SSC_PLAY1;
   const bool play = mode == SessionMode::Play || mode == SessionMode::Resume;
+  if (play) scr_printf("  2/6  Starting sound...\n");
   if (play && _pSound->SetFormat(CSoundLibrary::SF_22050_16) != CSoundLibrary::SF_22050_16) {
     throw "engine could not open the SPU2 mixer";
   }
 
+  if (play) scr_printf("  3/6  Loading level...\n");
   if (mode == SessionMode::Resume) {
     const CTFileName checkpoint = game->GetQuickSaveName(FALSE, TRUE);
     if (!FileExists(checkpoint)) throw "no single-player checkpoint is available to resume";
@@ -297,10 +298,12 @@ void RunLocalSession(CreateGame create, const CTFileName& world, SessionMode mod
     game->SetSinglePlayerSession(properties.usp_sp);
     sio_puts("SSPS2 SESSION: starting a local single-player game");
     if (!game->NewGame(world, world, properties.usp_sp)) throw "could not start the local game";
+    if (play) scr_printf("  4/6  Starting simulation...\n");
     VerifyNewSession(*game);
   }
 
   if (play) {
+    scr_printf("  5/6  Preparing textures and sounds...\n");
     browserRequested = PlayLoadedSession(*game);
   } else {
     if (mode == SessionMode::ControllerCheck) VerifyController(*game);
@@ -363,7 +366,10 @@ int main(int argc, char** argv)
       throw "missing linked gameplay symbols";
     }
     sio_puts("SSPS2 RUNTIME: registered Player and GAME_Create");
-    if (PlayByDefault) SetRoomVideoMode(ReadStartupVideoMode(discBoot));
+    if (PlayByDefault) {
+      SetRoomVideoMode(ReadStartupVideoMode(discBoot));
+      scr_printf("\n  1/6  Preparing game...\n");
+    }
     const SessionMode mode = ReadSessionMode();
     const CTFileName world = mode == SessionMode::Resume ? CTFileName() : ReadWorldName();
     if (mode != SessionMode::None) {

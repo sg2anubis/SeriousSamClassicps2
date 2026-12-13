@@ -1401,20 +1401,6 @@ void SetUsbTraceLogWriter(TraceLogWriter writer)
   usbTraceWriter = writer;
 }
 
-void ServiceUsbTraceLog(bool breadcrumb)
-{
-  const double interval = verboseRoomDiagnostics ? 1.5 : 10.0;
-  if (usbTraceWriter && traceLogDirty && _pTimer
-      && (breadcrumb || (_pTimer->GetHighPrecisionTimer() - lastUsbCommit).GetSeconds() >= interval)) {
-    FlushTraceLog(breadcrumb ? "breadcrumb" : "interval");
-  }
-}
-
-bool FlushCardTraceLog()
-{
-  return !usbTraceWriter && FlushTraceLog();
-}
-
 unsigned TakeSuppressedTextureReuploads()
 {
   const unsigned count = suppressedTextureReuploads;
@@ -1433,7 +1419,6 @@ void TraceExitStage(const char* stage)
 {
   if (!roomDiagnostics) return;
   TraceRoom("SSPS2 EXIT: stage=%s", stage);
-  FlushTraceLog();
 }
 
 bool FlushTraceLog(const char* usbBatch)

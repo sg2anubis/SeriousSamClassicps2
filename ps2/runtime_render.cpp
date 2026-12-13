@@ -17,9 +17,8 @@
 #include <Engine/Network/Network.h>
 #include <Engine/Network/PS2GameLoopTiming.h>
 #include <Engine/Sound/SoundData.h>
-#include <Engine/Sound/SoundDecoder.h>
-#include <Engine/Sound/SoundObject.h>
-#include <Engine/Base/ListIterator.inl>
+#include "slow_frame.h"
+#include <debug.h>
 #include <Engine/Templates/Stock_CSoundData.h>
 #include <Engine/World/World.h>
 #include <Engine/World/WorldRayCasting.h>
@@ -63,7 +62,6 @@ extern bool ps2CapServerFrame;
 bool ps2CombatPacing = true;
 unsigned ps2TimerTicksDropped = 0;
 extern unsigned ps2FrameTicks, ps2DeferredFrames;
-extern bool PrimePS2Music(CSoundDecoder&);
 extern unsigned ps2ServerCappedFrames;
 extern unsigned ps2ServerTicksDropped;
 extern INDEX ps2ServerActionsThisFrame;
@@ -707,16 +705,6 @@ static void PreloadHatshepsutAssets(const CWorld& world)
   CPlayerWeapons_Precache((1ul << 3) | (1ul << 4));
   TraceRoom("SSPS2 SHOTGUN CACHE: models and textures delta=%ld B",
             static_cast<long>(mallinfo().uordblks) - static_cast<long>(before));
-  if (ps2CombatPacing) {
-    unsigned primed = 0;
-    FOREACHINLIST(CSoundData, sd_Node, _pSound->sl_ClhAwareList, sound) {
-      FOREACHINLIST(CSoundObject, so_Node, sound->sd_ClhLinkList, voice) {
-        if ((voice->so_slFlags & SOF_MUSIC) && voice->IsPaused() && voice->so_psdcDecoder
-            && PrimePS2Music(*voice->so_psdcDecoder)) ++primed;
-      }
-    }
-    TraceRoom("SSPS2 AUDIO: primed %u paused music streams", primed);
-  }
   // This list covers the opening courtyard. PCM stays in the standard cache,
   // where the next level and low-memory recovery can release it.
   constexpr const char* openingSounds[] = {
@@ -797,6 +785,7 @@ bool PlayLoadedSession(CGame& game)
   _pInput->EnableInput(static_cast<HWND>(nullptr));
   if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
   PreloadHatshepsutAssets(_pNetwork->ga_World);
+  scr_printf("  6/6  Starting graphics...\n");
   RuntimeSectorRenderer renderer(true);
   GSGLOBAL* const gs = renderer.Graphics();
   const auto focal = MakeRoomCamera(gs, FLOAT3D(0, 0, 0), 0, 0).focal;
@@ -834,6 +823,26 @@ bool PlayLoadedSession(CGame& game)
   TraceRoom("SSPS2 PLAY: input ready");
   const bool profileHatshepsut = stricmp(_pNetwork->ga_World.wo_fnmFileName, "Levels/01_Hatshepsut.wld") == 0;
   HitchFrame worstHitches[4]{};
+  // Keep recent timings as numbers. Format the sample history only when
+  // saving a slowdown or leaving the session.
+  struct FrameSample {
+    unsigned frame, ms, ticks, game, mover, clip, sound, load, room, effects, reads, decodes;
+    long sector;
+  };
+  constexpr unsigned historySize = 8;
+  FrameSample history[historySize]{};
+  unsigned samples = 0, slowdownEvents = 0;
+  const auto sessionStart = fpsStart;
+  SlowFrameGate slowFrames;
+  const auto dumpHistory = [&](const char* reason) {
+    TraceRoom("SSPS2 HISTORY: reason=%s samples=%u events=%u", reason, std::min(samples, historySize), slowdownEvents);
+    for (unsigned i = samples - std::min(samples, historySize); i < samples; ++i) {
+      const auto& f = history[i % historySize];
+      TraceRoom("SSPS2 FRAME: frame=%u sector=%ld ms=%u ticks=%u us game=%u mover=%u clip=%u sound=%u load=%u room=%u effects=%u reads=%u decodes=%u",
+                f.frame, f.sector, f.ms, f.ticks, f.game, f.mover, f.clip, f.sound, f.load,
+                f.room, f.effects, f.reads, f.decodes);
+    }
+  };
   bool poolPrefetchEnabled = false;
   bool poolPrefetchSync = false;
   bool tracedSector33 = false;
@@ -1033,12 +1042,6 @@ bool PlayLoadedSession(CGame& game)
     }
     leftHeld = left;
     rightHeld = right;
-    // Save the log to the memory card when the mode changes, so each test
-    // leaves a record even if the console is switched off afterwards.
-    // Don't count the write against the next frame's time.
-    if (((up && !upHeld) || (down && !downHeld) || effectsChanged) && FlushCardTraceLog()) {
-      lastFrame = _pTimer->GetHighPrecisionTimer();
-    }
     upHeld = up;
     downHeld = down;
     auto* const input = game.gm_lpLocalPlayers[0].lp_pplsPlayerSource;
@@ -1046,7 +1049,6 @@ bool PlayLoadedSession(CGame& game)
     if (!player || (frames == 0 && game.GetLivePlayersCount() != 1)) {
       renderer.Present(C_BLACK);
       renderer.TakeVsyncWait();
-      ServiceUsbTraceLog();
       continue;
     }
 
@@ -1091,7 +1093,6 @@ bool PlayLoadedSession(CGame& game)
         savedSector17 |= sectorId == 17;
         savedSector33 |= sectorId == 33;
         TraceRoom("SSPS2 BREADCRUMB: frame=%u approaching_sector=%ld", frames, static_cast<long>(sectorId));
-        ServiceUsbTraceLog(true);
       }
     }
     const bool corridorApproach = profileHatshepsut && !player->m_penCamera && sector
@@ -1242,7 +1243,6 @@ bool PlayLoadedSession(CGame& game)
                       effectsLabel(), particleTrianglesPerWindow / fpsFrames);
           }
         }
-        if (statsSeconds % 60 == 0 && FlushCardTraceLog()) lastFrame = _pTimer->GetHighPrecisionTimer();
         fpsFrames = 0;
         peakTicks = 0;
         particleTrianglesPerWindow = 0;
@@ -1329,7 +1329,19 @@ bool PlayLoadedSession(CGame& game)
       lastView = view;
       ++frames;
     }
-    ServiceUsbTraceLog();
+    if (diagnostics && capture && hudFrames > 1) {
+      history[samples++ % historySize] = {
+        frames, frameMs, ps2FrameTicks, totalGameUs, us(mover), us(clip),
+        us(soundEnd - soundStart), us(sectorEnd - sectorStart), us(particleStart - roomStart),
+        us(now - particleStart), RoomTexturePackReads() - startReads, RoomTextureDecodes() - startDecodes,
+        sector ? static_cast<long>(sector->bsc_iInWorld) : -1L
+      };
+      if (slowFrames.Sample(frameMs, (now - sessionStart).GetSeconds())) {
+        ++slowdownEvents;
+        dumpHistory("slowdown");
+        FlushTraceLog("slowdown");
+      }
+    }
   }
   if (frames == 0) throw "no textured frames from the player camera";
   for (unsigned i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) TraceHitch(sections[i], worstHitches[i]);
@@ -1342,7 +1354,10 @@ bool PlayLoadedSession(CGame& game)
     TraceRoom("SSPS2 POOL STATE: requested=%u ready=%u at_session_exit=1",
               poolPrefetchEnabled ? 1u : 0u, ReadyPackedRoomZoneBytes());
   }
-  if (RoomDiagnosticsEnabled()) traceSuppressed();
+  if (RoomDiagnosticsEnabled()) {
+    traceSuppressed();
+    dumpHistory("exit");
+  }
   TraceRoom("SSPS2 PACING END: ticks=%u max=%u timer_drop=%u action_drop=%u deferred=%u",
             sessionTicks, sessionPeak, ps2TimerTicksDropped, ps2ServerTicksDropped, ps2DeferredFrames);
   TraceExitStage("disable_input");

@@ -155,8 +155,6 @@ void SetTraceLogFile(const char* path);
 using TraceLogWriter = bool (*)(const char* data, std::size_t size);
 void SetUsbTraceLogWriter(TraceLogWriter writer);
 bool FlushTraceLog(const char* usbBatch = nullptr);
-bool FlushCardTraceLog();
-void ServiceUsbTraceLog(bool breadcrumb = false);
 unsigned TakeSuppressedTextureReuploads();
 unsigned TakeTextureRecoveries();
 void TraceExitStage(const char* stage);
