@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-12)
 
+**001.85 temple fire.** Disc `SSAM_001.85`, branch `ps2-hatshepsut-001.85`, code `b0cc8b5c41`, SHA-256 `db1f9b9caaa4bfdbcb8862da7e5e3b3fd58439d86553b4db63ddd2aee95c0c27`. The 001.83 hardware log 70A4B3E5 failed at the sector 13 fire allocation. Three assisted runs now pass the pickup, including forced fire failure. [Fix and tests](docs/FIRE_001_85.md)
+
 **001.84 startup confirmation.** Disc `SSAM_001.84`, branch `ps2-hatshepsut-001.84`, code `b340d07c3b`, SHA-256 `e4af2ffd4c6d78c42d642c86b25f0428a4e737e1e7f219cdfe33bbc7c0932ce4`. Installer dry run verified 138,343 sectors. PCSX2 startup screenshots confirmed Slim and Full USB success, timeout off and write failure with no usable media. Both USB files matched the selected modes. Successful card fallback and physical console still unverified. Same gameplay and pack as 001.83.
 
 **001.83 hardware candidate.** Disc `SSAM_001.83`, branch `ps2-hatshepsut-001.83`, code `2ebafdbcd8`, ISO SHA-256 `e2b8700d810c619f205551633818af905f2fa3b2b938318f85d0e97ce3fa23c3`. Use the VM release-001.83/release image. Exact ISO passed PCSX2 startup and exit. Two assisted routes reached sector 7 with all 17 doorway requests served from RAM. [Build and checks](docs/EE_HATSHEPSUT_NOTES.md#memory-and-doorway-texture-pool-00183)
@@ -150,7 +152,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Install SSAM_001.84 on the internal HDD. Press Square and release when SLIM selected appears. Confirm green LOGGING ON with USB, then check git=b340d07c3b in the trace. Check the physical 54 to 21 transition, pool reads and sector 7 pickup with default UV first. Save the Square USB trace before trying changed settings. Earlier build instructions below are historical.
+Install SSAM_001.85 on the internal HDD. Press Square and release when SLIM selected appears. Confirm green LOGGING ON with USB, then check git=b0cc8b5c41 in the trace. Check sector 13 fire animation, pool reads and sector 7 pickup with default UV first. Save the Square USB trace before trying changed settings. Earlier build instructions below are historical.
 
 Install one SSAM_001.82 image at a time. Start with 001.82A (1845d50798) for memory isolation, then use 001.82 (bbefaa7f96) with default FX Lite to check the temple. Select Square at startup. Check the first line for the build revision, pool reclamation before sector 7, switch to 4, firing, and return to loader. Save the USB trace before rebooting.
 
@@ -251,6 +253,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- Codex. Verified 001.85 slot ownership, failure recovery, three assisted routes and clean ISO startup. Physical acceptance pending.
 
 - Codex. Added startup input acknowledgement and first-write status in 001.84. Verified four startup cases with the release ISO.
 
