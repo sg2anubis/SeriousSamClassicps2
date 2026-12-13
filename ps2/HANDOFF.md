@@ -12,7 +12,9 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 - One hypothesis per hardware build, or a runtime switch that tests several on one disc, as in .14.
 - Commit as the existing author (`sg2anubis`); don't change global git config.
 
-## Current state (2026-12-12)
+## Current state (2026-12-13)
+
+**001.87 unified diagnostics.** Disc `SSAM_001.87`, branch `ps2-hatshepsut-001.87`, code `224e825b66`, SHA-256 `1645b3a896d669235a697845fe73f7b68689f7058867d47d17484b99e2b09dfc`. [Test protocol and results](docs/UNIFIED_001_87.md). Square stalled on physical 001.86 while L2 + Square booted. Removed the experimental music preload and added six loading steps. The reported Start black screen remains open.
 
 **001.86 combat pacing and Start.** Disc `SSAM_001.86`, branch `ps2-hatshepsut-001.86`, code `1bc77a015e`, SHA-256 `204cdbcd9e8fb46e93cdf24d63200803b025fbd2ff2a896dd984c4047e3628ee`. PCSX2 showed the Browser after Start in release and assisted negative-health runs. Forced stalls peaked at two ticks with the new settings and six with the original settings. [Controls, results and limitations](docs/PACING_001_86.md)
 
@@ -154,7 +156,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Install SSAM_001.86 on the internal HDD. Use Square for slim USB, check combat speed through 54 and 21, temple flames, pickup and Start after death. Confirm the Browser appears. Save SSPS2LOG.TXT before comparing L2 + Square with original pacing. Earlier instructions below are historical.
+Test SSAM_001.87 on HDD with Square first. Preserve the log before rebooting into another logged run. Compare the same route with logging off, then L2 + Square for original pacing. Record the last startup step on a hang and actual screen after Start.
 
 Install one SSAM_001.82 image at a time. Start with 001.82A (1845d50798) for memory isolation, then use 001.82 (bbefaa7f96) with default FX Lite to check the temple. Select Square at startup. Check the first line for the build revision, pool reclamation before sector 7, switch to 4, firing, and return to loader. Save the USB trace before rebooting.
 
@@ -255,6 +257,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- 2026-12-13 Codex. Built 001.87 and verified both pacing modes, USB frame histories, assisted slowdown and PCSX2 Browser. Real PS2 pending.
 
 - Codex. Verified 001.86 tick budget, assisted route and Browser screenshots. Physical acceptance pending.
 
