@@ -1336,7 +1336,8 @@ bool PlayLoadedSession(CGame& game)
         us(now - particleStart), RoomTexturePackReads() - startReads, RoomTextureDecodes() - startDecodes,
         sector ? static_cast<long>(sector->bsc_iInWorld) : -1L
       };
-      if (slowFrames.Sample(frameMs, (now - sessionStart).GetSeconds())) {
+      // Let the camera transition fill the ring before arming USB saves.
+      if (samples >= historySize && slowFrames.Sample(frameMs, (now - sessionStart).GetSeconds())) {
         ++slowdownEvents;
         dumpHistory("slowdown");
         FlushTraceLog("slowdown");
