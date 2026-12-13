@@ -109,7 +109,10 @@ def convert_v4_texture(name, source, psm):
     if psm not in (0, 2) or width < 32 or height < (64 if psm == 2 else 32):
         raise ValueError(f"{name}: unsupported GS storage dimensions or format")
     bpp = BYTES_PER_TEXEL[psm]
-    storage_bytes = width * height * bpp
+    # gsKit rounds CT16 images this tall and CT32 images taller than
+    # 32 rows to a full 64-pixel page width. The DMA data stays linear.
+    storage_width = max(width, 64) if psm == 2 or height > 32 else width
+    storage_bytes = storage_width * height * bpp
     pixels = bytearray(storage_bytes)
     for y in range(height):
         source_row = y * (src_height // height) * src_width
