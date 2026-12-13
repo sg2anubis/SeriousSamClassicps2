@@ -43,6 +43,7 @@ struct RoomTexture {
 
   float effectTick = -1.0f;
   bool effectUploadPending = false;
+  bool fireFailureLogged = false;
   float mexWidth = 1.0f;
   float mexHeight = 1.0f;
 };
@@ -128,6 +129,7 @@ void EnableRoomDiagnostics(bool verbose);
 bool RoomDiagnosticsVerbose();
 bool RoomDiagnosticsEnabled();
 bool RoomUsedVu1Projection();
+void TrimPackedRoomZone();
 void ReservePackedRoomZone();
 bool StartAsyncPackedRoomZone();
 void PollAsyncPackedRoomZone();
@@ -167,7 +169,7 @@ RoomTexture* FindOrDecodeTexture(const CTFileName& name,
                                  std::vector<std::unique_ptr<RoomTexture>>& materials,
                                  bool preserveAlpha = false);
 RoomTexture* FindRoomFireTexture(CTextureData& source, RoomScene& scene);
-void UpdateRoomFireTexture(RoomTexture& material, CTextureData& source);
+bool UpdateRoomFireTexture(RoomTexture& material, CTextureData& source);
 std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
                                      std::vector<std::unique_ptr<RoomTexture>>& materials,
                                      RoomTextureName textureName, bool deferTextures = false,

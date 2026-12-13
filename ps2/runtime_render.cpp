@@ -342,6 +342,10 @@ public:
     // Reuse the loaded region when it returns to the same sector.
     if (!sector || sector == loadedSector) return;
     dmaKit_wait_fast();
+    if (poolZoneReserved && !poolPrefetchStarted &&
+        (sector->bsc_iInWorld == 21 || sector->bsc_iInWorld == 13)) {
+      TrimPackedRoomZone();
+    }
     scene.models.clear();
     brushes.Reset();
     CEntity* const owner = sector->bsc_pbmBrushMip->bm_pbrBrush->br_penEntity;

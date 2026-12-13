@@ -13,6 +13,7 @@
 #include <Engine/Templates/StaticArray.cpp>
 
 #include "room_render.h"
+#include "fire_pixels.h"
 #include "DataPath.h"
 
 #include <dmaKit.h>
@@ -306,6 +307,14 @@ public:
     if (readyBytes == capacity) async = false;
     TraceRoom("SSPS2 POOL PRESSURE: released=%u B retained=%u B", previous - capacity, capacity);
     return true;
+  }
+
+  void TrimBeforeTemple()
+  {
+    // Keep the front of the door pack. Do not interfere with an active read
+    // or discard a zone that has already been filled by manual prefetch.
+    if (async || pendingBytes || readyBytes) return;
+    while (capacity > 256 * 1024 && ReclaimStaging()) {}
   }
 
   void TracePoolRequests() const
@@ -1161,6 +1170,13 @@ bool ReclaimPackedRoomStaging()
 #endif
 }
 
+void TrimPackedRoomZone()
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  if (activePack) activePack->TrimBeforeTemple();
+#endif
+}
+
 void ReservePackedRoomZone()
 {
 #ifdef SSPS2_USE_ROOM_TEXTURE_PACK
@@ -1574,10 +1590,10 @@ RoomTexture* FindRoomFireTexture(CTextureData& source, RoomScene& scene)
   return FindRoomTexture(source.GetName(), scene.materials, true);
 }
 
-void UpdateRoomFireTexture(RoomTexture& material, CTextureData& source)
+bool UpdateRoomFireTexture(RoomTexture& material, CTextureData& source)
 {
   const auto tick = _pTimer->CurrentTick();
-  if (material.pixels && material.effectTick == tick) return;
+  if (material.pixels && material.effectTick == tick) return true;
 
   auto& texture = material.texture;
   if (!texture.Width) {
@@ -1590,19 +1606,46 @@ void UpdateRoomFireTexture(RoomTexture& material, CTextureData& source)
     TraceRoom("SSPS2 FIRE: animated %s at %ux%u",
               static_cast<const char*>(source.GetName()), texture.Width, texture.Height);
   }
+  const auto skip = [&](const char* stage, unsigned bytes) {
+    if (!material.fireFailureLogged) {
+      const auto heap = mallinfo();
+      TraceRoom("SSPS2 FIRE: skipped %s bytes=%u free=%u top=%u %.96s", stage, bytes,
+                heap.fordblks, heap.keepcost, static_cast<const char*>(source.GetName()));
+      material.fireFailureLogged = true;
+    }
+    return false;
+  };
   if (!material.pixels) {
-    material.pixels.reset(static_cast<u32*>(memalign(128, material.pixelBytes)));
-    if (!material.pixels) throw "could not allocate animated fire texture";
+    material.pixels = fire_pixels::Acquire(material.pixelBytes, [](unsigned bytes) {
+      return static_cast<u32*>(memalign(128, bytes));
+    }, ReclaimPackedRoomStaging);
+    if (!material.pixels) return skip("upload", material.pixelBytes);
     std::memset(material.pixels.get(), 0, material.pixelBytes);
     texture.Mem = material.pixels.get();
+    if (roomDiagnostics && material.effectTick < 0) {
+      TraceRoom("SSPS2 FIRE: upload=%s bytes=%u",
+                material.pixels.get_deleter() == fire_pixels::Release ? "slot" : "heap",
+                material.pixelBytes);
+    }
   } else {
     dmaKit_wait_fast();
   }
 
   auto& effect = *source.td_ptegEffect;
   if (!source.td_pulFrames) {
-    source.td_slFrameSize = texture.Width * texture.Height * sizeof(ULONG);
-    source.td_pulFrames = static_cast<ULONG*>(AllocMemory(source.td_slFrameSize));
+    // FreeMemory uses free on PS2. Avoid fatal AllocMemory for optional FX.
+    const unsigned bytes = texture.Width * texture.Height * sizeof(ULONG);
+    ULONG* frame;
+    do {
+      frame = static_cast<ULONG*>(malloc(bytes));
+    } while (!frame && ReclaimPackedRoomStaging());
+    if (!frame) {
+      material.pixels.reset();
+      texture.Mem = nullptr;
+      return skip("frame", bytes);
+    }
+    source.td_slFrameSize = bytes;
+    source.td_pulFrames = frame;
   }
   if (effect.teg_updTexture.LastUpdateTime() != tick) {
     effect.Animate();
@@ -1617,6 +1660,7 @@ void UpdateRoomFireTexture(RoomTexture& material, CTextureData& source)
   material.uploadSource = "effect";
   material.effectTick = tick;
   material.effectUploadPending = true;
+  return true;
 }
 
 std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransform& transform,
@@ -2201,7 +2245,11 @@ unsigned TextureBytes(const RoomScene& scene)
 void ReleaseUploadedRoomTextures(std::vector<std::unique_ptr<RoomTexture>>& materials, unsigned budget)
 {
   unsigned bytes = 0;
-  for (const auto& material : materials) if (material->pixels) bytes += material->pixelBytes;
+  // Releasing a reserved slot cannot make more heap available.
+  const auto onHeap = [](const RoomTexture& m) {
+    return m.pixels && m.pixels.get_deleter() != fire_pixels::Release;
+  };
+  for (const auto& material : materials) if (onHeap(*material)) bytes += material->pixelBytes;
   if (bytes <= budget) return;
   // Keep recently used copies in EE RAM so that GS evictions need not
   // reopen and decode assets from the much slower disc or host filesystem.
@@ -2211,7 +2259,7 @@ void ReleaseUploadedRoomTextures(std::vector<std::unique_ptr<RoomTexture>>& mate
   while (bytes > budget) {
     RoomTexture* material = nullptr;
     for (const auto& candidate : materials) {
-      if (candidate->pixels && candidate->lastUsed &&
+      if (onHeap(*candidate) && candidate->lastUsed &&
           (!material || candidate->lastUsed < material->lastUsed)) material = candidate.get();
     }
     if (!material) break;

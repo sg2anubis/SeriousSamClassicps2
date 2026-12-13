@@ -412,7 +412,10 @@ void RuntimeModels::AppendModel(CModelObject& model, const CPlacement3D& placeme
         continue;
       }
       auto* const material = batches->front().material;
-      if (fire) UpdateRoomFireTexture(*material, *fire);
+      if (fire && !UpdateRoomFireTexture(*material, *fire)) {
+        start += count;
+        continue;
+      }
       auto batch = batches->end();
       for (INDEX element = start; element < start + count; ++element) {
         if (batch == batches->end() || batch->mesh.size() == ModelVerticesPerBatch) {
