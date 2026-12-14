@@ -211,6 +211,7 @@ public:
     worldName = world.wo_fnmFileName;
     backgroundViewer = world.GetBackgroundViewer();
     if (usePortals && stricmp(worldName, "Levels/01_Hatshepsut.wld") == 0) {
+      hud.PrepareFonts();
       particles.PreloadHatshepsutImpactTextures();
     }
     if (!usePortals || !backgroundViewer) return;
@@ -278,7 +279,6 @@ public:
 
   void ReservePool()
   {
-    hud.PrepareFonts();
     ReservePackedRoomZone();
     poolZoneReserved = true;
   }

@@ -2448,7 +2448,7 @@ void ReleaseUploadedRoomTextures(std::vector<std::unique_ptr<RoomTexture>>& mate
   while (bytes > budget) {
     RoomTexture* material = nullptr;
     for (const auto& candidate : materials) {
-      if (onHeap(*candidate) && candidate->lastUsed &&
+      if (onHeap(*candidate) && !candidate->keepFont && candidate->lastUsed &&
           (!material || candidate->lastUsed < material->lastUsed)) material = candidate.get();
     }
     if (!material) break;

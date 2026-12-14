@@ -123,6 +123,7 @@ void RuntimeHud::PrepareFonts()
   // can erase single-pixel strokes on both the FPS overlay and HUD.
   for (const char* path : {"fonts/Console1.tex", "fonts/Numbers3.tex"}) {
     auto* font = FindOrDecodeTexture(CTFileName(CTString(path)), materials, true);
+    font->keepFont = true;
     TraceRoom("SSPS2 HUD FONT: %s %ux%u", path, unsigned(font->texture.Width), unsigned(font->texture.Height));
   }
 }

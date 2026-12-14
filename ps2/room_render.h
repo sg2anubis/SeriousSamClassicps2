@@ -35,6 +35,7 @@ struct RoomTexture {
   unsigned pixelBytes = 0;
   unsigned lastUsed = 0;
   bool swizzled = false;
+  bool keepFont = false;
   const char* uploadSource = "unknown";
   const char* tracedSource = nullptr;
   u32 tracedVram = 0;
