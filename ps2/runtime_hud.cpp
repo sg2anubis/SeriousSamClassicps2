@@ -117,6 +117,16 @@ void RuntimeHud::Reset()
   materials.clear();
 }
 
+void RuntimeHud::PrepareFonts()
+{
+  // Allocate before room staging fragments the heap. Reducing a font atlas
+  // can erase single-pixel strokes on both the FPS overlay and HUD.
+  for (const char* path : {"fonts/Console1.tex", "fonts/Numbers3.tex"}) {
+    auto* font = FindOrDecodeTexture(CTFileName(CTString(path)), materials, true);
+    TraceRoom("SSPS2 HUD FONT: %s %ux%u", path, unsigned(font->texture.Width), unsigned(font->texture.Height));
+  }
+}
+
 void RuntimeHud::TrimTextures()
 {
   // The GS keeps its resident copies. Keep staging space bounded as weapon

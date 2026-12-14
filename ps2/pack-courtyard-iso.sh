@@ -34,6 +34,9 @@ fi
 if [[ -f $fixture/ROOMTEX.PAK ]]; then
     ln -s -- "$fixture/ROOMTEX.PAK" "$stage/ROOMTEX.PAK"
 fi
+if [[ -f $fixture/ROOMSWZ.PAK ]]; then
+    ln -s -- "$fixture/ROOMSWZ.PAK" "$stage/ROOMSWZ.PAK"
+fi
 if [[ -f $fixture/runtime-world.txt ]]; then
     ln -s -- "$fixture/runtime-world.txt" "$stage/WORLD.TXT"
 fi

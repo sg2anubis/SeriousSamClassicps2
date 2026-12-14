@@ -282,6 +282,44 @@ def hatshepsut_combat_pack(source, archive, output):
     write_pack(output, textures, len(zone), order)
 
 
+def swizzle_offset(x, y, width):
+    block = (y & ~15) * width + (x & ~15) * 2
+    column = (((y & ~3) >> 1) + (y & 1)) & 7
+    lane = (x + (((y + 2) >> 2 & 1) * 4)) & 7
+    return block + column * width * 2 + lane * 4 + ((y >> 1) & 1) + ((x >> 2) & 2)
+
+
+def swizzle_pack(source, output):
+    # Keep offsets, optical-disc alignment, CLUTs and prefetch order identical.
+    # A distinct magic prevents a conventional reader accepting permuted pixels.
+    data = bytearray(source.read_bytes())
+    magic, version, count = PACK_HEADER.unpack_from(data)
+    if (magic, version) != (b"TEX1", 2) or not 0 < count <= 512:
+        raise ValueError("Expected a version 2 linear pack")
+    data[:4] = b"SWZ1"
+    offsets = [swizzle_offset(x, y, 128) for y in range(128) for x in range(128)]
+    if sorted(offsets) != list(range(16384)):
+        raise ValueError("Invalid swizzle permutation")
+    converted = 0
+    end = align_sector(20 + count * ENTRY.size)
+    records = [ENTRY.unpack_from(data, 20 + i * ENTRY.size) for i in range(count)]
+    for name, w, h, psm, _, _, _, size, clut, start in sorted(records, key=lambda r: r[-1]):
+        if start < end or start % SECTOR or start + size + clut > len(data):
+            raise ValueError("Invalid texture range")
+        end = start + size + clut
+        if (w, h, psm) == (128, 128, 19):
+            if (size, clut) != (16384, 1024):
+                raise ValueError("Invalid T8 allocation")
+            for target, value in zip(offsets, data[start:start + size]):
+                data[start + target] = value
+            converted += 1
+    if not converted:
+        raise ValueError("No eligible textures")
+    with output.open("xb") as stream:
+        stream.write(data)
+    print(f"Prepared {converted} CT32 uploads")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
@@ -293,7 +331,13 @@ if __name__ == "__main__":
                         help="Convert a static version 4 texture to 128x128 ct16 or ct32 and include it in the zone")
     parser.add_argument("--hatshepsut-door", action="store_true", help="Reorder 001.82 pack for the temple route")
     parser.add_argument("--hatshepsut-combat", action="store_true", help="Repack 001.88 for the temple and combat")
+    parser.add_argument("--swizzle", action="store_true", help="Create ROOMSWZ.PAK from ROOMTEX.PAK")
     args = parser.parse_args()
+    if args.swizzle:
+        if args.gro or args.hatshepsut_combat or args.hatshepsut_door or args.pool_manifest or args.add_texture:
+            parser.error("--swizzle requires a linear pack only")
+        swizzle_pack(args.capture, args.output)
+        raise SystemExit
     if args.hatshepsut_combat:
         if not args.gro or args.hatshepsut_door or args.pool_manifest or args.add_texture:
             parser.error("--hatshepsut-combat requires --gro only")

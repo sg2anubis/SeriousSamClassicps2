@@ -34,6 +34,7 @@ struct RoomTexture {
   bool shadeDetail = false;
   unsigned pixelBytes = 0;
   unsigned lastUsed = 0;
+  bool swizzled = false;
   const char* uploadSource = "unknown";
   const char* tracedSource = nullptr;
   u32 tracedVram = 0;
@@ -157,6 +158,8 @@ void SetUsbTraceLogWriter(TraceLogWriter writer);
 bool EnableAsyncTrace();
 void ServiceTraceLog();
 void TraceLogSummary();
+extern bool ps2Swizzle;
+void TraceUploadSummary();
 // A null reason drains the worker and writes synchronously at startup or exit.
 bool FlushTraceLog(const char* usbBatch = nullptr);
 unsigned TakeSuppressedTextureReuploads();

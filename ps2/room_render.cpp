@@ -65,6 +65,14 @@ struct SVramBlock {
 
 extern "C" SVramBlock* __head;
 
+bool ps2Swizzle = true;
+static unsigned fastUploads, linearUploads, alignedUploads, reducedUploads, bindUs, packetFallbacks;
+void TraceUploadSummary()
+{
+  TraceRoom("SSPS2 UPLOAD END: fast=%u linear=%u aligned8k=%u reduced=%u fallback=%u bind_us=%u",
+            fastUploads, linearUploads, alignedUploads, reducedUploads, packetFallbacks, bindUs);
+}
+
 bool ps2SerializePackedZoneReads = false;
 bool ps2DoorChunkPriority = false;
 bool ps2TraceDoorwayPack = false;
@@ -155,6 +163,15 @@ unsigned TextureMicroseconds(const CTimerValue& start)
   return static_cast<unsigned>((_pTimer->GetHighPrecisionTimer() - start).GetSeconds() * 1000000.0 + 0.5);
 }
 
+// Inverse lookup for the linear downsampler when a packed T8 copy must shrink.
+unsigned SwizzleOffset(unsigned x, unsigned y)
+{
+  const unsigned block = (y & ~15u) * 128 + (x & ~15u) * 2;
+  const unsigned row = (((y & ~3u) >> 1) + (y & 1)) & 7;
+  const unsigned lane = (x + (((y + 2) >> 2 & 1) * 4)) & 7;
+  return block + row * 256 + lane * 4 + ((y >> 1) & 1) + ((x >> 2) & 2);
+}
+
 #ifdef SSPS2_USE_ROOM_TEXTURE_PACK
 struct PackedRoomTexture {
   char name[128];
@@ -172,12 +189,20 @@ public:
     constexpr u32 maxEntries = 512;
     char path[512];
     const char* executable = _fnmApplicationPath;
-    const char* name = PS2IsDiscPath(executable) ? "ROOMTEX.PAK;1" : "ROOMTEX.PAK";
+    const bool disc = PS2IsDiscPath(executable);
+    const char* name = ps2Swizzle ? (disc ? "ROOMSWZ.PAK;1" : "ROOMSWZ.PAK")
+                                  : (disc ? "ROOMTEX.PAK;1" : "ROOMTEX.PAK");
     if (!PS2BuildDataPath(executable, name, path, sizeof(path))) return;
     descriptor = open(path, O_RDONLY);
+    if (descriptor < 0 && ps2Swizzle) {
+      ps2Swizzle = false;
+      TraceRoom("SSPS2 UPLOAD: missing swizzled pack, using linear");
+      if (!PS2BuildDataPath(executable, disc ? "ROOMTEX.PAK;1" : "ROOMTEX.PAK", path, sizeof(path))) return;
+      descriptor = open(path, O_RDONLY);
+    }
     if (descriptor < 0) return;
     u32 header[3];
-    if (!ReadAll(header, sizeof(header)) || header[0] != 0x31584554u
+    if (!ReadAll(header, sizeof(header)) || header[0] != (ps2Swizzle ? 0x315a5753u : 0x31584554u)
         || (header[1] != 1 && header[1] != 2) || !header[2] || header[2] > maxEntries) return;
     if (header[1] == 2 && !ReadAll(zoneRange, sizeof(zoneRange))) return;
     entries.resize(header[2]);
@@ -234,7 +259,7 @@ public:
     if (!capacity || !PS2IsDiscPath(_fnmApplicationPath)
         || zoneRange[0] % sectorBytes || capacity % sectorBytes) return false;
     sceCdlFILE file{};
-    if (!sceCdInit(SCECdINIT) || !sceCdSearchFile(&file, "\\ROOMTEX.PAK;1")
+    if (!sceCdInit(SCECdINIT) || !sceCdSearchFile(&file, ps2Swizzle ? "\\ROOMSWZ.PAK;1" : "\\ROOMTEX.PAK;1")
         || zoneRange[0] > file.size || capacity > file.size - zoneRange[0]) return false;
     zoneLba = file.lsn + zoneRange[0] / sectorBytes;
     readyBytes = 0;
@@ -376,6 +401,7 @@ public:
     readFromDisc = false;
     const char* origin = "zone";
     unsigned ioUs = 0;
+    const bool swizzled = ps2Swizzle && entry->psm == GS_PSM_T8 && entry->width == 128 && entry->height == 128;
     unsigned width = entry->width, height = entry->height, texels = entry->texels;
     auto* held = std::find_if(std::begin(approach), std::end(approach),
         [&](const ApproachEntry& item) { return item.pixels && item.index == index; });
@@ -427,7 +453,8 @@ public:
           const unsigned row = y * (entry->height / height) * entry->width;
           for (unsigned x = 0; x < width; ++x) {
             const unsigned pos = row + x * (entry->width / width);
-            std::memcpy(output + (y * width + x) * stride, input + pos * stride, stride);
+            const unsigned offset = swizzled ? SwizzleOffset(pos % 128, pos / 128) : pos * stride;
+            std::memcpy(output + (y * width + x) * stride, input + offset, stride);
           }
         }
         if (paletteBytes) std::memcpy(output + texels, input + entry->texels, paletteBytes);
@@ -450,6 +477,8 @@ public:
                 index + 1, entry->psm, size, ioUs, origin, entry->name);
     }
 
+    material.swizzled = swizzled && width == 128 && height == 128;
+    if (swizzled && !material.swizzled) ++reducedUploads;
     material.uploadSource = readFromDisc ? "pack" : origin;
     material.pixelBytes = texels + paletteBytes;
     material.mexWidth = entry->mexWidth;
@@ -662,6 +691,7 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
     material.texture.PSM = GS_PSM_CT32;
     material.texture.Clut = nullptr;
   }
+  material.swizzled = false;
   material.uploadSource = "decode";
   ++textureDecodes;
   if (roomDiagnostics && roomTraceSector == 7) {
@@ -1639,6 +1669,9 @@ RoomGraphics InitRoomGraphics(int oneshotBytes, int persistentBytes)
 #ifdef SSPS2_VU1_BUFFER_TEST
   courtyard_librw::ReservePressureTexture(gs);
 #endif
+  // Align the free pool once. Do not realign individual live gsKit blocks.
+  gs->CurrentPointer = (gs->CurrentPointer + 8191u) & ~8191u;
+  gs->PrimFogEnable = GS_SETTING_OFF;
   gsKit_TexManager_init(gs);
   gsKit_TexManager_setmode(gs, ETM_INLINE);
   return context;
@@ -1955,6 +1988,25 @@ bool IsPaletteTexture(const GSTEXTURE& texture)
   return texture.PSM == GS_PSM_T8 || texture.PSM == GS_PSM_T4;
 }
 
+// gsKit owns residency, CLUTs, GIF tags and DMA references. Rewrite only the
+// matching host-to-local transfer in the not-yet-submitted inline packet.
+// The payload size is unchanged and TEX0 continues to use PSMT8.
+bool SetUploadFormat(u64* begin, u64* end, const GSTEXTURE& tex)
+{
+  const auto first = reinterpret_cast<std::uintptr_t>(begin);
+  const auto last = reinterpret_cast<std::uintptr_t>(end);
+  if (last < first || last - first > 1024 || (last - first) % 16) return false;
+  for (auto* q = begin; end - q >= 8; q += 2) {
+    if (q[1] != GS_BITBLTBUF || q[3] != GS_TRXPOS || q[5] != GS_TRXREG || q[7] != GS_TRXDIR
+        || q[4] != GS_SETREG_TRXREG(128, 128) || q[6] != 0
+        || ((q[0] >> 56) & 63) != GS_PSM_T8 || ((q[0] >> 32) & 0x3fff) != tex.Vram / 256) continue;
+    q[0] = GS_SETREG_BITBLTBUF(0, 0, 0, tex.Vram / 256, 1, GS_PSM_CT32);
+    q[4] = GS_SETREG_TRXREG(64, 64);
+    return true;
+  }
+  return false;
+}
+
 bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
 {
   auto& texture = material.texture;
@@ -1991,7 +2043,33 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
               roomFrame, static_cast<long>(roomTraceSector), static_cast<const char*>(material.filename));
   }
   const auto start = timeRoomTextures ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
+  auto* packet = static_cast<u64*>(gs->CurQueue->pool_cur);
+  const bool eligible = texture.PSM == GS_PSM_T8 && texture.Width == 128 && texture.Height == 128;
+  const auto uploadStart = roomDiagnostics && eligible ? GetTimerSystemTime() : 0;
   const bool uploaded = gsKit_TexManager_bind(gs, &texture) != 0;
+  if (uploaded && eligible) {
+    if (material.swizzled && SetUploadFormat(packet, static_cast<u64*>(gs->CurQueue->pool_cur), texture)) {
+      ++fastUploads;
+    } else {
+      if (material.swizzled) {
+        // Unexpected gsKit layout. Restore linear indices before DMA.
+        if (!texture.Mem) throw "swizzled texture upload has no source";
+        auto* dst = reinterpret_cast<u8*>(texture.Mem);
+        auto* tmp = reinterpret_cast<u8*>(&scratch);
+        std::memcpy(tmp, dst, 16384);
+        for (unsigned i = 0; i < 16384; ++i) dst[i] = tmp[SwizzleOffset(i % 128, i / 128)];
+        SyncDCache(dst, dst + 16384);
+        material.swizzled = false;
+        ++packetFallbacks;
+      }
+      ++linearUploads;
+    }
+    if (!(texture.Vram & 8191)) ++alignedUploads;
+    if (roomDiagnostics) {
+      bindUs += ElapsedUs(uploadStart);
+      if (fastUploads + linearUploads == 1) TraceRoom("SSPS2 FIRST UPLOAD: fast=%u linear=%u", fastUploads, linearUploads);
+    }
+  }
   if (timeRoomTextures) {
     roomTextureTiming.bindUs += TextureMicroseconds(start);
     roomTextureTiming.uploads += uploaded;

@@ -278,6 +278,7 @@ public:
 
   void ReservePool()
   {
+    hud.PrepareFonts();
     ReservePackedRoomZone();
     poolZoneReserved = true;
   }
@@ -1377,6 +1378,7 @@ bool PlayLoadedSession(CGame& game)
   if (RoomDiagnosticsEnabled()) {
     traceSuppressed();
     dumpHistory("exit");
+    TraceUploadSummary();
     TraceRoom("SSPS2 CHAMBER: frames=%u reads=%u decodes=%u", chamberFrames, chamberReads, chamberDecodes);
     TraceRoom("SSPS2 AUDIO END: peak_sfx=%u limited_mixes=%u skipped_segments=%u cached=%ld B",
               ps2PeakEffects, ps2LimitedMixes, ps2SkippedEffects, long(CSoundData::CachedPS2PCMBytes()));

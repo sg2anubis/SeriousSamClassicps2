@@ -26,6 +26,7 @@ public:
   ~RuntimeHud();
 
   void Reset();
+  void PrepareFonts();
   void TrimTextures();
   unsigned Draw(const RuntimeHudView& view);
 

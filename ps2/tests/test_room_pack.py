@@ -48,6 +48,26 @@ class RoomPackTest(unittest.TestCase):
         self.assertEqual(data[:16384], bytes(16384))
         self.assertEqual(data[16384:16388], bytes([248, 0, 0, 128]))
 
+    def test_swizzle(self):
+        source = bytes((x * 13 + y * 19) % 256 for y in range(128) for x in range(128))
+        clut = bytes(range(256)) * 4
+        records = [(b"tile.tex", (128, 128, 19, 0, 128, 128, 16384, 1024), source + clut),
+                   texture("solid.tex", 32, 32, 0)]
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = (Path(tmp) / name for name in ("normal", "fast"))
+            pack["write_pack"](a, records, 1)
+            pack["swizzle_pack"](a, b)
+            before, after = a.read_bytes(), b.read_bytes()
+            self.assertEqual(after[:4], b"SWZ1")
+            self.assertEqual(after[4:2048], before[4:2048])
+            self.assertEqual(after[2048+16384:], before[2048+16384:])
+            self.assertNotEqual(before, after)
+            restored = bytes(after[2048 + pack["swizzle_offset"](x, y, 128)]
+                             for y in range(128) for x in range(128))
+            self.assertEqual(restored, source)
+            with self.assertRaises(ValueError):
+                pack["swizzle_pack"](b, Path(tmp) / "twice")
+
     def test_ids_and_zone(self):
         records = [texture("a.tex", 32, 64, 2), texture("b.tex", 32, 32, 0)]
         with tempfile.TemporaryDirectory() as tmp:
