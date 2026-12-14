@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-13)
 
+**001.89A upload comparison.** Disc `SSAM_002.89`, branch `ps2-hatshepsut-001.89a`, code `52a2630c98`, SHA-256 `d209b07205548bbee13e7150d8d4f3ad8dfebeb185a93c623294b3b8edfd1995`. [Tests and repack instructions](docs/UPLOAD_001_89A.md). Use ROOMTEX.PAK from 001.89 and matching ROOMSWZ.PAK. The numeric ID permits side-by-side installs. The modes share audio, pacing, HUD font retention, VRAM pool alignment and async logging.
+
 **001.89 temple and combat.** Disc `SSAM_001.89`, branch `ps2-hatshepsut-001.89`, code `5022f78d70`, SHA-256 `c386e1b3045dfeb031813cbfffdc9a51288754c7b5f79960154abbb16784bf2e`. [Build and test notes](docs/COMBAT_001_89.md). Use the matching 158-entry ROOMTEX.PAK. On 001.88 hardware ASYNC logged 6 us main-thread submissions and no drops. Retain that logger. 001.89 budgets effects, preloads optional PCM, stages cache eviction, repacks the doorway and sector 7, and lights sector 24. Start handoff unchanged.
 
 **001.88 USB logging comparison.** Disc `SSAM_001.88`, branch `ps2-hatshepsut-001.88`, code `d54f73e5e2`, SHA-256 `1ea4fcbdc6feaf2019225690cb8c773ad40f423292ebd3548c6ca2a91c166f09`. [Controls, timings and testing](docs/LOGGER_001_88.md). 001.87 hardware reached sector 7, logged four slowdown saves and reached exec_osd but Start still showed black. The worst final chamber hitch spent 591 ms in room processing. This disc isolates USB scheduling.
@@ -160,7 +162,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Test SSAM_001.89 with Square and FX Lite. Check combat audio, door floor, ivy and sky, sector 7 enemy wave, pickup and Start. Archive SSAM/SSPS2LOG.TXT before a comparison with R2 + Square (original audio). Check CHAMBER reads and decodes plus room and sound timings. Assisted emulation still shows an entry hitch with packed reads. Physical test pending.
+Test 001.89A with Square then Circle + Square. Save SSAM/SSPS2LOG.TXT separately before the next logged boot. Compare actual room/frame times, UPLOAD END counters and visual fidelity on real hardware. Check the FPS font and Start handoff. The EE bind timer alone cannot establish GS throughput.
 
 Install one SSAM_001.82 image at a time. Start with 001.82A (1845d50798) for memory isolation, then use 001.82 (bbefaa7f96) with default FX Lite to check the temple. Select Square at startup. Check the first line for the build revision, pool reclamation before sector 7, switch to 4, firing, and return to loader. Save the USB trace before rebooting.
 
@@ -261,6 +263,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- 2026-12-13 Codex. Built 001.89A with both upload formats. Verified the pack round trip, installer plan and Windows checksum. Hardware comparison pending.
 
 - 2026-12-13 Codex. Verified both release audio modes and ISO. On two instrumented PCSX2 routes the 506 KiB zone covered all 17 door requests and the final chamber logged zero fallback decodes through pickup.
 
