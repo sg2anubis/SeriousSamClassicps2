@@ -753,6 +753,33 @@ loopEnd:
 
 
 // mixes one sound to destination buffer
+#ifdef PLATFORM_PS2
+// A quiet effect can become audible again. Advance its actual playhead,
+// including pitch, delay and loop boundaries, without fetching PCM.
+void AdvancePS2Effect(CSoundObject& so)
+{
+  const auto& sd = *so.so_pCsdLink;
+  if (!sd.sd_pswBuffer || sd.sd_slBufferSampleSize <= 0) return;
+  const FLOAT seconds = FLOAT(slMixerBufferSize) / slMixerBufferSampleRate;
+  so.so_fDelayed += seconds;
+  if (so.so_fDelayed < so.so_sp.sp_fDelay) return;
+  so.so_fDelayed = 9999.9999f;
+  const FLOAT step = seconds * sd.sd_wfeFormat.nSamplesPerSec * so.so_sp.sp_fPitchShift;
+  so.so_fLeftOffset += step;
+  so.so_fRightOffset += step;
+  const FLOAT end = FLOAT(sd.sd_slBufferSampleSize);
+  if (so.so_slFlags & SOF_LOOP) {
+    while (so.so_fLeftOffset >= end) so.so_fLeftOffset -= end;
+    while (so.so_fRightOffset >= end) so.so_fRightOffset -= end;
+  } else if (Max(so.so_fLeftOffset, so.so_fRightOffset) >= end - 1) {
+    so.so_slFlags &= ~SOF_PLAY;
+    so.so_fDelayed = so.so_sp.sp_fDelay = 0;
+  }
+  so.so_swLastLeftSample = so.so_swLastRightSample = 0;
+  so.so_fLastLeftVolume = so.so_fLastRightVolume = 0;
+}
+#endif
+
 void MixSound( CSoundObject *pso)
 {
   psd = pso->so_pCsdLink;

@@ -24,6 +24,7 @@
 #include <Engine/World/WorldRayCasting.h>
 
 #include "runtime_render.h"
+#include <Engine/Sound/PS2VoiceBudget.h>
 #include "runtime_models.h"
 #include "runtime_particles.h"
 #include "runtime_hud.h"
@@ -66,7 +67,7 @@ extern unsigned ps2ServerCappedFrames;
 extern unsigned ps2ServerTicksDropped;
 extern INDEX ps2ServerActionsThisFrame;
 extern bool ps2ServerFrameAlreadyCapped;
-bool ps2PrewarmExtraSounds = false;
+bool ps2CombatAudio = true;
 unsigned ps2GameHitchThresholdUs = 200000;
 
 namespace {
@@ -732,11 +733,11 @@ static void PreloadHatshepsutAssets(const CWorld& world)
     "Sounds/Player/Info.wav",
     "Sounds/Items/HealthSmall.wav",
   };
-  const auto load = [](const char* path) {
+  const auto load = [](const char* path, bool optional = false) {
     bool loaded = false;
     try {
       auto* sound = _pSoundStock->Obtain_t(CTFileName(CTString(path)));
-      loaded = sound->LoadPS2PCM();
+      loaded = sound->LoadPS2PCM(optional);
       _pSoundStock->Release(sound);
     } catch (const char* error) {
       TraceRoom("SSPS2 PREWARM: %s: %s", path, error);
@@ -747,27 +748,36 @@ static void PreloadHatshepsutAssets(const CWorld& world)
   for (const auto* path : openingSounds) loaded += load(path);
   TraceRoom("SSPS2 PREWARM: %u/%u opening sounds ready", loaded,
             static_cast<unsigned>(sizeof(openingSounds) / sizeof(openingSounds[0])));
-  if (!ps2PrewarmExtraSounds) return;
+  const long beforeExtra = CSoundData::CachedPS2PCMBytes();
+  TraceRoom("SSPS2 AUDIO: cap=%u opening_pcm=%ld B", ps2LimitEffects ? PS2VoiceBudget::Limit : 0u, beforeExtra);
+  if (!ps2CombatAudio) return;
   constexpr const char* extraSounds[] = {
+    "Models/Enemies/Eyeman/Sounds/Sight.wav",
+    "Models/Enemies/Eyeman/Sounds/Punch.wav",
+    "Models/Enemies/Eyeman/Sounds/Idle.wav",
+    "Sounds/Player/WoundWeak.wav",
+    "Sounds/Items/Weapon.wav",
     "Sounds/Player/Jump.wav",
     "Sounds/Player/Land.wav",
-    "Sounds/Items/Weapon.wav",
-    "Models/Enemies/Eyeman/Sounds/Idle.wav",
-    "Models/Enemies/Eyeman/Sounds/Sight.wav",
     "Models/Enemies/Eyeman/Sounds/Mumble.wav",
-    "Models/Enemies/Eyeman/Sounds/Punch.wav",
-    "Sounds/Player/WoundWeak.wav",
   };
   loaded = 0;
-  for (const auto* path : extraSounds) loaded += load(path);
-  TraceRoom("SSPS2 PREWARM: %u/%u extra sounds ready", loaded,
-            static_cast<unsigned>(sizeof(extraSounds) / sizeof(extraSounds[0])));
+  for (const auto* path : extraSounds) loaded += load(path, true);
+  const long after = CSoundData::CachedPS2PCMBytes();
+  TraceRoom("SSPS2 PREWARM: %u/%u extra sounds ready, added=%ld B cached=%ld B",
+            loaded, static_cast<unsigned>(sizeof(extraSounds) / sizeof(extraSounds[0])), after - beforeExtra, after);
+}
+
+static bool IsDarkAmbient(COLOR ambient)
+{
+  // Engine colors are RRGGBBAA. Ignore the low alpha byte.
+  return (ambient & 0xe0e0e000u) == 0;
 }
 
 static bool TempleInterior(INDEX sector)
 {
   switch (sector) {
-    case 7: case 9: case 13: case 17: case 21:
+    case 7: case 9: case 13: case 17: case 21: case 24:
     case 33: case 36: case 39: case 53: return true;
     default: return false;
   }
@@ -784,6 +794,8 @@ bool PlayLoadedSession(CGame& game)
   SE_LoadDefaultFonts();
   _pInput->EnableInput(static_cast<HWND>(nullptr));
   if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
+  ps2LimitEffects = ps2CombatAudio;
+  ps2PeakEffects = ps2SkippedEffects = ps2LimitedMixes = 0;
   PreloadHatshepsutAssets(_pNetwork->ga_World);
   scr_printf("  6/6  Starting graphics...\n");
   RuntimeSectorRenderer renderer(true);
@@ -815,6 +827,7 @@ bool PlayLoadedSession(CGame& game)
   long health = 0;
   long kills = 0;
   INDEX previousSector = -1;
+  unsigned chamberFrames = 0, chamberReads = 0, chamberDecodes = 0;
   CPlacement3D lastView;
   if (!game.gm_lpLocalPlayers[0].lp_pplsPlayerSource) throw "the game has no local player input source";
   const auto effectsLabel = [] { return ps2ReducedParticles ? "FX LITE" : "FX FULL"; };
@@ -1135,7 +1148,7 @@ bool PlayLoadedSession(CGame& game)
     const bool sampleLighting = RoomDiagnosticsEnabled() && sector
         && (sector->bsc_iInWorld != previousSector || effectsChanged);
     const bool unlitTemple = profileHatshepsut && ps2ReducedParticles && sector
-        && sector->bsc_colAmbient == 0 && TempleInterior(sector->bsc_iInWorld);
+        && IsDarkAmbient(sector->bsc_colAmbient) && TempleInterior(sector->bsc_iInWorld);
     BeginRoomFrame(sector ? sector->bsc_iInWorld : -1, sampleLighting, unlitTemple);
     renderer.BeginFrame(world.wo_colBackground);
     unsigned throughPortal, background, modelTriangles, brushTriangles;
@@ -1286,6 +1299,11 @@ bool PlayLoadedSession(CGame& game)
                   RoomTexturePackReads() - startReads, RoomTextureDecodes() - startDecodes, approachWorstUs);
         ClearSector33Prewarm();
       }
+      if (sector && sector->bsc_iInWorld == 7) {
+        ++chamberFrames;
+        chamberReads += RoomTexturePackReads() - startReads;
+        chamberDecodes += RoomTextureDecodes() - startDecodes;
+      }
       auto& worst = worstHitches[z > -300 ? 0 : z > -324 ? 1 : z > -398 ? 2 : 3];
       if (hitch.total > worst.total) {
         hitch.frame = frames;
@@ -1359,6 +1377,9 @@ bool PlayLoadedSession(CGame& game)
   if (RoomDiagnosticsEnabled()) {
     traceSuppressed();
     dumpHistory("exit");
+    TraceRoom("SSPS2 CHAMBER: frames=%u reads=%u decodes=%u", chamberFrames, chamberReads, chamberDecodes);
+    TraceRoom("SSPS2 AUDIO END: peak_sfx=%u limited_mixes=%u skipped_segments=%u cached=%ld B",
+              ps2PeakEffects, ps2LimitedMixes, ps2SkippedEffects, long(CSoundData::CachedPS2PCMBytes()));
   }
   TraceRoom("SSPS2 PACING END: ticks=%u max=%u timer_drop=%u action_drop=%u deferred=%u",
             sessionTicks, sessionPeak, ps2TimerTicksDropped, ps2ServerTicksDropped, ps2DeferredFrames);

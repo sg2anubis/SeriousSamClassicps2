@@ -60,7 +60,7 @@ static voidpf AllocateZipMemoryPS2(voidpf, uInt items, uInt size)
   if (memory) return memory;
   // An inactive PCM cache entry is still holding a heap allocation.
   // Let the original zlib caller handle failure if a retry cannot fit.
-  if (CSoundData::ReleaseIdlePS2PCM()) {
+  while (CSoundData::ReleaseIdlePS2PCM()) {
     sio_puts("SSPS2 ZIP MEMORY: released idle PCM buffers before retrying");
     memory = calloc(items, size);
     if (memory) return memory;

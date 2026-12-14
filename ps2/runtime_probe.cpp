@@ -52,15 +52,16 @@ constexpr bool PlayByDefault = false;
 
 RoomVideoMode ReadStartupVideoMode(bool discBoot)
 {
-  scr_printf("Serious Sam PS2 001.88\n"
+  scr_printf("Serious Sam PS2 001.89\n"
              "L1: half-res interlaced    R1: 480p (compatible input)\n"
              "X or no button: standard interlaced\n");
-  if (discBoot) scr_printf("Square: ASYNC USB    Triangle + Square: SYNC USB\nSaves on slowdowns and exit\nHold L2 with selection for original pacing\n");
+  if (discBoot) scr_printf("Square: ASYNC USB    Triangle + Square: SYNC USB\nHold R2 with selection for original audio\nHold L2 with selection for original pacing\n");
   TraceRoom("SSPS2 VIDEO: waiting for startup selection");
   RoomVideoMode video = RoomVideoMode::Standard;
   for (int i = 0; i < 100; ++i) {
     const auto pad = PS2ReadPad(0);
     ps2CombatPacing = !pad.Pressed(PS2L2);
+    ps2CombatAudio = !pad.Pressed(PS2R2);
     if (pad.Pressed(PS2L1)) video = RoomVideoMode::HalfResolution;
     else if (pad.Pressed(PS2R1)) video = RoomVideoMode::Progressive480;
     if (discBoot && pad.Pressed(PS2Square)) {
@@ -68,6 +69,7 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
       const char* mode = requestAsync ? "ASYNC" : "SYNC";
       scr_printf("\n  %s selected. Release buttons now.\n  Checking USB...\n", mode);
       scr_printf("  Combat pacing: %s\n", ps2CombatPacing ? "2 ticks" : "original");
+      scr_printf("  Audio: %s\n", ps2CombatAudio ? "8 effects + music" : "original");
       EnableRoomDiagnostics(false);
       TraceRoom("SSPS2 DIAGNOSTICS: mode=unified pacing=%s", ps2CombatPacing ? "limited" : "original");
       const auto destination = StartUsbTrace();

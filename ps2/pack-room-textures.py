@@ -192,6 +192,96 @@ def hatshepsut_door_pack(source, archive, output):
     write_pack(output, textures, len(zone), order)
 
 
+def indexed_door_texture(record):
+    """Quantize 128x128 direct color, retaining the GS alpha-test split."""
+    from collections import Counter
+    name, info, data = record
+    w, h, psm, _, mw, mh, _, _ = info
+    if (w, h) != (128, 128) or psm not in (0, 2):
+        raise ValueError(f"Unexpected door texture {name!r}")
+    if psm == 0:
+        pixels = list(struct.iter_unpack("4B", data))
+    else:
+        pixels = [((v & 31) << 3, (v >> 5 & 31) << 3, (v >> 10 & 31) << 3, 128)
+                  for v, in struct.iter_unpack("<H", data)]
+    counts = Counter(pixels)
+    # Keep clear, translucent and opaque texels distinct. Never average
+    # across the GS AREF=64 boundary, even for low-frequency edge colors.
+    groups = {}
+    for color in counts:
+        a = color[3]
+        groups.setdefault((a == 0, a >= 64, a == 128), []).append(color)
+
+    def box(colors):
+        weight = sum(counts[c] for c in colors)
+        spans = [max(channel) - min(channel) for channel in zip(*colors)]
+        spans[3] *= 2
+        return max(spans) * weight, weight, spans.index(max(spans)), colors
+
+    boxes = [box(group) for group in groups.values()]
+    while len(boxes) < 256:
+        pos = max(range(len(boxes)), key=lambda i: boxes[i][0])
+        score, weight, axis, colors = boxes[pos]
+        if not score:
+            break
+        colors.sort(key=lambda c: c[axis])
+        left = 0
+        for split in range(1, len(colors)):
+            left += counts[colors[split - 1]]
+            if left * 2 >= weight:
+                break
+        boxes[pos] = box(colors[:split])
+        boxes.append(box(colors[split:]))
+    indices, palette = {}, bytearray(1024)
+    for i, (_, weight, _, colors) in enumerate(boxes):
+        slot = (i & ~24) | ((i & 8) << 1) | ((i & 16) >> 1)
+        for k in range(4):
+            palette[slot * 4 + k] = (sum(c[k] * counts[c] for c in colors) + weight // 2) // weight
+        for c in colors:
+            indices[c] = i
+    return name, (w, h, 19, 0, mw, mh, w * h, 1024), bytes(indices[c] for c in pixels) + palette
+
+
+def hatshepsut_combat_pack(source, archive, output):
+    import hashlib
+    if hashlib.sha256(source.read_bytes()).hexdigest() != "a6b0f57e76f853345747958080986ca7b2f46f6f8040450c381da12a70d6b330":
+        raise ValueError("Expected the 001.83 to 001.88 Hatshepsut pack")
+    textures = read_pack(source)
+    # One-based IDs, in sector 24 request order followed by the pool misses
+    # from the 001.88 PS2 trace. Preserve the original prewarm table IDs.
+    for key in (4, 15, 17, 20, 21, 22, 3, 99, 1, 8, 18, 113):
+        textures[key - 1] = indexed_door_texture(textures[key - 1])
+    zone = [key - 1 for key in (27, 11, 12, 21, 20, 22, 17, 16, 8, 25, 19, 13, 23, 15, 9, 1,
+                                 4, 26, 10, 24, 18, 14, 3, 123, 40, 99, 106, 102, 113, 124)]
+    if sum(align_sector(len(textures[i][2])) for i in zone) > 512 * 1024:
+        raise ValueError("Doorway set exceeds 512 KiB")
+    # Combat effects and model surfaces may request different GS formats.
+    combat = [
+        "Models/Enemies/Eyeman/Eyeman4.tex", "Models/Enemies/Eyeman/Eyeman5.tex",
+        "Models/Enemies/Headman/Firecracker.tex", "Models/Enemies/Headman/FirecrackerHead.tex",
+        "Models/Enemies/Headman/Chainsaw.tex", "Models/Items/Armor/Armor_50.tex",
+        "Models/LightSources/FireHolder14/FireHolder.tex", "Textures/Effects/Effect01/EffectBase.tex",
+        "Textures/Effects/Particles/PlayerParticles.tex",
+        "Models/Effects/BloodOnTheWall01/BloodSpill02.tex",
+        "Models/Effects/BloodOnTheWall01/BloodSpill05.tex",
+        "Models/Effects/BloodOnTheWall01/BloodSpill06.tex",
+    ]
+    requests = [fmt + ":" + name for fmt in ("ct16", "ct32") for name in combat]
+    # Sector 7 approach, supplies, view model and HUD from the pickup test.
+    requests.extend([
+        "ct16:Textures/Levels/KarnakAproaching/Doors002.tex",
+        "ct16:Models/Effects/LightBeam03/LightBeam.tex",
+        "ct16:Models/Items/Ammo/Shells/Shells.tex",
+        "ct32:Textures/Interface/AmShells.tex",
+        "ct16:Models/Weapons/SingleShotgun/Barrels.tex",
+        "ct16:Models/Weapons/SingleShotgun/Handle.tex",
+        "ct32:Textures/Interface/WSingleShotgun.tex",
+    ])
+    textures.extend(add_zone_textures(textures, archive, requests))
+    order = zone + [i for i in range(len(textures)) if i not in zone]
+    write_pack(output, textures, len(zone), order)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
@@ -202,7 +292,13 @@ if __name__ == "__main__":
     parser.add_argument("--add-texture", action="append", default=[], metavar="FORMAT:PATH",
                         help="Convert a static version 4 texture to 128x128 ct16 or ct32 and include it in the zone")
     parser.add_argument("--hatshepsut-door", action="store_true", help="Reorder 001.82 pack for the temple route")
+    parser.add_argument("--hatshepsut-combat", action="store_true", help="Repack 001.88 for the temple and combat")
     args = parser.parse_args()
+    if args.hatshepsut_combat:
+        if not args.gro or args.hatshepsut_door or args.pool_manifest or args.add_texture:
+            parser.error("--hatshepsut-combat requires --gro only")
+        hatshepsut_combat_pack(args.capture, args.gro, args.output)
+        raise SystemExit
     if args.hatshepsut_door:
         if not args.gro or args.pool_manifest or args.add_texture:
             parser.error("--hatshepsut-door requires --gro only")

@@ -30,6 +30,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 #if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
 #include <Engine/Base/Timer.h>
+#include "PS2VoiceBudget.h"
 #include <sio.h>
 #endif
 
@@ -219,13 +220,25 @@ SLONG CSoundData::ReleaseIdlePS2PCM(void)
   const SLONG bytesBefore = ps2PCMCacheBytes;
   // Playback and game I/O run on the EE thread. A linked voice may still
   // need its PCM, including a paused voice awaiting the next mix.
+#ifdef PS2_RUNTIME_UI
+  // Give the allocator a retry after releasing large idle samples. Avoid
+  // flushing all the small combat sounds on the first renderer allocation.
+  if (ps2LimitEffects) {
+    FOREACHINLIST(CSoundData, sd_Node, _pSound->sl_ClhAwareList, sound) {
+      if (sound->sd_slPS2PCMBytes >= 65536 && sound->sd_ClhLinkList.IsEmpty()) sound->ClearBuffer();
+    }
+    if (bytesBefore != ps2PCMCacheBytes) return bytesBefore - ps2PCMCacheBytes;
+  }
+#endif
   FOREACHINLIST(CSoundData, sd_Node, _pSound->sl_ClhAwareList, sound) {
     if (sound->sd_ClhLinkList.IsEmpty()) sound->ClearBuffer();
   }
   return bytesBefore - ps2PCMCacheBytes;
 }
 
-BOOL CSoundData::LoadPS2PCM(void)
+SLONG CSoundData::CachedPS2PCMBytes() { return ps2PCMCacheBytes; }
+
+BOOL CSoundData::LoadPS2PCM(bool optionalPrewarm)
 {
   if (sd_pswBuffer) return TRUE;
   if (!_pSound->IsActive()) return FALSE;
@@ -253,6 +266,9 @@ BOOL CSoundData::LoadPS2PCM(void)
     const ULONG pcmBytes = wave.DetermineBufferSize(format);
     if (pcmBytes < sizeof(ULONG) || pcmBytes > PS2PCMCacheBudget - 8) return FALSE;
     const SLONG allocation = static_cast<SLONG>(pcmBytes + 8);
+    // Extra startup sounds must not evict the opening set. Leave room
+    // for other voices when entering the level.
+    if (optionalPrewarm && ps2PCMCacheBytes + allocation > PS2PCMCacheBudget - 128 * 1024) return FALSE;
     if (ps2PCMCacheBytes + allocation > PS2PCMCacheBudget) {
       FOREACHINLIST(CSoundData, sd_Node, _pSound->sl_ClhAwareList, sound) {
         if (sound->sd_ClhLinkList.IsEmpty()) sound->ClearBuffer();

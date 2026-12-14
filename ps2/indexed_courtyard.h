@@ -10,10 +10,15 @@ inline bool UsesPalette(const CTFileName& name)
 {
   constexpr char prefix[] = "Textures/Levels/Hatshepsut/";
   const char* path = name;
+  if (stricmp(path, "Models/Ages/Egypt/Objects/Horns03/Horns.tex") == 0
+      || stricmp(path, "Textures/Levels/AmonComplex/Doors03.tex") == 0
+      || stricmp(path, "Textures/Levels/AmonComplex/Wall06.tex") == 0
+      || stricmp(path, "Textures/Levels/AmonComplex/Pillar02Vertical.tex") == 0) return true;
   if (strnicmp(path, prefix, sizeof(prefix) - 1) != 0) return false;
   constexpr const char* names[] = {
     "BaseConcrete.tex", "Border03.tex", "Border04.tex", "Border06.tex",
     "Brick01.tex", "Brick02.tex", "Brick03.tex", "Brick04.tex", "Brick05.tex",
+    "Pillar01.tex", "Pillar02.tex", "Pillar04.tex", "Pillar05.tex", "Pillar06.tex",
     "Floor1.tex", "Sealing03.tex", "Sealing04.tex", "Sealing05.tex",
     "Sealing07.tex", "Wall01.tex", "Wall03.tex"
   };

@@ -315,7 +315,7 @@ public:
     // Keep the front of the door pack. Do not interfere with an active read
     // or discard a zone that has already been filled by manual prefetch.
     if (async || pendingBytes || readyBytes) return;
-    while (capacity > 256 * 1024 && ReclaimStaging()) {}
+    while (capacity > 512 * 1024 && ReclaimStaging()) {}
   }
 
   void TracePoolRequests() const
@@ -637,6 +637,15 @@ void ExportRoomTexture(const RoomTexture& material)
 }
 #endif
 
+// These color palettes contain the original cutout mask. The general
+// fallback quantizer is opaque, so a pack miss must decode them as CT32.
+static bool IndexedCutout(const CTFileName& name)
+{
+  return stricmp(name, "Textures/Levels/Hatshepsut/ColumnArtwork01.tex") == 0
+      || stricmp(name, "Textures/Levels/Hatshepsut/StormyTopMap.tex") == 0
+      || stricmp(name, "Models/Plants/Ivy01/Ivy01.tex") == 0;
+}
+
 void DecodeTexture(RoomTexture& material, bool preserveAlpha)
 {
   const bool firstDecode = material.texture.Width == 0;
@@ -648,8 +657,21 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
     return;
   }
 #endif
+  if (!material.shadeDetail && material.texture.PSM == GS_PSM_T8 && IndexedCutout(material.filename)) {
+    preserveAlpha = true;
+    material.texture.PSM = GS_PSM_CT32;
+    material.texture.Clut = nullptr;
+  }
   material.uploadSource = "decode";
   ++textureDecodes;
+  if (roomDiagnostics && roomTraceSector == 7) {
+    static unsigned loggedChamberDecodes = 0;
+    if (loggedChamberDecodes < 16) {
+      TraceRoom("SSPS2 CHAMBER DECODE: psm=%u %.110s", unsigned(material.texture.PSM),
+                static_cast<const char*>(material.filename));
+      ++loggedChamberDecodes;
+    }
+  }
   const auto fallbackStart = timeRoomTextures || ps2TraceSector33Entry ? _pTimer->GetHighPrecisionTimer() : CTimerValue();
   CTFileStream source;
   source.Open_t(material.filename);
@@ -1645,12 +1667,14 @@ RoomTexture* FindRoomTexture(const CTFileName& name,
     TraceRoom("SSPS2 TEXTURE DIAGNOSTIC: ramp uses direct 16-bit color");
   }
 #else
-  const auto format = shadeDetail ? GS_PSM_T8 : preserveAlpha ? GS_PSM_CT32 :
+  const bool cutout = preserveAlpha && IndexedCutout(name);
+  const auto format = shadeDetail || cutout ? GS_PSM_T8 : preserveAlpha ? GS_PSM_CT32 :
       (courtyard::UsesPalette(name) ? GS_PSM_T8 : GS_PSM_CT16);
 #endif
   const auto existing = std::find_if(materials.begin(), materials.end(),
       [&](const std::unique_ptr<RoomTexture>& m) {
-        return m->filename == name && m->texture.PSM == format && m->shadeDetail == shadeDetail;
+        return m->filename == name && m->shadeDetail == shadeDetail
+            && (m->texture.PSM == format || (preserveAlpha && m->texture.PSM == GS_PSM_CT32));
       });
   if (existing != materials.end()) return existing->get();
   auto material = std::make_unique<RoomTexture>();

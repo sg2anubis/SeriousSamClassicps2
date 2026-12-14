@@ -75,6 +75,11 @@ typedef int SDL_AudioDeviceID;
 #include <Engine/Sound/SoundListener.h>
 #include <Engine/Sound/SoundData.h>
 #include <Engine/Sound/SoundObject.h>
+#ifdef PLATFORM_PS2
+#include "PS2VoiceBudget.h"
+bool ps2LimitEffects = false;
+unsigned ps2PeakEffects = 0, ps2SkippedEffects = 0, ps2LimitedMixes = 0;
+#endif
 #include <Engine/Sound/SoundDecoder.h>
 #include <Engine/Network/Network.h>
 
@@ -1902,6 +1907,27 @@ void CSoundLibrary::MixSounds(void)
 
   BOOL bGamePaused = _pNetwork->IsPaused() || (_pNetwork->IsServer() && _pNetwork->GetLocalPause());
 
+#ifdef PLATFORM_PS2
+  PS2VoiceBudget budget;
+  const auto effect = [](const CSoundObject& so) {
+    return !(so.so_slFlags & SOF_MUSIC) && !(so.so_pCsdLink->sd_ulFlags & SDF_ENCODED);
+  };
+  if (ps2LimitEffects) {
+    const FLOAT seconds = (slDataToMix / 4) / FLOAT(sl_SwfeFormat.nSamplesPerSec);
+    FOREACHINLIST(CSoundData, sd_Node, sl_ClhAwareList, sound) {
+      FOREACHINLIST(CSoundObject, so_Node, sound->sd_ClhLinkList, voice) {
+        const CSoundObject& so = *voice;
+        if ((so.so_slFlags & (SOF_PLAY | SOF_PREPARE | SOF_PAUSED)) != (SOF_PLAY | SOF_PREPARE)
+            || (bGamePaused && !(so.so_slFlags & SOF_NONGAME)) || !effect(so)
+            || !sound->sd_pswBuffer || so.so_fDelayed + seconds < so.so_sp.sp_fDelay) continue;
+        budget.Consider(&so, Max(so.so_sp.sp_fLeftVolume, so.so_sp.sp_fRightVolume));
+      }
+    }
+    ps2PeakEffects = Max(ps2PeakEffects, budget.candidates);
+    if (budget.candidates > PS2VoiceBudget::Limit) ++ps2LimitedMixes;
+  }
+#endif
+
   // for each sound
   FOREACHINLIST( CSoundData, sd_Node, sl_ClhAwareList, itCsdSoundData) {
     FORDELETELIST( CSoundObject, so_Node, itCsdSoundData->sd_ClhLinkList, itCsoSoundObject) {
@@ -1915,7 +1941,14 @@ void CSoundLibrary::MixSounds(void)
       if( so.so_slFlags&SOF_PLAY && 
           so.so_slFlags&SOF_PREPARE &&
         !(so.so_slFlags&SOF_PAUSED)) {
-        // mix it
+#ifdef PLATFORM_PS2
+        if (ps2LimitEffects && budget.candidates > PS2VoiceBudget::Limit
+            && effect(so) && !budget.Selected(&so)) {
+          AdvancePS2Effect(so);
+          ++ps2SkippedEffects;
+          continue;
+        }
+#endif
         MixSound(&so);
       }
     }
