@@ -12,7 +12,9 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 - One hypothesis per hardware build, or a runtime switch that tests several on one disc, as in .14.
 - Commit as the existing author (`sg2anubis`); don't change global git config.
 
-## Current state (2026-12-13)
+## Current state (2026-12-14)
+
+**001.90 audio comparison.** Disc SSAM_001.90, ps2-hatshepsut-001.90, code d331250bcd, ISO SHA-256 230666c09fd68e3fb915afba937b1af8416ab9576f5527764fcf7a35cc586a15. [Audio, timer investigation and repack](docs/AUDIO_001_90.md). Use the private audsrv module and 31-sound bank with the two 001.89A texture packs.
 
 **001.89A upload comparison.** Disc `SSAM_002.89`, branch `ps2-hatshepsut-001.89a`, code `52a2630c98`, SHA-256 `d209b07205548bbee13e7150d8d4f3ad8dfebeb185a93c623294b3b8edfd1995`. [Tests and repack instructions](docs/UPLOAD_001_89A.md). Use ROOMTEX.PAK from 001.89 and matching ROOMSWZ.PAK. The numeric ID permits side-by-side installs. The modes share audio, pacing, HUD font retention, VRAM pool alignment and async logging.
 
@@ -162,7 +164,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Test 001.89A with Square then Circle + Square. Save SSAM/SSPS2LOG.TXT separately before the next logged boot. Compare actual room/frame times, UPLOAD END counters and visual fidelity on real hardware. Check the FPS font and Start handoff. The EE bind timer alone cannot establish GS throughput.
+Test 001.90 with Square (SPU2) and R2 + Square (capped PCM). Save USB logs separately. Check sound, sector 7, memory and TIMER decode/read versus USB pending. PCSX2 found long Vorbis reads in both modes. Physical 001.89A LINEAR timer cause remains unconfirmed.
 
 Install one SSAM_001.82 image at a time. Start with 001.82A (1845d50798) for memory isolation, then use 001.82 (bbefaa7f96) with default FX Lite to check the temple. Select Square at startup. Check the first line for the build revision, pool reclamation before sector 7, switch to 4, firing, and return to loader. Save the USB trace before rebooting.
 
@@ -263,6 +265,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- 2026-12-14 Codex. Verified 001.90 disc plan and both release PCSX2 audio selections. Awaiting hardware.
 
 - 2026-12-13 Codex. Built 001.89A with both upload formats. Verified the pack round trip, installer plan and Windows checksum. Hardware comparison pending.
 
