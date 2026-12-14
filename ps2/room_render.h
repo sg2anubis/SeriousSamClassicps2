@@ -154,6 +154,10 @@ void TraceRoom(const char* format, ...) __attribute__((format(printf, 1, 2)));
 void SetTraceLogFile(const char* path);
 using TraceLogWriter = bool (*)(const char* data, std::size_t size);
 void SetUsbTraceLogWriter(TraceLogWriter writer);
+bool EnableAsyncTrace();
+void ServiceTraceLog();
+void TraceLogSummary();
+// A null reason drains the worker and writes synchronously at startup or exit.
 bool FlushTraceLog(const char* usbBatch = nullptr);
 unsigned TakeSuppressedTextureReuploads();
 unsigned TakeTextureRecoveries();

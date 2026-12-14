@@ -52,10 +52,10 @@ constexpr bool PlayByDefault = false;
 
 RoomVideoMode ReadStartupVideoMode(bool discBoot)
 {
-  scr_printf("Serious Sam PS2 001.87\n"
+  scr_printf("Serious Sam PS2 001.88\n"
              "L1: half-res interlaced    R1: 480p (compatible input)\n"
              "X or no button: standard interlaced\n");
-  if (discBoot) scr_printf("Square: unified FPS and USB diagnostics\nSaves on slowdowns and exit\nHold L2 with selection for original pacing\n");
+  if (discBoot) scr_printf("Square: ASYNC USB    Triangle + Square: SYNC USB\nSaves on slowdowns and exit\nHold L2 with selection for original pacing\n");
   TraceRoom("SSPS2 VIDEO: waiting for startup selection");
   RoomVideoMode video = RoomVideoMode::Standard;
   for (int i = 0; i < 100; ++i) {
@@ -64,7 +64,8 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
     if (pad.Pressed(PS2L1)) video = RoomVideoMode::HalfResolution;
     else if (pad.Pressed(PS2R1)) video = RoomVideoMode::Progressive480;
     if (discBoot && pad.Pressed(PS2Square)) {
-      const char* mode = "UNIFIED";
+      const bool requestAsync = !pad.Pressed(PS2Triangle);
+      const char* mode = requestAsync ? "ASYNC" : "SYNC";
       scr_printf("\n  %s selected. Release buttons now.\n  Checking USB...\n", mode);
       scr_printf("  Combat pacing: %s\n", ps2CombatPacing ? "2 ticks" : "original");
       EnableRoomDiagnostics(false);
@@ -75,6 +76,12 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
         scr_printf("\n  [ LOG SAVE FAILED ]  %s\n  Check USB drive and memory card.\n", mode);
       } else {
         const bool usb = destination == TraceDestination::Usb;
+        if (!usb) mode = "CARD";
+        else if (requestAsync && !EnableAsyncTrace()) {
+          mode = "SYNC";
+          scr_printf("  Worker unavailable. Using SYNC.\n");
+        }
+        TraceRoom("SSPS2 LOGGER: mode=%s", mode);
         scr_setfontcolor(usb ? 0x0080ff80 : 0x0040dfff);
         scr_printf("\n  [ LOGGING ON ]  %s  /  %s\n", mode, usb ? "USB" : "MEMORY CARD 1");
         if (!usb) scr_printf("  USB unavailable. Saved to card.\n");

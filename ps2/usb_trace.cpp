@@ -37,17 +37,13 @@ bool AppendUsbLog(const char* data, std::size_t size)
 {
   const int flags = usbLogStarted ? FIO_O_WRONLY : FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC;
   const int fd = fileXioOpen(UsbLogPath, flags, 0666);
-  if (fd < 0) {
-    TraceRoom("SSPS2 USB: open log failed (%d)", fd);
-    return false;
-  }
+  // May run on the EE worker. Only the main thread can call TraceRoom.
+  if (fd < 0) return false;
   const int seek = usbLogStarted ? fileXioLseek(fd, 0, SEEK_END) : 0;
   const int written = seek >= 0 ? fileXioWrite(fd, data, static_cast<int>(size)) : 0;
   // Closing the FatFs file flushes data and updates its directory entry.
   const int closed = fileXioClose(fd);
   usbLogStarted = written == static_cast<int>(size) && closed >= 0;
-  if (!usbLogStarted) TraceRoom("SSPS2 USB: log fd %d, seek %d, write %d/%u, close %d",
-                                fd, seek, written, static_cast<unsigned>(size), closed);
   return usbLogStarted;
 }
 

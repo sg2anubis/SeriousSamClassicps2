@@ -23,8 +23,9 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sio.h>
-#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
 #include <kernel.h>
+#include <timer.h>
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
 #include <libcdvd.h>
 #endif
 #include <algorithm>
@@ -1347,29 +1348,61 @@ const char* UvModeLabel()
 }
 
 namespace {
-// Keep a recent RAM snapshot for the memory card and any USB write failure.
-constexpr std::size_t TraceLogBytes = 48 * 1024;
-char traceLog[TraceLogBytes];
+// Only the game thread appends. A submitted buffer stays immutable until
+// the kernel reports the writer dormant, including on the failure path.
+constexpr std::size_t TraceLogBytes = 16 * 1024;
+alignas(64) char buffers[2][TraceLogBytes];
+alignas(64) unsigned char writerStack[8192];
+char* traceLog = buffers[0];
 std::size_t traceLogUsed = 0;
 bool traceLogDirty = false;
 const char* traceLogPath = nullptr;
 TraceLogWriter usbTraceWriter = nullptr;
-std::size_t usbTraceWritten = 0;
-CTimerValue lastUsbCommit{0LL};
-unsigned droppedUsbBytes = 0;
+unsigned droppedUsbBytes = 0, droppedLines = 0, busySaves = 0;
+int writerId = -1;
+bool pending = false;
+const char* retryReason = nullptr;
+struct Batch {
+  TraceLogWriter write;
+  const char* data;
+  std::size_t size;
+  const char* reason;
+  unsigned frame;
+  long sector;
+  unsigned mainUs;
+  unsigned ioUs;
+  bool ok;
+} batch{};
+
+unsigned ElapsedUs(u64 start)
+{
+  u32 sec, us;
+  TimerBusClock2USec(GetTimerSystemTime() - start, &sec, &us);
+  return sec * 1000000u + us;
+}
+
+void WriteBatch()
+{
+  const auto start = GetTimerSystemTime();
+  batch.ok = batch.write(batch.data, batch.size);
+  batch.ioUs = ElapsedUs(start);
+}
+
+void UsbWorker(void*)
+{
+  WriteBatch();
+  ExitThread();
+}
 
 void AppendTraceLog(const char* line)
 {
   const std::size_t length = std::min(std::strlen(line), TraceLogBytes / 4);
   if (traceLogUsed + length + 1 > TraceLogBytes) {
-    // Drop the oldest half, cut at a line boundary.
-    const char* keep = traceLog + traceLogUsed / 2;
-    const void* newline = std::memchr(keep, '\n', traceLog + traceLogUsed - keep);
-    keep = newline ? static_cast<const char*>(newline) + 1 : traceLog + traceLogUsed;
+    const void* newline = std::memchr(traceLog + traceLogUsed / 2, '\n', traceLogUsed - traceLogUsed / 2);
+    const auto keep = newline ? static_cast<const char*>(newline) + 1 : traceLog + traceLogUsed;
     const auto dropped = static_cast<std::size_t>(keep - traceLog);
-    const auto alreadyWritten = std::min(usbTraceWritten, dropped);
-    if (usbTraceWriter) droppedUsbBytes += static_cast<unsigned>(dropped - alreadyWritten);
-    usbTraceWritten -= alreadyWritten;
+    droppedUsbBytes += dropped;
+    droppedLines += std::count(traceLog, traceLog + dropped, '\n');
     traceLogUsed -= dropped;
     std::memmove(traceLog, keep, traceLogUsed);
   }
@@ -1421,46 +1454,115 @@ void TraceExitStage(const char* stage)
   TraceRoom("SSPS2 EXIT: stage=%s", stage);
 }
 
-bool FlushTraceLog(const char* usbBatch)
+bool EnableAsyncTrace()
 {
-  if (!traceLogDirty) return false;
-  if (usbTraceWriter) {
-    const auto start = _pTimer ? _pTimer->GetHighPrecisionTimer() : CTimerValue(0LL);
-    const auto bytes = traceLogUsed - usbTraceWritten;
-    if (usbTraceWriter(traceLog + usbTraceWritten, bytes)) {
-      usbTraceWritten = traceLogUsed;
-      if (_pTimer) {
-        const auto finish = _pTimer->GetHighPrecisionTimer();
-        if (usbBatch) {
-          TraceRoom("SSPS2 USB WRITE: rf=%u sector=%ld bytes=%u elapsed_us=%u since_commit_us=%u dropped_bytes=%u reason=%s",
-                    roomFrame, static_cast<long>(roomTraceSector), static_cast<unsigned>(bytes),
-                    static_cast<unsigned>((finish - start).GetSeconds() * 1000000.0 + 0.5),
-                    static_cast<unsigned>((start - lastUsbCommit).GetSeconds() * 1000000.0 + 0.5),
-                    droppedUsbBytes, usbBatch);
-        }
-        lastUsbCommit = finish;
-      }
-      droppedUsbBytes = 0;
-      // A timing line alone does not schedule a new write.
-      traceLogDirty = false;
-      return true;
-    }
-    usbTraceWriter = nullptr;
-    TraceRoom("SSPS2 LOG: USB write failed, falling back to memory card");
-  }
+  if (!usbTraceWriter) return false;
+  ee_thread_t th{};
+  th.func = reinterpret_cast<void*>(UsbWorker);
+  th.stack = writerStack;
+  th.stack_size = sizeof(writerStack);
+  th.gp_reg = &_gp;
+  th.initial_priority = 96;
+  writerId = CreateThread(&th);
+  return writerId >= 0;
+}
+
+namespace {
+bool SaveCard()
+{
   if (!traceLogPath) return false;
-  FILE* const file = std::fopen(traceLogPath, "wb");
+  FILE* file = std::fopen(traceLogPath, "wb");
   if (!file) {
-    char message[96];
-    snprintf(message, sizeof(message), "SSPS2 LOG: could not open %s (errno %d)", traceLogPath, errno);
-    sio_puts(message);
+    sio_puts("SSPS2 LOG: cannot open card snapshot");
     return false;
   }
-  const bool written = std::fwrite(traceLog, 1, traceLogUsed, file) == traceLogUsed;
-  const bool closed = std::fclose(file) == 0;
-  traceLogDirty = !(written && closed);
+  // Preserve the failed batch before any lines collected during its write.
+  const bool saved = (!batch.size || std::fwrite(batch.data, 1, batch.size, file) == batch.size)
+                  && std::fwrite(traceLog, 1, traceLogUsed, file) == traceLogUsed;
+  traceLogDirty = std::fclose(file) != 0 || !saved;
   if (traceLogDirty) sio_puts("SSPS2 LOG: memory card write failed");
   return !traceLogDirty;
+}
+
+bool FinishBatch(bool async)
+{
+  if (!batch.ok) {
+    usbTraceWriter = nullptr;
+    retryReason = nullptr;
+    TraceRoom("SSPS2 LOG: USB write failed, saving both buffers to card");
+    return SaveCard();
+  }
+  const auto bytes = static_cast<unsigned>(batch.size);
+  batch.size = 0;
+  if (batch.reason) {
+    TraceRoom("SSPS2 USB WRITE: mode=%s rf=%u sector=%ld bytes=%u main_us=%u io_us=%u dropped_bytes=%u dropped_lines=%u busy=%u reason=%s",
+              async ? "async" : "sync", batch.frame, batch.sector, bytes,
+              batch.mainUs, batch.ioUs, droppedUsbBytes, droppedLines, busySaves, batch.reason);
+  }
+  return true;
+}
+
+bool CollectWriter()
+{
+  if (!pending) return true;
+  ee_thread_status_t status{};
+  if (ReferThreadStatus(writerId, &status) < 0 || status.status != THS_DORMANT) return false;
+  pending = false;
+  FinishBatch(true);
+  return true;
+}
+} // namespace
+
+void TraceLogSummary()
+{
+  TraceRoom("SSPS2 LOGGER END: dropped_bytes=%u dropped_lines=%u busy=%u pending=%u",
+            droppedUsbBytes, droppedLines, busySaves, pending ? 1u : 0u);
+}
+
+void ServiceTraceLog()
+{
+  if (!CollectWriter() || !usbTraceWriter) return;
+  const auto reason = retryReason;
+  retryReason = nullptr;
+  if (reason || traceLogUsed >= TraceLogBytes - 2048) FlushTraceLog(reason ? reason : "capacity");
+}
+
+bool FlushTraceLog(const char* reason)
+{
+  if (!reason && writerId >= 0) {
+    // Exit and caught errors wait for this specific invocation. Never
+    // recycle a live stack or rely on an old completion semaphore.
+    while (!CollectWriter()) usleep(1000);
+    DeleteThread(writerId);
+    writerId = -1;
+    TraceRoom("SSPS2 USB: worker drained");
+  }
+  if (!traceLogDirty) return true;
+  if (!usbTraceWriter) return SaveCard();
+  if (pending) {
+    ++busySaves;
+    retryReason = reason;
+    return false;
+  }
+  const auto start = GetTimerSystemTime();
+  batch = {usbTraceWriter, traceLog, traceLogUsed, reason,
+           static_cast<unsigned>(roomFrame), static_cast<long>(roomTraceSector), 0, 0, false};
+  traceLog = traceLog == buffers[0] ? buffers[1] : buffers[0];
+  traceLogUsed = 0;
+  traceLogDirty = false;
+  if (reason && writerId >= 0) {
+    if (StartThread(writerId, nullptr) >= 0) {
+      pending = true;
+      batch.mainUs = ElapsedUs(start);
+      return true;
+    }
+    DeleteThread(writerId);
+    writerId = -1;
+    TraceRoom("SSPS2 USB: worker start failed, switching to sync");
+  }
+  WriteBatch();
+  batch.mainUs = ElapsedUs(start);
+  return FinishBatch(false);
 }
 
 namespace {

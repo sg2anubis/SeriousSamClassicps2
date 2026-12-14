@@ -1329,6 +1329,7 @@ bool PlayLoadedSession(CGame& game)
       lastView = view;
       ++frames;
     }
+    if (diagnostics) ServiceTraceLog();
     if (diagnostics && capture && hudFrames > 1) {
       history[samples++ % historySize] = {
         frames, frameMs, ps2FrameTicks, totalGameUs, us(mover), us(clip),
@@ -1371,6 +1372,7 @@ bool PlayLoadedSession(CGame& game)
             static_cast<double>(lastView.pl_PositionVector(2)),
             static_cast<double>(lastView.pl_PositionVector(3)),
             static_cast<double>(lastView.pl_OrientationAngle(1)));
+  if (RoomDiagnosticsEnabled()) TraceLogSummary();
   FlushTraceLog();
   return startPressed;
 }
