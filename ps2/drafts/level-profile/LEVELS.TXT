@@ -1,0 +1,67 @@
+# DRAFT per-level PS2 profile (parsed by ps2/drafts/level-profile/level_profile.h).
+# Every value below was copied from the hardcoded Hatshepsut checks on
+# ps2-hatshepsut-001.89a (0c6ab88); the comment names the source.
+
+[Levels/01_Hatshepsut.wld]
+# runtime_render.cpp TempleInterior()
+temple_sectors = 7 9 13 17 21 24 33 36 39 53
+# runtime_render.cpp PreloadHatshepsutAssets() openingSounds[]
+opening_sounds = Models/Weapons/SingleShotgun/Sounds/_Fire.wav Models/Weapons/DoubleShotgun/Sounds/Fire.wav
+opening_sounds = Models/Weapons/DoubleShotgun/Sounds/Reload.wav Sounds/Environment/rain.wav Sounds/Environment/wind.wav
+opening_sounds = Sounds/Environment/Thunders/Thunder1.wav Sounds/Environment/Thunders/Thunder2.wav
+opening_sounds = Sounds/Environment/Thunders/Thunder3.wav Sounds/Player/Quotes/ready_for_battle.wav Sounds/Misc/Silence.wav
+opening_sounds = Sounds/Weapons/_BulletHitWall.wav Models/Weapons/Colt/Sounds/Fire.wav Sounds/Player/WalkR.wav
+opening_sounds = Sounds/Player/WalkL.wav Models/Weapons/Colt/Sounds/Reload.wav Sounds/Misc/Teleport.wav
+opening_sounds = Models/Enemies/Headman/Sounds/Sight.wav Models/Enemies/Headman/Sounds/FireRocketman.wav
+opening_sounds = Sounds/Player/WoundMedium.wav Models/Enemies/Headman/Sounds/Wound.wav
+opening_sounds = Models/Enemies/Headman/Sounds/Death.wav Sounds/Player/Info.wav Sounds/Items/HealthSmall.wav
+# PreloadHatshepsutAssets() extraSounds[] (combat audio only)
+extra_sounds = Models/Enemies/Eyeman/Sounds/Sight.wav Models/Enemies/Eyeman/Sounds/Punch.wav
+extra_sounds = Models/Enemies/Eyeman/Sounds/Idle.wav Sounds/Player/WoundWeak.wav Sounds/Items/Weapon.wav
+extra_sounds = Sounds/Player/Jump.wav Sounds/Player/Land.wav Models/Enemies/Eyeman/Sounds/Mumble.wav
+# Engine/Sound/SoundData.cpp: storm beds capped at 11025 Hz
+low_rate_sounds = Sounds/Environment/rain.wav Sounds/Environment/wind.wav
+low_rate_sounds = Sounds/Environment/Thunders/Thunder1.wav Sounds/Environment/Thunders/Thunder2.wav
+low_rate_sounds = Sounds/Environment/Thunders/Thunder3.wav
+# runtime_particles.cpp PreloadHatshepsutImpactTextures()
+impact_textures = Textures/Effects/Particles/BulletSpark.tex Textures/Effects/Particles/SmokeAnim01.tex
+impact_textures = Textures/Effects/Particles/BulletSpray.tex
+# indexed_courtyard.h UsesPalette()
+palette_textures = Models/Ages/Egypt/Objects/Horns03/Horns.tex Textures/Levels/AmonComplex/Doors03.tex
+palette_textures = Textures/Levels/AmonComplex/Wall06.tex Textures/Levels/AmonComplex/Pillar02Vertical.tex
+palette_textures = Textures/Levels/Hatshepsut/BaseConcrete.tex Textures/Levels/Hatshepsut/Border03.tex
+palette_textures = Textures/Levels/Hatshepsut/Border04.tex Textures/Levels/Hatshepsut/Border06.tex
+palette_textures = Textures/Levels/Hatshepsut/Brick01.tex Textures/Levels/Hatshepsut/Brick02.tex
+palette_textures = Textures/Levels/Hatshepsut/Brick03.tex Textures/Levels/Hatshepsut/Brick04.tex
+palette_textures = Textures/Levels/Hatshepsut/Brick05.tex Textures/Levels/Hatshepsut/Pillar01.tex
+palette_textures = Textures/Levels/Hatshepsut/Pillar02.tex Textures/Levels/Hatshepsut/Pillar04.tex
+palette_textures = Textures/Levels/Hatshepsut/Pillar05.tex Textures/Levels/Hatshepsut/Pillar06.tex
+palette_textures = Textures/Levels/Hatshepsut/Floor1.tex Textures/Levels/Hatshepsut/Sealing03.tex
+palette_textures = Textures/Levels/Hatshepsut/Sealing04.tex Textures/Levels/Hatshepsut/Sealing05.tex
+palette_textures = Textures/Levels/Hatshepsut/Sealing07.tex Textures/Levels/Hatshepsut/Wall01.tex
+palette_textures = Textures/Levels/Hatshepsut/Wall03.tex
+# room_render.cpp IndexedCutout() and the Rocks01 shade-detail layer
+cutout_textures = Textures/Levels/Hatshepsut/ColumnArtwork01.tex Textures/Levels/Hatshepsut/StormyTopMap.tex
+cutout_textures = Models/Plants/Ivy01/Ivy01.tex
+shade_detail_textures = Textures/Levels/Hatshepsut/Rocks01.tex
+# runtime_brushes.cpp: entity 14 in sector 54 is the courtyard ramp
+ramp = 14 54 Textures/Levels/Hatshepsut/Floor1.tex
+# room_render.cpp ps2Sector33PrewarmEntries (one-based, verified on SSAM_001.71)
+prewarm_pack_entries = 9 15 17 52 55 20 22 8 21 1 121 13 101 16 102 12 25 108 23 107 19 40 53
+# runtime_render.cpp: prewarm while in sector 9 heading for sector 33
+prewarm_sectors = 9 33
+# runtime_render.cpp pool prefetch: start sector, start when z > -315, release when z < -381,
+# capture pool requests for -343 <= z <= -318
+pool = 33 -315 -381 -343 -318
+# runtime_render.cpp sections[] used by SSPS2 HITCH, with the sector each one reports
+profile_sections = courtyard:54 doorway:53 pool:36 final_chamber:7
+
+[Levels/12_Karnak.wld]
+# Skeleton. Fill from a Karnak USB log: TempleInterior-style sectors from
+# SSPS2 STATS sector numbers with dark ambient, sounds from
+# ps2/drafts/tools/level-asset-diff.py, pack entries from ps2/drafts/tools/analyze-ps2-log.py POOL MISS.
+temple_sectors =
+opening_sounds = Models/Enemies/Scorpman/Sounds/Sight.wav Models/Enemies/Scorpman/Sounds/Fire.wav
+opening_sounds = Models/Enemies/Gizmo/Sounds/Sight.wav Models/Enemies/Gizmo/Sounds/Jump.wav
+opening_sounds = Models/Enemies/Werebull/Sounds/Sight.wav Models/Enemies/Werebull/Sounds/Run.wav
+profile_sections =

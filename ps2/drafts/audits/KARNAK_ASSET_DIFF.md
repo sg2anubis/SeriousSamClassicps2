@@ -1,0 +1,514 @@
+# 12_Karnak vs 01_Hatshepsut
+01_Hatshepsut: 578 assets | 12_Karnak: 616 | shared 352 | new in 12_Karnak: 264 | only in 01_Hatshepsut: 226
+
+## New in 12_Karnak
+Totals: enemy class: 8 (0 KiB); class: 16 (1 KiB); model: 59 (7,683 KiB); model texture: 56 (8,525 KiB); world texture: 49 (11,753 KiB); sound: 52 (3,058 KiB, ~874 KiB as SPU2 ADPCM); music: 8 (0 KiB); other: 16 (8 KiB)
+### enemy class (8)
+- classes/beast.ecl 47 B
+- classes/elemental.ecl 51 B
+- classes/enemydive.ecl 51 B (via classes/fish.ecl)
+- classes/enemyruninto.ecl 54 B (via classes/werebull.ecl)
+- classes/fish.ecl 46 B
+- classes/gizmo.ecl 47 B
+- classes/scorpman.ecl 50 B
+- classes/werebull.ecl 50 B
+### class (16)
+- classes/ammopack.ecl 50 B
+- classes/bullet.ecl 48 B (via classes/scorpman.ecl)
+- classes/enemycounter.ecl 54 B
+- classes/fogmarker.ecl 51 B
+- classes/gravitymarker.ecl 55 B
+- classes/gravityrouter.ecl 55 B
+- classes/keyitem.ecl 49 B
+- classes/messageitem.ecl 53 B
+- classes/mirrormarker.ecl 54 B
+- classes/navigationmarker.ecl 58 B
+- classes/particlesholder.ecl 57 B
+- classes/switch.ecl 48 B
+- classes/teleport.ecl 50 B
+- classes/twister.ecl 49 B (via classes/elemental.ecl)
+- classes/watchplayers.ecl 54 B
+- classes/water.ecl 47 B (via classes/elemental.ecl)
+### model (59)
+- animations/basiceffects.ani 480 B
+- models/ages/egypt/architecture/column07/column.mdl 12,705 B
+- models/ages/egypt/gods/amon/amon.mdl 378,094 B
+- models/ages/egypt/gods/amon/amongold.mdl 91,458 B
+- models/ages/egypt/gods/tothmonkey/tothmonkey.mdl 365,419 B
+- models/ages/egypt/statues/sphinx03/sphinx.mdl 283,090 B
+- models/ages/egypt/traps/spikes01/spikes.mdl 58,408 B
+- models/editor/fog.mdl 6,128 B
+- models/editor/gravitymarker.mdl 18,897 B
+- models/editor/gravityrouter.mdl 40,459 B
+- models/editor/navigationmarker.mdl 22,004 B
+- models/editor/warpentrance.mdl 22,222 B
+- models/editor/warpexit.mdl 22,222 B
+- models/editor/watchplayers.mdl 7,828 B
+- models/effects/lightbeam01/lightbeam.mdl 3,917 B
+- models/enemies/beast/beast.mdl 1,481,547 B
+- models/enemies/elementallava/bodyflare.mdl 1,718 B
+- models/enemies/elementallava/elementallava.mdl 762,333 B
+- models/enemies/elementallava/handflare.mdl 1,718 B
+- models/enemies/elementals/airman.mdl ? B (via classes/elemental.ecl)
+- models/enemies/elementals/iceman.mdl ? B (via classes/elemental.ecl)
+- models/enemies/elementals/icepick.mdl ? B (via classes/elemental.ecl)
+- models/enemies/elementals/maul.mdl ? B (via classes/elemental.ecl)
+- models/enemies/elementals/projectile/waterdrop.mdl 8,354 B (via classes/water.ecl)
+- models/enemies/elementals/stoneman.mdl ? B (via classes/elemental.ecl)
+- models/enemies/elementals/twister.mdl 20,011 B (via classes/elemental.ecl)
+- models/enemies/elementals/waterman.mdl ? B (via classes/elemental.ecl)
+- models/enemies/elementals/watermanfx/bodyflare.mdl ? B (via classes/elemental.ecl)
+- models/enemies/fish/fish.mdl 652,429 B
+- models/enemies/fish/glow.mdl 1,680 B (via classes/fish.ecl)
+- models/enemies/gizmo/gizmo.mdl 177,753 B
+- models/enemies/scorpman/flare.mdl 1,734 B (via classes/scorpman.ecl)
+- models/enemies/scorpman/gun.mdl 59,948 B
+- models/enemies/scorpman/scorpman.mdl 978,939 B
+- models/enemies/werebull/werebull.mdl 584,569 B
+- models/ihvtest/curvedsurfaces.mdl 739,641 B
+- models/items/keys/ankhgold/ankh.mdl 71,541 B
+- models/items/keys/ankhstone/ankh.mdl 71,541 B (via classes/keyitem.ecl)
+- models/items/keys/ankhwood/ankh.mdl 71,541 B (via classes/keyitem.ecl)
+- models/items/keys/elements/air.mdl 13,849 B (via classes/keyitem.ecl)
+- models/items/keys/elements/earth.mdl 34,204 B (via classes/keyitem.ecl)
+- models/items/keys/elements/fire.mdl 30,780 B (via classes/keyitem.ecl)
+- models/items/keys/elements/water.mdl 31,788 B (via classes/keyitem.ecl)
+- models/items/keys/eyeofra/eyeofra.mdl 85,621 B (via classes/keyitem.ecl)
+- models/items/keys/goldsphinx/goldsphinx.mdl 158,657 B (via classes/keyitem.ecl)
+- models/items/keys/luxor/featheroftruth.mdl 18,436 B (via classes/keyitem.ecl)
+- models/items/keys/luxor/goldheart.mdl 54,790 B (via classes/keyitem.ecl)
+- models/items/keys/rakey/key.mdl 107,433 B (via classes/keyitem.ecl)
+- models/items/keys/rasign/sign.mdl 53,938 B (via classes/keyitem.ecl)
+- models/items/keys/scarab/scarab.mdl 67,700 B (via classes/keyitem.ecl)
+- models/items/keys/uaset/uaset.mdl 51,214 B (via classes/keyitem.ecl)
+- models/items/pergament/pergament.mdl 25,269 B
+- models/lightsources/fireholder16/fireholder.mdl 23,217 B
+- models/lightsources/fireholder49/fireholder.mdl 27,793 B
+- models/lightsources/fireholder51/fireholder.mdl 8,842 B
+- models/lightsources/walltorch01/walltorch.mdl 9,465 B
+- models/objects/flag04/flag.mdl 32,294 B
+- models/objects/flagpole03/flagpole.mdl 3,455 B
+- models/switches/switch01/switch.mdl 8,017 B
+### model texture (56)
+- models/ages/egypt/gods/amon/amon.tex 196,704 B
+- models/ages/egypt/gods/amon/amongold.tex 3,168 B
+- models/ages/egypt/gods/amon/ankh.tex 3,168 B
+- models/ages/egypt/gods/tothmonkey/tothmonkey.tex 262,240 B
+- models/ages/egypt/statues/sphinx03/sphinx3.tex 196,704 B
+- models/ages/egypt/traps/spikes01/spikes.tex 12,384 B
+- models/ages/egypt/vehicles/bigboat/oldwood.tex 196,704 B (via classes/keyitem.ecl)
+- models/ages/future/space/galaxy01/galaxy34.tex 196,704 B
+- models/editor/fog.tex 16,480 B
+- models/editor/gravityrouter.tex 144 B
+- models/editor/navigationmarker.tex 12,384 B
+- models/editor/teleport.tex 864 B
+- models/editor/warp.tex 12,384 B
+- models/editor/watchplayers.tex 12,384 B
+- models/effects/lightbeam01/lightbeam.tex 124 B
+- models/enemies/beast/beast.tex 1,048,672 B
+- models/enemies/beast/beastbig.tex 1,048,672 B
+- models/enemies/elementallava/detail.tex 393,312 B
+- models/enemies/elementallava/flare.tex 49,248 B
+- models/enemies/elementallava/lava04fx.tex 17,272 B
+- models/enemies/elementals/airman01.tex 10,801 B (via classes/elemental.ecl)
+- models/enemies/elementals/iceman01.tex ? B (via classes/elemental.ecl)
+- models/enemies/elementals/stoneman01.tex ? B (via classes/elemental.ecl)
+- models/enemies/elementals/watermanfx.tex 34,178 B (via classes/elemental.ecl)
+- models/enemies/elementals/watermanfx/bodyflare.tex ? B (via classes/elemental.ecl)
+- models/enemies/fish/fish1.tex 1,048,672 B
+- models/enemies/fish/glow.tex 864 B (via classes/fish.ecl)
+- models/enemies/gizmo/gizmo.tex 262,240 B
+- models/enemies/scorpman/general.tex 786,528 B
+- models/enemies/scorpman/gun.tex 196,704 B
+- models/enemies/scorpman/soldier.tex 786,528 B
+- models/enemies/werebull/werebull.tex 196,704 B
+- models/ihvtest/karnakdemoreflectionmap01/ankhpoolobelisksecret.tex 196,704 B
+- models/ihvtest/karnakdemoreflectionmap01/itemroomgravitysecret.tex 49,248 B
+- models/items/keys/ankhgold/ankh.tex 99 B
+- models/items/keys/ankhstone/stone.tex 196,704 B (via classes/keyitem.ecl)
+- models/items/keys/elements/air.tex 108 B (via classes/keyitem.ecl)
+- models/items/keys/elements/fire.tex 108 B (via classes/keyitem.ecl)
+- models/items/keys/elements/texture.tex 288 B (via classes/keyitem.ecl)
+- models/items/keys/elements/water.tex 108 B (via classes/keyitem.ecl)
+- models/items/keys/eyeofra/eyeofra.tex 99 B (via classes/keyitem.ecl)
+- models/items/keys/goldsphinx/sphinx.tex 49,248 B (via classes/keyitem.ecl)
+- models/items/keys/luxor/featheroftruth.tex 32,864 B (via classes/keyitem.ecl)
+- models/items/keys/luxor/goldheart.tex 108 B (via classes/keyitem.ecl)
+- models/items/keys/rakey/key.tex 108 B (via classes/keyitem.ecl)
+- models/items/keys/rasign/sign.tex 99 B (via classes/keyitem.ecl)
+- models/items/keys/scarab/scarab.tex 49,248 B (via classes/keyitem.ecl)
+- models/items/keys/uaset/uaset.tex 99 B (via classes/keyitem.ecl)
+- models/items/pergament/pergament.tex 196,704 B
+- models/lightsources/fireholder16/fireholder.tex 262,240 B
+- models/lightsources/fireholder49/fireholder.tex 262,240 B
+- models/lightsources/fireholder51/fireholder.tex 262,240 B
+- models/lightsources/walltorch01/torch.tex 98,400 B
+- models/objects/flag04/flag01.tex 8,288 B
+- models/objects/flagpole03/flagpole.tex 12,384 B
+- models/switches/switch01/switch.tex 49,248 B
+### world texture (49)
+- textures/ages/egypt/patterns/glyphs02.tex 65,632 B
+- textures/ages/egypt/walls/pyramidvalley/wall01.tex 196,704 B
+- textures/ages/oasis/doors02.tex 196,704 B
+- textures/background/night01/frame0001.tex 196,704 B
+- textures/background/night01/frame0002.tex 196,704 B
+- textures/background/night01/frame0003.tex 196,704 B
+- textures/background/night01/frame0004.tex 196,704 B
+- textures/background/night01/frame0005.tex 196,704 B
+- textures/background/night01/frame0006.tex 196,704 B
+- textures/background/night01/stars01.tex 174,866 B
+- textures/effects/effect01/effect.tex 34,032 B
+- textures/effects/underwater/underwater08/texture.tex 368,852 B
+- textures/gradient/blackwhite.tex 120 B
+- textures/levels/amoncomplex/wall12.tex 524,384 B
+- textures/levels/amoncomplex/walledge03.tex 98,400 B
+- textures/levels/amoncomplex/walledge05.tex 98,400 B
+- textures/levels/chambersofhorus/walledge07.tex 98,400 B
+- textures/levels/karnakaproaching/basewall01_256.tex 196,704 B
+- textures/levels/karnakaproaching/doors001.tex 393,312 B
+- textures/levels/karnakaproaching/doors002side.tex 196,704 B
+- textures/levels/karnakaproaching/pillar03vertical.tex 393,312 B
+- textures/levels/karnakentercomplex/doors01blank.tex 786,528 B
+- textures/levels/karnakentercomplex/pillar01vertical copy.tex 393,312 B
+- textures/levels/karnakentercomplex/pillar02vertical.tex 196,704 B
+- textures/levels/karnakentercomplex/poolwall02.tex 196,704 B
+- textures/levels/karnakentercomplex/rafigure01.tex 131,168 B
+- textures/levels/karnakentercomplex/scarabfigure01.tex 32,864 B
+- textures/levels/karnakentercomplex/sliderprofil01.tex 196,704 B
+- textures/levels/karnakentercomplex/wall01.tex 786,528 B
+- textures/levels/karnakentercomplex/wall02.tex 786,528 B
+- textures/levels/karnakentercomplex/wall07.tex 393,312 B
+- textures/levels/karnakentercomplex/walledge01.tex 98,400 B
+- textures/levels/karnakentercomplex/walledge02.tex 98,400 B
+- textures/levels/karnakentercomplex/walledge03.tex 98,400 B
+- textures/levels/karnakentercomplex/walledge07.tex 98,400 B
+- textures/levels/oasis/doors02.tex 196,704 B
+- textures/levels/richyards/wall03.tex 393,312 B
+- textures/test/betterquality/collumn03_d.tex 196,704 B
+- textures/test/betterquality/collumn05.tex 196,704 B
+- textures/test/betterquality/floorws01bri.tex 196,704 B
+- textures/test/betterquality/floorws08.tex 786,528 B
+- textures/test/betterquality/gate02.tex 196,704 B
+- textures/test/betterquality/gateside02.tex 49,248 B
+- textures/test/betterquality/obelisk01des.tex 393,312 B
+- textures/test/betterquality/obelisk02light.tex 524,384 B
+- textures/test/betterquality/sandws05.tex 196,704 B
+- textures/test/betterquality/wall00.tex 864 B
+- textures/test/betterquality/wall07.tex 196,704 B
+- textures/test/betterquality/white.tex 288 B
+### sound (52)
+- models/enemies/beast/sounds/anger.wav 76,350 B (via classes/beast.ecl)
+- models/enemies/beast/sounds/death.wav 52,894 B (via classes/beast.ecl)
+- models/enemies/beast/sounds/deathbig.wav 107,682 B (via classes/beast.ecl)
+- models/enemies/beast/sounds/fire.wav 81,330 B (via classes/beast.ecl)
+- models/enemies/beast/sounds/idle.wav 120,754 B (via classes/beast.ecl)
+- models/enemies/beast/sounds/kick.wav 22,034 B (via classes/beast.ecl)
+- models/enemies/beast/sounds/sight.wav 101,490 B (via classes/beast.ecl)
+- models/enemies/beast/sounds/wound.wav 32,482 B (via classes/beast.ecl)
+- models/enemies/elementallava/sounds/anger.wav 75,108 B (via classes/elemental.ecl)
+- models/enemies/elementallava/sounds/death.wav 140,602 B (via classes/elemental.ecl)
+- models/enemies/elementallava/sounds/fire.wav 45,928 B (via classes/elemental.ecl)
+- models/enemies/elementallava/sounds/idle.wav 181,390 B (via classes/elemental.ecl)
+- models/enemies/elementallava/sounds/kick.wav 58,188 B (via classes/elemental.ecl)
+- models/enemies/elementallava/sounds/lavaburn.wav 96,438 B (via classes/elemental.ecl)
+- models/enemies/elementallava/sounds/wound.wav 88,802 B (via classes/elemental.ecl)
+- models/enemies/fish/sounds/attack.wav 28,316 B (via classes/fish.ecl)
+- models/enemies/fish/sounds/death.wav 29,962 B (via classes/fish.ecl)
+- models/enemies/fish/sounds/deathair.wav 29,962 B (via classes/fish.ecl)
+- models/enemies/fish/sounds/idle.wav 26,576 B (via classes/fish.ecl)
+- models/enemies/fish/sounds/sight.wav 25,732 B (via classes/fish.ecl)
+- models/enemies/fish/sounds/wound.wav 24,692 B (via classes/fish.ecl)
+- models/enemies/fish/sounds/woundair.wav 24,692 B (via classes/fish.ecl)
+- models/enemies/gizmo/sounds/idle.wav 22,238 B (via classes/gizmo.ecl)
+- models/enemies/gizmo/sounds/jump.wav 26,358 B (via classes/gizmo.ecl)
+- models/enemies/gizmo/sounds/jumpdeath.wav 25,032 B (via classes/gizmo.ecl)
+- models/enemies/gizmo/sounds/sight.wav 25,032 B (via classes/gizmo.ecl)
+- models/enemies/scorpman/sounds/death.wav 35,866 B (via classes/scorpman.ecl)
+- models/enemies/scorpman/sounds/fire.wav 18,548 B (via classes/scorpman.ecl)
+- models/enemies/scorpman/sounds/idle.wav 50,024 B (via classes/scorpman.ecl)
+- models/enemies/scorpman/sounds/kick.wav 17,652 B (via classes/scorpman.ecl)
+- models/enemies/scorpman/sounds/sight.wav 18,292 B (via classes/scorpman.ecl)
+- models/enemies/scorpman/sounds/wound.wav 23,128 B (via classes/scorpman.ecl)
+- models/enemies/werebull/sounds/death.wav 52,660 B (via classes/werebull.ecl)
+- models/enemies/werebull/sounds/idle.wav 54,880 B (via classes/werebull.ecl)
+- models/enemies/werebull/sounds/impact.wav 13,704 B (via classes/werebull.ecl)
+- models/enemies/werebull/sounds/kickhorn.wav 11,700 B (via classes/werebull.ecl)
+- models/enemies/werebull/sounds/run.wav 17,502 B (via classes/werebull.ecl)
+- models/enemies/werebull/sounds/sight.wav 26,372 B (via classes/werebull.ecl)
+- sounds/ambience/night.wav 154,548 B
+- sounds/ambience/thunderactivatescorpman.wav 130,720 B
+- sounds/ambience/waves03.wav 198,024 B
+- sounds/doors/switch06.wav 10,490 B
+- sounds/doors/switchbig.wav 18,808 B
+- sounds/explosionpyramid.wav 112,438 B
+- sounds/items/key.wav 76,106 B (via classes/messageitem.ecl)
+- sounds/menu/select.wav 3,518 B (via classes/enemycounter.ecl)
+- sounds/misc/chimes.wav 256,308 B
+- sounds/player/quotes/cool.wav 25,402 B
+- sounds/player/quotes/groovy.wav 39,256 B
+- sounds/player/quotes/lets_rock_and_roll.wav 54,756 B
+- sounds/player/quotes/who_turned_out_the_lights.wav 48,890 B
+- sounds/weapons/_explosion02.wav 91,416 B
+### music (8)
+- music/croteamintro.mp3 ? B
+- music/cutscenes/flyoverfinal.mp3 ? B
+- music/cutscenes/greatview.mp3 ? B
+- music/cutscenes/mystichorror.mp3 ? B
+- music/cutscenes/sequencecompleted.mp3 ? B
+- music/fight/fight01.mp3 ? B
+- music/karnakentercomplex/medium.mp3 ? B
+- music/karnakentercomplex/peace.mp3 ? B
+### other (16)
+- data/messages/background/karnak.txt 988 B
+- data/messages/background/thebes - karnak - sirian pictograms.txt 1,376 B
+- data/messages/information/karnak/pergament - croteam.txt 880 B
+- data/messages/information/karnak/thebes - karnak - door not functioning.txt 219 B
+- data/messages/information/karnak/thebes - karnak - door over spikes.txt 435 B
+- data/messages/information/karnak/thebes - karnak - gold ankh key needed.txt 365 B
+- data/messages/information/karnak/thebes - karnak - movable sphinx.txt 459 B
+- data/messages/information/karnak/thebes - karnak - shrine of amon.txt 399 B
+- data/messages/information/karnak/thebes - karnak - shrine of mut.txt 473 B
+- data/messages/information/karnak/thebes - karnak - shrine of ramses iii.txt 294 B
+- data/messages/information/karnak/thebes - karnak - shrine of thoth.txt 467 B
+- data/messages/information/karnak/thebes - karnak - sleeping arachnoid.txt 272 B
+- data/messages/information/karnak/thebes - karnak - spikes trap.txt 400 B
+- data/messages/information/karnak/thebes - karnak - trouble in vicinity.txt 346 B
+- data/messages/information/karnak/thebes - karnak - use the power of werebull.txt 242 B
+- data/messages/information/karnak/thebes - karnak - very suspicious.txt 320 B
+
+## Only in 01_Hatshepsut (can be released when 12_Karnak loads)
+Totals: enemy class: 1 (0 KiB); class: 6 (0 KiB); model: 53 (2,042 KiB); model texture: 55 (9,419 KiB); world texture: 68 (17,097 KiB); sound: 35 (3,849 KiB, ~1,100 KiB as SPU2 ADPCM); music: 4 (0 KiB); other: 4 (3 KiB)
+### enemy class (1)
+- classes/bighead.ecl 49 B
+### class (6)
+- classes/effectmarker.ecl 54 B
+- classes/effector.ecl 50 B
+- classes/lightning.ecl 51 B
+- classes/stormcontroller.ecl 57 B
+- classes/weaponitem.ecl 52 B
+- classes/worldsettingscontroller.ecl 65 B
+### model (53)
+- models/cutsequences/portal/base.mdl 20,921 B
+- models/cutsequences/portal/lightningholder.mdl 6,344 B
+- models/cutsequences/portal/portal.mdl 50,464 B
+- models/cutsequences/spaceship/powerring.mdl 10,621 B
+- models/editor/stormcontroller.mdl 3,604 B
+- models/editor/worldsettingscontroller.mdl 3,604 B
+- models/effects/lightbeam03/lightbeam.mdl 3,707 B
+- models/enemies/mental/head.mdl 48,739 B
+- models/enemies/mental/mental.mdl 397,921 B
+- models/weapons/cannon/body.mdl 86,981 B
+- models/weapons/cannon/cannon.mdl 5,167 B
+- models/weapons/colt/coltbullets.mdl 13,796 B
+- models/weapons/colt/coltcock.mdl 14,209 B
+- models/weapons/colt/coltitem.mdl 2,424 B
+- models/weapons/colt/coltmain.mdl 75,157 B
+- models/weapons/doubleshotgun/doubleshotgunitem.mdl 2,854 B
+- models/weapons/doubleshotgun/dshotgunbarrels.mdl 51,572 B
+- models/weapons/doubleshotgun/dshotgunhandle.mdl 83,792 B
+- models/weapons/doubleshotgun/switch.mdl 5,642 B
+- models/weapons/flamer/body.mdl ? B
+- models/weapons/flamer/flame.mdl ? B
+- models/weapons/flamer/flameritem.mdl ? B
+- models/weapons/flamer/fuelreservoir.mdl ? B
+- models/weapons/ghostbuster/body.mdl ? B
+- models/weapons/ghostbuster/effect01.mdl ? B
+- models/weapons/ghostbuster/effectflare01.mdl ? B
+- models/weapons/ghostbuster/ghostbusteritem.mdl ? B
+- models/weapons/ghostbuster/rotator.mdl ? B
+- models/weapons/grenadelauncher/body.mdl 141,841 B
+- models/weapons/grenadelauncher/grenadeback.mdl 4,452 B
+- models/weapons/grenadelauncher/grenadelauncheritem.mdl 2,800 B
+- models/weapons/grenadelauncher/movingpipe.mdl 88,785 B
+- models/weapons/laser/barrel.mdl 17,156 B
+- models/weapons/laser/body.mdl 135,573 B
+- models/weapons/laser/laseritem.mdl 2,940 B
+- models/weapons/minigun/barrels.mdl 75,391 B
+- models/weapons/minigun/body.mdl 173,854 B
+- models/weapons/minigun/engine.mdl 10,321 B
+- models/weapons/minigun/minigunitem.mdl 2,330 B
+- models/weapons/pipebomb/button.mdl ? B
+- models/weapons/pipebomb/shield.mdl ? B
+- models/weapons/pipebomb/stick.mdl ? B
+- models/weapons/pipebomb/stickitem.mdl ? B
+- models/weapons/rocketlauncher/body.mdl 126,678 B
+- models/weapons/rocketlauncher/rocketlauncheritem.mdl 3,368 B
+- models/weapons/rocketlauncher/rotatingpart.mdl 71,901 B
+- models/weapons/singleshotgun/barrels.mdl 50,534 B
+- models/weapons/singleshotgun/handle.mdl 52,769 B
+- models/weapons/singleshotgun/singleshotgunitem.mdl 2,552 B
+- models/weapons/singleshotgun/slider.mdl 23,496 B
+- models/weapons/tommygun/body.mdl 210,382 B
+- models/weapons/tommygun/slider.mdl 3,861 B
+- models/weapons/tommygun/tommygunitem.mdl 2,408 B
+### model texture (55)
+- models/ages/future/space/galaxy01/galaxy14.tex 196,704 B
+- models/ages/future/space/galaxy01/galaxy23.tex 174,866 B
+- models/ages/future/space/galaxy01/galaxy26.tex 49,248 B
+- models/ages/future/space/galaxy01/galaxy28.tex 196,704 B
+- models/ages/future/space/galaxy01/star01.tex 49,248 B
+- models/cutsequences/crate/crate.tex 196,704 B
+- models/cutsequences/portal/base.tex 196,704 B
+- models/cutsequences/portal/portal.tex 393,312 B
+- models/cutsequences/spaceship/powerring.tex 24,672 B
+- models/editor/stormcontroller.tex 12,384 B
+- models/editor/worldsettingscontroller.tex 12,384 B
+- models/effects/bloodpatches01/blood01.tex 16,480 B
+- models/effects/lightbeam03/lightbeam.tex 24,672 B
+- models/enemies/mental/headadmir.tex 98,400 B
+- models/enemies/mental/headalen.tex 98,400 B
+- models/enemies/mental/headdamjan.tex 98,400 B
+- models/enemies/mental/headdavor.tex 98,400 B
+- models/enemies/mental/headdean.tex 98,400 B
+- models/enemies/mental/headdinko.tex 98,400 B
+- models/enemies/mental/headerik.tex 98,400 B
+- models/enemies/mental/headjohn.tex 98,400 B
+- models/enemies/mental/headlevelord.tex 98,400 B
+- models/enemies/mental/headlutrosis.tex 98,400 B
+- models/enemies/mental/headmichael.tex 98,400 B
+- models/enemies/mental/headpetar.tex 98,400 B
+- models/enemies/mental/headpong.tex 98,400 B
+- models/enemies/mental/headriba.tex 98,400 B
+- models/enemies/mental/headtome.tex 98,400 B
+- models/enemies/mental/headwussboy.tex 98,400 B
+- models/enemies/mental/mental.tex 786,528 B
+- models/weapons/cannon/body.tex 393,312 B
+- models/weapons/colt/coltbullets.tex 49,248 B
+- models/weapons/colt/coltcock.tex 12,384 B
+- models/weapons/colt/coltmain.tex 196,704 B
+- models/weapons/doubleshotgun/barrels.tex 196,704 B
+- models/weapons/doubleshotgun/handle.tex 393,312 B
+- models/weapons/doubleshotgun/switch.tex 24,672 B
+- models/weapons/flamer/body.tex ? B
+- models/weapons/flamer/flame.tex ? B
+- models/weapons/ghostbuster/body.tex ? B
+- models/weapons/ghostbuster/effectflare.tex ? B
+- models/weapons/ghostbuster/lightning.tex ? B
+- models/weapons/ghostbuster/rotator.tex ? B
+- models/weapons/grenadelauncher/body.tex 786,528 B
+- models/weapons/grenadelauncher/movingpipe.tex 196,704 B
+- models/weapons/laser/barrel.tex 49,248 B
+- models/weapons/laser/body.tex 786,528 B
+- models/weapons/minigun/barrels.tex 393,312 B
+- models/weapons/minigun/body.tex 196,704 B
+- models/weapons/pipebomb/stick.tex ? B
+- models/weapons/rocketlauncher/body.tex 786,528 B
+- models/weapons/rocketlauncher/rotatingpart.tex 196,704 B
+- models/weapons/singleshotgun/barrels.tex 98,400 B
+- models/weapons/singleshotgun/handle.tex 196,704 B
+- models/weapons/tommygun/body.tex 786,528 B
+### world texture (68)
+- textures/background/hatshepsut/frame0001.tex 393,312 B
+- textures/background/hatshepsut/frame0002.tex 393,312 B
+- textures/background/hatshepsut/frame0003.tex 393,312 B
+- textures/background/hatshepsut/frame0004.tex 393,312 B
+- textures/background/hatshepsut/frame0005.tex 786,528 B
+- textures/background/night01/stars02.tex 174,866 B
+- textures/background/spacestation03/alpha000.tex 11,026 B
+- textures/background/spacestation03/alpha001.tex 11,026 B
+- textures/background/spacestation03/alpha002.tex 11,026 B
+- textures/background/spacestation03/alpha003.tex 11,026 B
+- textures/background/spacestation03/alpha004.tex 11,026 B
+- textures/background/spacestation03/alpha005.tex 11,026 B
+- textures/background/spacestation03/frame000.tex 174,866 B
+- textures/background/spacestation03/frame001.tex 174,866 B
+- textures/background/spacestation03/frame002.tex 174,866 B
+- textures/background/spacestation03/frame003.tex 174,866 B
+- textures/background/spacestation03/frame004.tex 174,866 B
+- textures/background/spacestation03/frame005.tex 174,866 B
+- textures/background/storm01/sky02.tex 65,632 B
+- textures/background/storm01/storm1.tex 196,704 B
+- textures/background/storm01/storm2.tex 196,704 B
+- textures/background/storm01/storm3.tex 196,704 B
+- textures/background/storm01/storm4.tex 196,704 B
+- textures/background/storm01/storm5.tex 196,704 B
+- textures/detail/sand02_dtl.tex 196,704 B
+- textures/effects/underwater/underwater04/texture.tex 368,852 B
+- textures/gradient/blackgray.tex 120 B
+- textures/levels/amoncomplex/doors03.tex 393,312 B
+- textures/levels/amoncomplex/pillar02vertical.tex 196,704 B
+- textures/levels/amoncomplex/wall01.tex 196,704 B
+- textures/levels/amoncomplex/wallframe01.tex 49,248 B
+- textures/levels/hatshepsut/baseconcrete.tex 196,704 B
+- textures/levels/hatshepsut/border03.tex 49,248 B
+- textures/levels/hatshepsut/border04.tex 98,400 B
+- textures/levels/hatshepsut/border06.tex 196,704 B
+- textures/levels/hatshepsut/boxcollumn01.tex 393,312 B
+- textures/levels/hatshepsut/boxcollumn02.tex 393,312 B
+- textures/levels/hatshepsut/brick01.tex 98,400 B
+- textures/levels/hatshepsut/brick02.tex 98,400 B
+- textures/levels/hatshepsut/brick03.tex 196,704 B
+- textures/levels/hatshepsut/brick04.tex 196,704 B
+- textures/levels/hatshepsut/brick05.tex 98,400 B
+- textures/levels/hatshepsut/column01.tex 49,248 B
+- textures/levels/hatshepsut/floor1.tex 786,528 B
+- textures/levels/hatshepsut/pillar01.tex 393,312 B
+- textures/levels/hatshepsut/pillar02.tex 393,312 B
+- textures/levels/hatshepsut/pillar03.tex 98,400 B
+- textures/levels/hatshepsut/pillar03horizontal.tex 98,400 B
+- textures/levels/hatshepsut/pillar04.tex 393,312 B
+- textures/levels/hatshepsut/pillar05.tex 393,312 B
+- textures/levels/hatshepsut/pillar06.tex 393,312 B
+- textures/levels/hatshepsut/pillar07.tex 393,312 B
+- textures/levels/hatshepsut/pillar08.tex 98,400 B
+- textures/levels/hatshepsut/pyramidend.tex 98,400 B
+- textures/levels/hatshepsut/rainmap.tex 98,400 B
+- textures/levels/hatshepsut/rocks01.tex 786,528 B
+- textures/levels/hatshepsut/sealing03.tex 196,704 B
+- textures/levels/hatshepsut/sealing04.tex 196,704 B
+- textures/levels/hatshepsut/sealing05.tex 393,312 B
+- textures/levels/hatshepsut/sealing07.tex 196,704 B
+- textures/levels/hatshepsut/stormytopmap.tex 786,528 B
+- textures/levels/hatshepsut/sunnytopmap.tex 786,528 B
+- textures/levels/hatshepsut/tallcolumn02.tex 98,400 B
+- textures/levels/hatshepsut/tallcolumn03.tex 98,400 B
+- textures/levels/hatshepsut/topmap.tex 786,528 B
+- textures/levels/hatshepsut/wall01.tex 393,312 B
+- textures/levels/hatshepsut/wall03.tex 196,704 B
+- textures/levels/karnakaproaching/doors002.tex 786,528 B
+### sound (35)
+- models/enemies/mental/sounds/admir.wav 24,318 B
+- models/enemies/mental/sounds/alen.wav 20,622 B
+- models/enemies/mental/sounds/damjan.wav 17,262 B
+- models/enemies/mental/sounds/davor.wav 20,378 B
+- models/enemies/mental/sounds/dean.wav 23,514 B
+- models/enemies/mental/sounds/death.wav 449,012 B
+- models/enemies/mental/sounds/dinko.wav 22,128 B
+- models/enemies/mental/sounds/idle.wav 180,588 B
+- models/enemies/mental/sounds/johndick.wav 19,362 B
+- models/enemies/mental/sounds/levelord.wav 30,064 B
+- models/enemies/mental/sounds/lutrosis.wav 34,418 B
+- models/enemies/mental/sounds/michaelharris.wav 29,782 B
+- models/enemies/mental/sounds/oldmanmurray.wav 55,612 B
+- models/enemies/mental/sounds/pero.wav 19,312 B
+- models/enemies/mental/sounds/pong.wav 24,294 B
+- models/enemies/mental/sounds/roman.wav 27,612 B
+- models/enemies/mental/sounds/sight.wav 46,544 B
+- models/enemies/mental/sounds/tome.wav 19,038 B
+- models/enemies/mental/sounds/wound.wav 26,810 B
+- models/enemies/mental/sounds/wussboy.wav 21,828 B
+- sounds/cutsequences/intro/playerappear.wav 446,578 B
+- sounds/cutsequences/intro/portallightning.wav 45,994 B
+- sounds/environment/rain.wav 412,656 B
+- sounds/environment/thunders/thunder1.wav 210,028 B
+- sounds/environment/thunders/thunder2.wav 176,126 B
+- sounds/environment/thunders/thunder3.wav 310,122 B
+- sounds/environment/wind.wav 644,736 B
+- sounds/items/weapon.wav 16,702 B
+- sounds/player/fall.wav 36,678 B
+- sounds/player/quotes/croteam_owns.wav 66,784 B
+- sounds/player/quotes/ready_for_battle.wav 47,450 B
+- sounds/player/quotes/serious_firepower.wav 98,092 B
+- sounds/player/quotes/singing_in_the_rain.wav 136,026 B
+- sounds/player/quotes/yeah_baby.wav 50,528 B
+- sounds/player/quotes/yeah_its_all_fun_and_games_until_somebody_loses_an_eye.wav 130,714 B
+### music (4)
+- music/hatshepsut/intro.mp3 ? B
+- music/hatshepsut/medium.mp3 ? B
+- music/hatshepsut/peace.mp3 ? B
+- music/spaceintro.mp3 ? B
+### other (4)
+- data/messages/background/hatshepsutstart.txt 1,775 B
+- data/messages/background/start.txt 538 B
+- data/messages/weapons/colt.txt 792 B
+- data/messages/weapons/knife.txt 286 B

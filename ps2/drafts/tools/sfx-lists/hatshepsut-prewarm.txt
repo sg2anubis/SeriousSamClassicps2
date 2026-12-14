@@ -1,0 +1,33 @@
+# Hatshepsut opening + extra sounds, from PreloadHatshepsutAssets() on ps2-hatshepsut-001.89a (runtime_render.cpp).
+# The first 23 are the opening set, the last 8 the extra set.
+Models/Weapons/SingleShotgun/Sounds/_Fire.wav
+Models/Weapons/DoubleShotgun/Sounds/Fire.wav
+Models/Weapons/DoubleShotgun/Sounds/Reload.wav
+Sounds/Environment/rain.wav
+Sounds/Environment/wind.wav
+Sounds/Environment/Thunders/Thunder1.wav
+Sounds/Environment/Thunders/Thunder2.wav
+Sounds/Environment/Thunders/Thunder3.wav
+Sounds/Player/Quotes/ready_for_battle.wav
+Sounds/Misc/Silence.wav
+Sounds/Weapons/_BulletHitWall.wav
+Models/Weapons/Colt/Sounds/Fire.wav
+Sounds/Player/WalkR.wav
+Sounds/Player/WalkL.wav
+Models/Weapons/Colt/Sounds/Reload.wav
+Sounds/Misc/Teleport.wav
+Models/Enemies/Headman/Sounds/Sight.wav
+Models/Enemies/Headman/Sounds/FireRocketman.wav
+Sounds/Player/WoundMedium.wav
+Models/Enemies/Headman/Sounds/Wound.wav
+Models/Enemies/Headman/Sounds/Death.wav
+Sounds/Player/Info.wav
+Sounds/Items/HealthSmall.wav
+Models/Enemies/Eyeman/Sounds/Sight.wav
+Models/Enemies/Eyeman/Sounds/Punch.wav
+Models/Enemies/Eyeman/Sounds/Idle.wav
+Sounds/Player/WoundWeak.wav
+Sounds/Items/Weapon.wav
+Sounds/Player/Jump.wav
+Sounds/Player/Land.wav
+Models/Enemies/Eyeman/Sounds/Mumble.wav

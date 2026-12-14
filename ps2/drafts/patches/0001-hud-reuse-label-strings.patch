@@ -1,0 +1,36 @@
+diff --git a/ps2/runtime_hud.cpp b/ps2/runtime_hud.cpp
+index 2afbf5c..6034b2e 100644
+--- a/ps2/runtime_hud.cpp
++++ b/ps2/runtime_hud.cpp
+@@ -176,12 +176,25 @@ unsigned RuntimeHud::Draw(const RuntimeHudView& view)
+   DrawHUD(&player, &drawPort, FALSE);
+   DrawCenterMessage(drawPort, player, *graphics);
+   if (view.fps || view.diagnostic) {
+-    CTString timing, video;
+-    timing.PrintF("%u FPS  %u MS MAX  %u MS BUSY", view.fps, view.worstFrameMs, view.busyMs);
+-    video.PrintF("%uX%u %s  %s%s", static_cast<unsigned>(graphics->Width),
+-                 static_cast<unsigned>(graphics->Height),
+-                 graphics->Mode == GS_MODE_DTV_480P ? "480P" : graphics->Mode == GS_MODE_PAL ? "576I" : "480I",
+-                 view.diagnostic ? view.diagnostic : "", view.vu1Projection ? "  VU1" : "");
++    // CTString::PrintF frees and allocates on every call. The numbers change
++    // about once a second, so rebuild the labels only when an input changes.
++    static CTString timing, video;
++    static unsigned lastFps = ~0u, lastWorst = ~0u, lastBusy = ~0u;
++    static const char* lastDiagnostic = nullptr;
++    static int lastMode = -1, lastWidth = -1, lastVu1 = -1;
++    if (view.fps != lastFps || view.worstFrameMs != lastWorst || view.busyMs != lastBusy) {
++      lastFps = view.fps, lastWorst = view.worstFrameMs, lastBusy = view.busyMs;
++      timing.PrintF("%u FPS  %u MS MAX  %u MS BUSY", view.fps, view.worstFrameMs, view.busyMs);
++    }
++    if (view.diagnostic != lastDiagnostic || graphics->Mode != lastMode || graphics->Width != lastWidth
++        || int(view.vu1Projection) != lastVu1) {
++      lastDiagnostic = view.diagnostic, lastMode = graphics->Mode, lastWidth = graphics->Width;
++      lastVu1 = view.vu1Projection;
++      video.PrintF("%uX%u %s  %s%s", static_cast<unsigned>(graphics->Width),
++                   static_cast<unsigned>(graphics->Height),
++                   graphics->Mode == GS_MODE_DTV_480P ? "480P" : graphics->Mode == GS_MODE_PAL ? "576I" : "480I",
++                   view.diagnostic ? view.diagnostic : "", view.vu1Projection ? "  VU1" : "");
++    }
+     drawPort.SetFont(_pfdConsoleFont);
+     drawPort.SetTextScaling(1.0f);
+     drawPort.SetTextAspect(1.0f);

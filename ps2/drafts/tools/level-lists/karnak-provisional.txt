@@ -1,0 +1,59 @@
+# SUPERSEDED: the real 12_Karnak.wld diff is in ps2/drafts/audits/KARNAK_ASSET_DIFF.md.
+# Kept as an example seed list for levels whose .wld is not available.
+# PROVISIONAL Karnak (Levels/12_Karnak.wld) asset seeds. Replace with the real
+# .wld as soon as it is available:  ps2/drafts/tools/level-asset-diff.py 01_Hatshepsut.wld 12_Karnak.wld
+#
+# Enemy classes: models the Dreamcast port loaded in its Karnak Flycast runs
+# (SamTFE/Sources/dreamcast/benchmarks/flycast-karnak-*.md, "compact frames"
+# lines and the Gizmo/Scorpman mover audits).
+Classes/Scorpman.ecl
+Classes/Gizmo.ecl
+Classes/Beast.ecl
+Classes/Werebull.ecl
+Classes/Fish.ecl
+Classes/Woman.ecl
+Classes/Walker.ecl
+Classes/Headman.ecl
+Classes/Eyeman.ecl
+Classes/WeaponItem.ecl
+Classes/AmmoItem.ecl
+Classes/HealthItem.ecl
+Classes/ArmorItem.ecl
+# KARNAK_ASSETS and KARNAK_COMBAT_ASSETS from dreamcast/prepare_stock_ram_gro.py:
+# files the DC disc had to keep stored for Karnak and its combat replay.
+models/effects/weapons/flare01/flare.mdl
+models/effects/weapons/flare01/flare.tex
+models/enemies/scorpman/sounds/death.wav
+models/enemies/scorpman/sounds/fire.wav
+models/enemies/scorpman/sounds/idle.wav
+models/enemies/scorpman/sounds/kick.wav
+models/enemies/scorpman/sounds/sight.wav
+models/enemies/scorpman/sounds/wound.wav
+models/weapons/hand.tex
+models/weapons/knife/knife.mdl
+models/weapons/knife/knifeitem.mdl
+models/weapons/knife/knifeitem.tex
+models/weapons/minigun/barrels.mdl
+models/weapons/minigun/barrels.tex
+models/weapons/minigun/body.mdl
+models/weapons/minigun/body.tex
+models/weapons/minigun/engine.mdl
+models/weapons/minigun/minigun.mdl
+models/weapons/minigun/minigunitem.mdl
+models/effects/explosionrocket/explosionrocket.mdl
+models/effects/explosionrocket/explosionrocket3d.mdl
+models/effects/explosionrocket/texture.tex
+models/effects/shockwave01/shockwave.mdl
+models/effects/shockwave01/textures/shockwave.tex
+models/weapons/grenadelauncher.amc
+models/weapons/grenadelauncher/body.mdl
+models/weapons/grenadelauncher/body.tex
+models/weapons/grenadelauncher/grenade/grenade.mdl
+models/weapons/grenadelauncher/grenade/grenade.tex
+models/weapons/grenadelauncher/grenadeback.mdl
+models/weapons/grenadelauncher/grenadelauncher.mdl
+models/weapons/grenadelauncher/grenadelauncheritem.mdl
+models/weapons/grenadelauncher/movingpipe.mdl
+models/weapons/grenadelauncher/movingpipe.tex
+models/weapons/grenadelauncher/sounds/_fire.wav
+models/weapons/grenadelauncher/sounds/bounce.wav

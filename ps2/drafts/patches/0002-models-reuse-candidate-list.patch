@@ -1,0 +1,16 @@
+diff --git a/ps2/runtime_models.cpp b/ps2/runtime_models.cpp
+index a90d777..621a725 100644
+--- a/ps2/runtime_models.cpp
++++ b/ps2/runtime_models.cpp
+@@ -167,7 +167,10 @@ unsigned RuntimeModels::Project(GSGLOBAL* gs, const CameraTransform& camera, CBr
+     bool enemy;
+     bool teleport;
+   };
+-  std::vector<Candidate> candidates;
++  // Reused across frames: clear() keeps the capacity, so steady play stops
++  // allocating here. Project() is not re-entered while the list is in use.
++  static std::vector<Candidate> candidates;
++  candidates.clear();
+   const auto collectEntity = [&](CEntity* entity, bool actorsOnly) {
+     if (entity == viewer || entity->GetRenderType() != CEntity::RT_MODEL
+         || (entity->en_ulFlags & (ENF_BACKGROUND | ENF_DELETED | ENF_HIDDEN))) return;

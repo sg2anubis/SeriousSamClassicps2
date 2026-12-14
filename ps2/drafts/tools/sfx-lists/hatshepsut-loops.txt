@@ -1,0 +1,3 @@
+# Ambient beds the game plays with SOF_LOOP in Hatshepsut
+Sounds/Environment/rain.wav
+Sounds/Environment/wind.wav
