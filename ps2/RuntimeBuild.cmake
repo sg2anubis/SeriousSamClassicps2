@@ -12,7 +12,7 @@ add_library(ps2-runtime-engine STATIC EXCLUDE_FROM_ALL
   ${runtime_sources} ${runtime_generated}
   "${SOURCES}/Engine/Base/Dreamcast/DCDynamicLoader.cpp"
   "${SOURCES}/Engine/Base/Dreamcast/DCGameAgent.cpp"
-  runtime_platform.cpp encoded_audio.cpp)
+  runtime_platform.cpp encoded_audio.cpp spu_effects.cpp)
 add_dependencies(ps2-runtime-engine ps2-entities)
 target_include_directories(ps2-runtime-engine PRIVATE
   "${PS2_GENERATED_DIR}" "${SOURCES}/Engine/Base" "${SOURCES}/Engine/Ska"
@@ -91,7 +91,7 @@ foreach(module IN ITEMS iomanX fileXio usbd bdm bdmfs_fatfs usbmass_bd)
   list(APPEND usb_log_modules "${generated}")
 endforeach()
 
-set(SSPS2_BUILD_VERSION "001.89A")
+set(SSPS2_BUILD_VERSION "001.90")
 add_custom_target(ps2-build-identity
   COMMAND "${CMAKE_COMMAND}" "-DVERSION=${SSPS2_BUILD_VERSION}"
     "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/ps2_build_id.h"

@@ -18,6 +18,8 @@
 #include <Engine/Network/PS2GameLoopTiming.h>
 #include <Engine/Sound/SoundData.h>
 #include "slow_frame.h"
+#include "spu_effects.h"
+bool PS2UsbPending();
 #include <debug.h>
 #include <Engine/Templates/Stock_CSoundData.h>
 #include <Engine/World/World.h>
@@ -795,6 +797,9 @@ bool PlayLoadedSession(CGame& game)
   SE_LoadDefaultFonts();
   _pInput->EnableInput(static_cast<HWND>(nullptr));
   if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
+  const bool hw = _pSound->IsActive() && PS2BankStart(_fnmApplicationPath);
+  TraceRoom("SSPS2 SOUND MODE: %s", hw ? "SPU2" : ps2RequestSpu ? "PCM FALLBACK" : "PCM");
+  scr_printf("  Audio active: %s\n", hw ? "SPU2 ADPCM" : ps2RequestSpu ? "PCM FALLBACK" : "PCM");
   ps2LimitEffects = ps2CombatAudio;
   ps2PeakEffects = ps2SkippedEffects = ps2LimitedMixes = 0;
   PreloadHatshepsutAssets(_pNetwork->ga_World);
@@ -810,6 +815,7 @@ bool PlayLoadedSession(CGame& game)
   unsigned brushFrames = 0;
   unsigned viewModelFrames = 0;
   unsigned hudFrames = 0;
+  unsigned timerPeak = 0, timerReports = 0, slowTimers = 0;
   unsigned reloads = 0;
   CTimerValue fpsStart = _pTimer->GetHighPrecisionTimer();
   unsigned fpsFrames = 0, particleTrianglesPerWindow = 0;
@@ -928,9 +934,25 @@ bool PlayLoadedSession(CGame& game)
     const unsigned startClips = ps2WorldClipCalls;
     const unsigned startReads = RoomTexturePackReads();
     const unsigned startDecodes = RoomTextureDecodes();
+    const bool tickPending = PS2UsbPending();
+    ps2TickCosts = {};
+    ps2InsideTick = true;
     _pTimer->HandleTimerHandlers();
+    ps2InsideTick = false;
     const double tickSeconds = (_pTimer->GetHighPrecisionTimer() - tickStart).GetSeconds();
     tickHandlerSeconds += tickSeconds;
+    // Keep the first few stalls plus records. Avoid triggering USB writes
+    // from unbounded diagnostic lines during sustained low frame rates.
+    if (tickSeconds >= 0.050) ++slowTimers;
+    if (RoomDiagnosticsEnabled() && tickSeconds >= 0.050 &&
+        (timerReports < 4 || Microseconds(tickSeconds) > timerPeak || (tickPending && timerReports < 12))) {
+      timerPeak = std::max(timerPeak, Microseconds(tickSeconds));
+      ++timerReports;
+      const auto& c = ps2TickCosts;
+      TraceRoom("SSPS2 TIMER: frame=%u prev_sector=%ld us=%u usb_pending=%u network=%u mixer=%u calls=%u available=%u write=%u voices=%u decode=%u read=%u",
+                frames+1, long(previousSector), Microseconds(tickSeconds), unsigned(tickPending),
+                c.network, c.mixer, c.calls, c.available, c.write, c.voices, c.decode, c.read);
+    }
     bool loadCheckpoint = _pShell->GetINDEX("gam_bQuickLoad") != 0;
     bool restarted = false;
     if (loadCheckpoint) ps2CapServerFrame = false;
@@ -1307,7 +1329,7 @@ bool PlayLoadedSession(CGame& game)
       }
       auto& worst = worstHitches[z > -300 ? 0 : z > -324 ? 1 : z > -398 ? 2 : 3];
       if (hitch.total > worst.total) {
-        hitch.frame = frames;
+        hitch.frame = frames + 1;
         hitch.sector = sector ? sector->bsc_iInWorld : -1;
         hitch.tick = tickSeconds;
         hitch.game = (gameEnd - gameStart).GetSeconds();
@@ -1364,6 +1386,9 @@ bool PlayLoadedSession(CGame& game)
       }
     }
   }
+  PS2BankStop();
+  PS2BankReport();
+  if (RoomDiagnosticsEnabled()) TraceRoom("SSPS2 TIMER END: slow=%u peak_us=%u reports=%u", slowTimers, timerPeak, timerReports);
   if (frames == 0) throw "no textured frames from the player camera";
   for (unsigned i = 0; i < sizeof(sections) / sizeof(sections[0]); ++i) TraceHitch(sections[i], worstHitches[i]);
   if (profileHatshepsut) {

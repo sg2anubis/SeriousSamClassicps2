@@ -1571,6 +1571,7 @@ void TraceLogSummary()
             droppedUsbBytes, droppedLines, busySaves, pending ? 1u : 0u);
 }
 
+bool PS2UsbPending() { return pending; }
 void ServiceTraceLog()
 {
   if (!CollectWriter() || !usbTraceWriter) return;

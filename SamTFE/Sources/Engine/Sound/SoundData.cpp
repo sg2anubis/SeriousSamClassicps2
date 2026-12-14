@@ -14,6 +14,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA. */
 
 #include "Engine/StdH.h"
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+#include "spu_effects.h"
+#endif
 
 #include <Engine/Sound/SoundData.h>
 #include <Engine/Base/Console.h>
@@ -244,6 +247,7 @@ BOOL CSoundData::LoadPS2PCM(bool optionalPrewarm)
   if (!_pSound->IsActive()) return FALSE;
 
 #ifdef PS2_RUNTIME_UI
+  if ((sd_ulFlags & PS2Resident) || PS2BankAttach(*this)) return TRUE;
   const auto loadStart = _pTimer->GetHighPrecisionTimer();
 #endif
   SWORD *buffer = nullptr;

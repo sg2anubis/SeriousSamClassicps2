@@ -14,6 +14,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA. */
 
 #include "Engine/StdH.h"
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+#include "spu_effects.h"
+#endif
 
 #include <Engine/Base/Stream.h>
 #include <Engine/Base/Console.h>
@@ -372,6 +375,9 @@ void DCVoices_ReleaseObject(CSoundObject *pso);  // Dreamcast/DCVoices.cpp
 
 void CSoundObject::Stop_internal(void)
 {
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+  PS2BankForget(this);
+#endif
 #if defined(PLATFORM_DREAMCAST) && defined(DC_HW_SOUND)
   // let its AICA channel go
   DCVoices_ReleaseObject(this);

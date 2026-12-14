@@ -14,6 +14,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA. */
 
 #include <Engine/StdH.h>
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+#include "spu_effects.h"
+#endif
 
 #ifdef PLATFORM_PS2
 #include <Engine/Network/PS2GameLoopTiming.h>
@@ -734,6 +737,9 @@ void CNetworkTimerHandler::HandleTimer(void)
 #endif
 
     // do the timer loop
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+    PS2TickScope timerNet(ps2TickCosts.network);
+#endif
     _pNetwork->TimerLoop();
 
 #if (!defined SINGLE_THREADED)

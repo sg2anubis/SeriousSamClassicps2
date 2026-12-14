@@ -1,4 +1,5 @@
 #include <Engine/StdH.h>
+#include "spu_effects.h"
 #include <Engine/Base/Console.h>
 #include <Engine/Base/ErrorReporting.h>
 #include <Engine/Base/FileName.h>
@@ -28,6 +29,7 @@ namespace {
 
 size_t ReadVorbis(void* output, size_t size, size_t count, void* source)
 {
+  PS2TickScope timerRead(ps2TickCosts.read);
   if (size == 0 || count == 0) return 0;
   auto& data = *static_cast<CDecodeData_OGG*>(source);
   try {
@@ -154,6 +156,7 @@ INDEX CSoundDecoder::Decode(void* output, INDEX bytes)
   if (!sdc_pogg || !output || bytes <= 0) return 0;
   const INDEX frameSize = sdc_pogg->format.nBlockAlign;
   bytes -= bytes % frameSize;
+  PS2TickScope timerDecode(ps2TickCosts.decode);
   auto* pcm = static_cast<char*>(output);
   INDEX total = 0;
   while (total < bytes) {

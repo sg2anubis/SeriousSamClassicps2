@@ -14,6 +14,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA. */
 
 #include "Engine/StdH.h"
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+#include "spu_effects.h"
+#endif
 
 #include <Engine/Sound/SoundProfile.h>
 #include <Engine/Sound/SoundDecoder.h>
@@ -759,7 +762,12 @@ loopEnd:
 void AdvancePS2Effect(CSoundObject& so)
 {
   const auto& sd = *so.so_pCsdLink;
-  if (!sd.sd_pswBuffer || sd.sd_slBufferSampleSize <= 0) return;
+  if (sd.sd_slBufferSampleSize <= 0) return;
+#ifdef PS2_RUNTIME_UI
+  if (!sd.sd_pswBuffer && !(sd.sd_ulFlags & PS2Resident)) return;
+#else
+  if (!sd.sd_pswBuffer) return;
+#endif
   const FLOAT seconds = FLOAT(slMixerBufferSize) / slMixerBufferSampleRate;
   so.so_fDelayed += seconds;
   if (so.so_fDelayed < so.so_sp.sp_fDelay) return;

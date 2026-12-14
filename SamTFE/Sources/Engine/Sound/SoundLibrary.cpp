@@ -14,6 +14,9 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA. */
 
 #include "Engine/StdH.h"
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+#include "spu_effects.h"
+#endif
 
 
 // !!! FIXME : rcg12162001 This file really needs to be ripped apart and
@@ -200,18 +203,27 @@ static BOOL StartUp_SDLaudio(CSoundLibrary &sl, BOOL report = TRUE)
 
 static void ShutDown_SDLaudio(CSoundLibrary&)
 {
+#ifdef PS2_RUNTIME_UI
+  PS2BankStop();
+#endif
   if (ps2Audio) ps2Audio->Stop();
   ps2PCM.clear();
 }
 
 static SLONG PrepareSoundBuffer_SDLaudio(CSoundLibrary &sl)
 {
+#ifdef PS2_RUNTIME_UI
+  PS2TickScope timeAvailable(ps2TickCosts.available);
+#endif
   return Min(static_cast<SLONG>(ps2Audio->Writable()), sl.sl_slMixerBufferSize);
 }
 
 static void CopyMixerBuffer_SDLaudio(CSoundLibrary&, SLONG bytes)
 {
   CopyMixerBuffer_stereo(0, ps2PCM.data(), bytes);
+#ifdef PS2_RUNTIME_UI
+  PS2TickScope timeWrite(ps2TickCosts.write);
+#endif
   if (!ps2Audio->Write(ps2PCM.data(), bytes)) {
     CPrintF("SPU2 audio: partial mixer write\n");
   }
@@ -1690,6 +1702,10 @@ void CSoundTimerHandler::HandleTimer(void)
   ASSERT( _CrtIsValidPointer( (void*)_pSound->sl_pswDecodeBuffer,
                               (ULONG)_pSound->sl_slDecodeBufferSize, TRUE)); */
   // mix all needed sounds
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+  PS2TickScope timerMix(ps2TickCosts.mixer);
+  if (ps2InsideTick) ++ps2TickCosts.calls;
+#endif
   _pSound->MixSounds();
 }
 
@@ -1908,6 +1924,12 @@ void CSoundLibrary::MixSounds(void)
   BOOL bGamePaused = _pNetwork->IsPaused() || (_pNetwork->IsServer() && _pNetwork->GetLocalPause());
 
 #ifdef PLATFORM_PS2
+#ifdef PS2_RUNTIME_UI
+  PS2BankBegin();
+  constexpr unsigned residentMask = PS2Resident;
+#else
+  constexpr unsigned residentMask = 0;
+#endif
   PS2VoiceBudget budget;
   const auto effect = [](const CSoundObject& so) {
     return !(so.so_slFlags & SOF_MUSIC) && !(so.so_pCsdLink->sd_ulFlags & SDF_ENCODED);
@@ -1919,7 +1941,7 @@ void CSoundLibrary::MixSounds(void)
         const CSoundObject& so = *voice;
         if ((so.so_slFlags & (SOF_PLAY | SOF_PREPARE | SOF_PAUSED)) != (SOF_PLAY | SOF_PREPARE)
             || (bGamePaused && !(so.so_slFlags & SOF_NONGAME)) || !effect(so)
-            || !sound->sd_pswBuffer || so.so_fDelayed + seconds < so.so_sp.sp_fDelay) continue;
+            || (!sound->sd_pswBuffer && !(sound->sd_ulFlags & residentMask)) || so.so_fDelayed + seconds < so.so_sp.sp_fDelay) continue;
         budget.Consider(&so, Max(so.so_sp.sp_fLeftVolume, so.so_sp.sp_fRightVolume));
       }
     }
@@ -1948,12 +1970,22 @@ void CSoundLibrary::MixSounds(void)
           ++ps2SkippedEffects;
           continue;
         }
+#ifdef PS2_RUNTIME_UI
+        if (so.so_pCsdLink->sd_ulFlags & PS2Resident) {
+          AdvancePS2Effect(so);
+          PS2BankVoice(so, (so.so_slFlags & SOF_MUSIC) ? snd_fMusicVolume : snd_fSoundVolume);
+          continue;
+        }
+#endif
 #endif
         MixSound(&so);
       }
     }
   }
 
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+  PS2BankCommit();
+#endif
   // eventually normalize mixed sounds
   snd_fNormalizer = Clamp( snd_fNormalizer, 0.0f, 1.0f);
   NormalizeMixerBuffer( snd_fNormalizer, slDataToMix, _fLastNormalizeValue);
