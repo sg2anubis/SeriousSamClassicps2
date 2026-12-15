@@ -97,4 +97,3 @@ extern "C" __attribute__((noinline)) void dmaKit_wait_fast() {
   waitFor("GIF_DMA",[]{ return !(reg(0x1000a000)&0x100); });
   asm volatile("sync.l" ::: "memory");
 }
-
