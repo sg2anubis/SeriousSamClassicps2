@@ -14,6 +14,7 @@
 
 #include "room_render.h"
 #include "fire_pixels.h"
+#include "graphics_guard.h"
 #include "DataPath.h"
 
 #include <dmaKit.h>
@@ -68,11 +69,7 @@ struct SVramBlock {
 
 extern "C" SVramBlock* __head;
 
-#ifdef SSPS2_RAMP_LIBRW
-bool ps2RoomVu1 = true;
-#else
 bool ps2RoomVu1 = false;
-#endif
 static struct {
   unsigned ramp, world, batches, temple, frames, lastFrame, drawUs, maxUs;
 } vuStats;
@@ -1196,6 +1193,7 @@ void BeginRoomFrame(INDEX sector, bool sampleLighting, bool unlitTemple)
   roomTraceSector = sector;
   ++roomFrame;
   HeapContext(roomFrame,long(sector));
+  GuardFrame(roomFrame,long(sector));
   traceRoomLighting = sampleLighting;
   if (traceRoomLighting) roomLighting = {};
 }
@@ -1781,6 +1779,10 @@ bool UpdateRoomFireTexture(RoomTexture& material, CTextureData& source)
   const auto tick = _pTimer->CurrentTick();
   if (material.pixels && material.effectTick == tick) return true;
 
+  GuardStage("fire-refresh",8);
+#if defined(SSPS2_GPU_GUARD) && defined(SSPS2_RAMP_LIBRW)
+  if (ps2RoomVu1 && !courtyard_xgkick::WaitIdle()) GuardStop("FIRE_PATH1");
+#endif
   auto& texture = material.texture;
   if (!texture.Width) {
     texture.Width = source.GetPixWidth();
@@ -1846,6 +1848,7 @@ bool UpdateRoomFireTexture(RoomTexture& material, CTextureData& source)
   material.uploadSource = "effect";
   material.effectTick = tick;
   material.effectUploadPending = true;
+  GuardStage("fire-ready",16);
   return true;
 }
 
@@ -2096,6 +2099,10 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
   EnsureRoomQueueSpace(gs, 0);
   const bool effectRefresh = material.effectUploadPending;
   if (effectRefresh) {
+    GuardStage("fire-bind",32);
+#if defined(SSPS2_GPU_GUARD) && defined(SSPS2_RAMP_LIBRW)
+    if (ps2RoomVu1 && !courtyard_xgkick::WaitIdle()) GuardStop("BIND_PATH1");
+#endif
     gsKit_TexManager_invalidate(gs, &texture);
     material.effectUploadPending = false;
   }
@@ -2185,6 +2192,7 @@ bool BindRoomTextureImpl(GSGLOBAL* gs, RoomTexture& material)
     if ((verboseRoomDiagnostics && uploaded) || !texture.Vram) TraceTextureUpload(material, uploaded, before);
   }
   if (!texture.Vram) throw "room texture could not be uploaded to the GS";
+  if (effectRefresh) GuardStage("fire-bound",64);
   return uploaded;
 }
 

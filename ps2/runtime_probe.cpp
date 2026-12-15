@@ -54,12 +54,12 @@ constexpr bool PlayByDefault = false;
 
 RoomVideoMode ReadStartupVideoMode(bool discBoot)
 {
-  scr_printf("Serious Sam PS2 001.91\n"
+  scr_printf("Serious Sam PS2 001.91A\n"
              "L1: half-res interlaced    R1: 480p (compatible input)\n"
              "X or no button: standard interlaced\n");
   if (discBoot) scr_printf("Square: ASYNC USB    Triangle + Square: SYNC USB\n"
 #ifdef SSPS2_RAMP_LIBRW
-                           "Down + Square: EE rooms (default VU1)\n"
+                           "Down + Square: VU1 rooms (default EE)\n"
 #endif
                            "Circle + Square: LINEAR (default SWIZZLED)\nAudio: SPU2 effects (R2 + Square: PCM comparison)\nSelect + Square: Vorbis (default IMA stereo)\nHold L2 with selection for original pacing\n");
   TraceRoom("SSPS2 VIDEO: waiting for startup selection");
@@ -67,7 +67,7 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
   for (int i = 0; i < 100; ++i) {
     const auto pad = PS2ReadPad(0);
 #ifdef SSPS2_RAMP_LIBRW
-    ps2RoomVu1 = !pad.Pressed(PS2Down);
+    ps2RoomVu1 = pad.Pressed(PS2Down);
 #endif
     ps2Swizzle = !pad.Pressed(PS2Circle);
     ps2CombatPacing = !pad.Pressed(PS2L2);

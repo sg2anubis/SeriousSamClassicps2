@@ -161,6 +161,11 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, DrawSurface& surface,
     }
   }
   if (eligible.none() || !Ready()) return 0;
+  // Include padded final vertices and per-kick commands before writing.
+  const unsigned selectedVertices = eligible.count()*3;
+  const unsigned kicks = (selectedVertices + VerticesPerKick - 1) / VerticesPerKick;
+  if (32 + ((selectedVertices+3)&~3u)*InputSize + kicks*24 >
+      sizeof(packet)/sizeof(packet[0])) return Fail("packet budget");
   courtyard_xgkick::FinishPath3(gs, material.texture);
 
 #ifdef SSPS2_VU1_BUFFER_TEST

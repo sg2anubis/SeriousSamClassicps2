@@ -18,6 +18,7 @@
 #include <Engine/Network/PS2GameLoopTiming.h>
 #include <Engine/Sound/SoundData.h>
 #include "slow_frame.h"
+#include "graphics_guard.h"
 #include "music_stream.h"
 #include "heap_trace.h"
 void PreserveRun(const char*);
@@ -565,10 +566,13 @@ public:
     EnsureRoomQueueSpace(gs, 0);
     const auto submitStart = _pTimer->GetHighPrecisionTimer();
     if (hitch) hitch->beforeSubmit = ReadGraphicsStatus();
+    GuardStage("submit",128);
     gsKit_queue_exec(gs);
     const auto waitStart = _pTimer->GetHighPrecisionTimer();
     if (hitch) hitch->afterSubmit = ReadGraphicsStatus();
+    GuardStage("flip",256);
     gsKit_sync_flip(gs);
+    GuardPresented();
     const auto flip = (_pTimer->GetHighPrecisionTimer() - waitStart).GetSeconds();
     vsyncWaitSeconds += flip;
     if (hitch) {
@@ -835,8 +839,8 @@ bool PlayLoadedSession(CGame& game)
   double vsyncWait = 0;
   unsigned busyMs = 0;
   unsigned statsSeconds = 0;
-  // Ignore a held EE startup modifier until the first release.
-  bool upHeld = false, downHeld = !ps2RoomVu1, leftHeld = false, rightHeld = false;
+  // Ignore a held VU1 startup modifier until the first release.
+  bool upHeld = false, downHeld = ps2RoomVu1, leftHeld = false, rightHeld = false;
   long health = 0;
   long kills = 0;
   INDEX previousSector = -1;

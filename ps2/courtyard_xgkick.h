@@ -34,7 +34,7 @@ bool WaitIdle()
 {
   for (unsigned i = 0; i != WaitPolls; ++i) {
     const u32 gif = GIF_REG_STAT;
-    if ((VIF1_STAT & VifPending) == 0 && (gif & GifPath1Pending) == 0
+    if (!(DmaControl() & 0x100) && (VIF1_STAT & VifPending) == 0 && (gif & GifPath1Pending) == 0
         && (gif & GifPathMask) != GifPath1Active) return true;
   }
   return false;
@@ -50,6 +50,10 @@ bool Disable(const char* reason)
 
 bool SendPacket(Quad* data, unsigned quads, bool chain = false)
 {
+#ifdef SSPS2_GPU_GUARD
+  GuardStage("vif-send",2,quads);
+  if (!WaitIdle()) GuardStop("PRE_VIF1");
+#endif
   const unsigned addressRegister = chain ? 0x10009030 : 0x10009010;
   auto& address = *reinterpret_cast<volatile u32*>(addressRegister);
   auto& count = *reinterpret_cast<volatile u32*>(0x10009020);
@@ -59,9 +63,22 @@ bool SendPacket(Quad* data, unsigned quads, bool chain = false)
   DmaControl() = chain ? 0x105 : 0x101; // TTE off in both modes.
   asm volatile("sync" ::: "memory");
   for (unsigned i = 0; i != WaitPolls; ++i) {
-    if ((DmaControl() & 0x100) == 0) return WaitIdle();
+    if ((DmaControl() & 0x100) == 0) {
+#ifdef SSPS2_GPU_GUARD
+      GuardStage("xgkick-wait",512,quads);
+      if (!WaitIdle()) GuardStop("VIF1_PATH1");
+      GuardStage("vif-idle",4,quads);
+      return true;
+#else
+      return WaitIdle();
+#endif
+    }
   }
+#ifdef SSPS2_GPU_GUARD
+  GuardStop("VIF1_DMA");
+#else
   return false;
+#endif
 }
 
 bool Send(unsigned quads) { return SendPacket(packet, quads); }
@@ -127,6 +144,9 @@ bool Ready()
 void FinishPath3(GSGLOBAL* gs, const GSTEXTURE& tex)
 {
   // Submit the queued draw and any inline texture and palette uploads before Path 1.
+#ifdef SSPS2_GPU_GUARD
+  GuardStage("path3-drain",1);
+#endif
   gsKit_set_texfilter(gs, tex.Filter);
   gsKit_queue_exec(gs);
   gsKit_finish();

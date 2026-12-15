@@ -91,7 +91,7 @@ foreach(module IN ITEMS iomanX fileXio usbd bdm bdmfs_fatfs usbmass_bd)
   list(APPEND usb_log_modules "${generated}")
 endforeach()
 
-set(SSPS2_BUILD_VERSION "001.91")
+set(SSPS2_BUILD_VERSION "001.91A")
 add_custom_target(ps2-build-identity
   COMMAND "${CMAKE_COMMAND}" "-DVERSION=${SSPS2_BUILD_VERSION}"
     "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/ps2_build_id.h"
@@ -101,8 +101,9 @@ add_custom_target(ps2-build-identity
 foreach(target IN ITEMS serioussam-runtime-probe serioussam-ps2)
   add_executable(${target} EXCLUDE_FROM_ALL
     runtime_probe.cpp runtime_render.cpp runtime_models.cpp runtime_hud.cpp
-    runtime_brushes.cpp runtime_particles.cpp room_render.cpp usb_trace.cpp heap_trace.cpp
+    runtime_brushes.cpp runtime_particles.cpp graphics_guard.cpp room_render.cpp usb_trace.cpp heap_trace.cpp
     ${usb_log_modules} "${static_symbols}")
+  target_compile_definitions(${target} PRIVATE SSPS2_GPU_GUARD=1)
   add_dependencies(${target} ps2-static-symbols ps2-build-identity)
   target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
   target_link_options(${target} PRIVATE "LINKER:--wrap=_Znwj,--wrap=_Znaj,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=memalign,--wrap=realloc")
