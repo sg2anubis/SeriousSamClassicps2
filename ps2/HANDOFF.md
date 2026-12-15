@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-14)
 
+**001.91A graphics guards.** Disc SSAM_002.91 on ps2-hatshepsut-001.91a, code 237cb82e36, ISO SHA-256 42445d62f504d938b3633fab82b10faef58f3aed145fc48f6633c752adb94a25. [Controls and verification](docs/GUARD_001_91A.md). 001.91 VU1 froze on hardware in torch combat. The last saved sector was 21. EE reached 30. Precise cause unknown.
+
 **001.91 VU1 room projection comparison.** Disc SSAM_001.91 on ps2-hatshepsut-001.91, code ef80a81119, ISO SHA-256 2ab877daaf4f375e80985b071ca6a1e41788dc03a0670fbfd13fb1995ce00328. [Controls, build flags and verification](docs/ROOM_001_91.md). 001.90B console run logged no allocation failures but 96% fragmentation at death.
 
 **001.90B room mesh allocation.** Disc SSAM_003.90 on ps2-hatshepsut-001.90b, code f1edcbc188, ISO SHA-256 d6cc2dd2560efbd3acaccdb4ae9b1e93b42528cb5a6e8f6bc54d7602923e9df8. Geometry uses a reusable 256-job buffer to reserve mesh vertices per surface. ALLOC FAIL retains the first eight failures per interval with EE return addresses. Resolve ra and nonzero origin against release/symbols at address minus 8 for the MIPS call instruction. Counts include retry attempts.
@@ -170,7 +172,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Run the same route with Square for VU1 and Down + Square for EE. Keep ASYNC, FX Lite, SWIZZLED, SPU2 and IMA. Compare ROOM END, STATS, HITCH, HEAP SNAP and ALLOC FAIL. Check the HUD and portal edges. Select the default on hardware evidence. Audio investigation deferred.
+Test 001.91A on hardware. Square now defaults to EE. Hold Down then press Square for VU1. Keep ASYNC USB and compare torch combat, GPU MARK, GPU STOP, GPU REGS and ROOM END. Preserve both logs. Audio changes deferred.
 
 Install one SSAM_001.82 image at a time. Start with 001.82A (1845d50798) for memory isolation, then use 001.82 (bbefaa7f96) with default FX Lite to check the temple. Select Square at startup. Check the first line for the build revision, pool reclamation before sector 7, switch to 4, firing, and return to loader. Save the USB trace before rebooting.
 
@@ -384,3 +386,5 @@ Newest first. One line per session: date, agent, what changed, commit.
 - 2026-12-14 Codex. Verified 001.90B release ISO and PCSX2 startup, movement, USB and exec_osd. Separate assisted geometry test reached sector 7, pickup and simulated level-end save. Five room-pack tests and synthetic allocation failure checks passed.
 
 - 2026-12-14 Codex. Verified 001.91 ISO and both PCSX2 release startup paths through gameplay and exec_osd. Real console comparison pending.
+
+- 2026-12-14 Codex. Verified 001.91A release, both assisted PCSX2 renderer runs, GS dump capture and separate injected FINISH timeout on virtual USB. Console testing pending.
