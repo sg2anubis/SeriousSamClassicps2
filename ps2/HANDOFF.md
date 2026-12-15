@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-14)
 
+**001.90A stereo music and heap diagnostics.** Disc SSAM_002.90 on ps2-hatshepsut-001.90a, code c8d2d1a1cc, ISO SHA-256 52c8c51731ed2423e923858439ba459f6d2c500251554b58666a25abccce3fef. [Repack and verification](docs/MUSIC_001_90A.md). Keep the 001.90 fixture and add MUSIC.PAK. USB archives the previous log under RUNnnnnn.TXT before starting a new file.
+
 **001.90 audio comparison.** Disc SSAM_001.90, ps2-hatshepsut-001.90, code d331250bcd, ISO SHA-256 230666c09fd68e3fb915afba937b1af8416ab9576f5527764fcf7a35cc586a15. [Audio, timer investigation and repack](docs/AUDIO_001_90.md). Use the private audsrv module and 31-sound bank with the two 001.89A texture packs.
 
 **001.89A upload comparison.** Disc `SSAM_002.89`, branch `ps2-hatshepsut-001.89a`, code `52a2630c98`, SHA-256 `d209b07205548bbee13e7150d8d4f3ad8dfebeb185a93c623294b3b8edfd1995`. [Tests and repack instructions](docs/UPLOAD_001_89A.md). Use ROOMTEX.PAK from 001.89 and matching ROOMSWZ.PAK. The numeric ID permits side-by-side installs. The modes share audio, pacing, HUD font retention, VRAM pool alignment and async logging.
@@ -164,7 +166,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Test 001.90 with Square (SPU2) and R2 + Square (capped PCM). Save USB logs separately. Check sound, sector 7, memory and TIMER decode/read versus USB pending. PCSX2 found long Vorbis reads in both modes. Physical 001.89A LINEAR timer cause remains unconfirmed.
+Test 001.90A with Square (IMA) then Select + Square (Vorbis). Keep SPU2 effects, SWIZZLED, FX Lite and ASYNC USB. Compare music quality, TIMER, MUSIC, ALLOC and HEAP SNAP including sector 7. Check RUN SAVE after a restart. 001.90 hardware SPU2 sounded good. The partial PCM log confirmed Vorbis stalls even without pending saves.
 
 Install one SSAM_001.82 image at a time. Start with 001.82A (1845d50798) for memory isolation, then use 001.82 (bbefaa7f96) with default FX Lite to check the temple. Select Square at startup. Check the first line for the build revision, pool reclamation before sector 7, switch to 4, firing, and return to loader. Save the USB trace before rebooting.
 
@@ -265,6 +267,8 @@ On the VM, use `~/codex-work/ssam-librw-experiment/courtyard-build/live-librw` f
 - Hardware photos (.09: 1000004113.jpg, .11: 1000004111.jpg, PCSX2: 1000004112.png) are in the Codex workspace attachments.
 
 ## Log
+
+- 2026-12-14 Codex. Verified 001.90A ISO, both PCSX2 music modes, two prior USB logs, level-end flush, decoder and heap measurements. Console test pending.
 
 - 2026-12-14 Codex. Verified 001.90 disc plan and both release PCSX2 audio selections. Awaiting hardware.
 
