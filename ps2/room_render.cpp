@@ -46,6 +46,7 @@
 #endif
 
 #if defined(SSPS2_RAMP_LIBRW)
+static void CenterRoomTriangle(RoomVertex*, const RoomTexture&);
 #include "courtyard_librw.h"
 #endif
 
@@ -67,10 +68,24 @@ struct SVramBlock {
 
 extern "C" SVramBlock* __head;
 
+#ifdef SSPS2_RAMP_LIBRW
+bool ps2RoomVu1 = true;
+#else
+bool ps2RoomVu1 = false;
+#endif
+static struct {
+  unsigned ramp, world, batches, temple, frames, lastFrame, drawUs, maxUs;
+} vuStats;
 bool ps2Swizzle = true;
 static unsigned fastUploads, linearUploads, alignedUploads, reducedUploads, bindUs, packetFallbacks;
 void TraceUploadSummary()
 {
+#ifdef SSPS2_RAMP_LIBRW
+  TraceRoom("SSPS2 ROOM END: mode=%s world_tri=%u ramp_tri=%u sector7_tri=%u world_batches=%u world_frames=%u draw_us=%u max_us=%u failed=%d",
+            ps2RoomVu1 ? "VU1" : "EE",vuStats.world,vuStats.ramp,vuStats.temple,
+            vuStats.batches,vuStats.frames,vuStats.drawUs,vuStats.maxUs,
+            int(courtyard_librw::state == courtyard_xgkick::State::Failed));
+#endif
   TraceRoom("SSPS2 UPLOAD END: fast=%u linear=%u aligned8k=%u reduced=%u fallback=%u bind_us=%u",
             fastUploads, linearUploads, alignedUploads, reducedUploads, packetFallbacks, bindUs);
 }
@@ -2247,9 +2262,53 @@ static void SampleBrushLighting(const DrawSurface& surface, u32 modulation)
   roomLighting.dark += (modulation & 0x00f0f0f0u) == 0;
 }
 
+#ifdef SSPS2_RAMP_LIBRW
+static void CenterRoomTriangle(RoomVertex* triangle, const RoomTexture& material)
+{
+  RecenterRepeats(triangle, 3, material.mexWidth, material.mexHeight, UvModes[0]);
+}
+
+// librw's no-clip program can only consume triangles wholly inside every
+// plane. Leave partial triangles and UV subdivision to the original EE path.
+// Single-threaded projection scratch, reused immediately by EE clipping.
+// No per-surface allocations or second transform for rejected batches.
+static FLOAT3D roomCamera[3 * courtyard_librw::MaxTriangles];
+static unsigned SelectRoomTriangles(const DrawSurface& surface, const CameraTransform& camera,
+    float nearClip, float halfX, float halfY, const CameraPlane* aperture, int planes,
+    courtyard_librw::TriangleMask& selected, bool& cached)
+{
+  const auto& material = *surface.material;
+  const auto& mesh = surface.mesh;
+  unsigned count = 0;
+  if (mesh.size() < 18 || mesh.size() > 3 * selected.size() ||
+      !material.texture.Width || !material.texture.Height ||
+      material.mexWidth <= 0 || material.mexHeight <= 0) return 0;
+  cached = true;
+  const float limit = MaxRepeatsFor(material.texture, UvModes[0]);
+  for (unsigned i=0; i<mesh.size(); i+=3) {
+    bool inside = true;
+    for (unsigned j=0; j<3; ++j) {
+      const auto& v = mesh[i+j];
+      const auto& next = mesh[i+(j+1)%3];
+      auto& p = roomCamera[i+j];
+      p = camera.ToCamera(v.point - camera.eye);
+      if (!inside) continue;
+      if (!(p(3)>nearClip && fabsf(p(1))<p(3)*halfX && fabsf(p(2))<p(3)*halfY &&
+            fabsf(v.s-next.s)<limit*material.mexWidth &&
+            fabsf(v.t-next.t)<limit*material.mexHeight)) { inside=false; continue; }
+      for (int k=0; k<planes; ++k) {
+        if ((p % aperture[k].normal) <= aperture[k].offset) { inside=false; break; }
+      }
+    }
+    if (inside) { selected.set(i/3); ++count; }
+  }
+  return count;
+}
+#endif
+
 static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std::vector<DrawSurface>& surfaces,
                      const CameraPlane* aperture, int apertureCount,
-                     RoomDepth layer, float nearClip, RoomOutput output, bool courtyardRamp)
+                     RoomDepth layer, float nearClip, RoomOutput output, bool courtyardRamp, bool staticRoom = false)
 {
   const float horizontalHalfTangent = (gs->Width * 0.5f) / camera.focal;
   const float verticalHalfTangent = (gs->Height * 0.5f) / camera.focal;
@@ -2337,12 +2396,38 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
     }
 #elif defined(SSPS2_RAMP_LIBRW)
     courtyard_librw::TriangleMask librwDrawn;
-    if (useBaked) {
+    courtyard_librw::TriangleMask selected;
+    bool roomCached = false;
+    const bool world = ps2RoomVu1 && staticRoom && output == RoomOutput::Immediate &&
+        uvMode == 0 && !surface.alphaTest && !style.layer && !style.scroll && !style.clamp &&
+        !alphaBlend && !addBlend && courtyard_librw::state != courtyard_xgkick::State::Failed &&
+        SelectRoomTriangles(surface, camera, nearClip, horizontalHalfTangent, verticalHalfTangent,
+                            aperture, apertureCount, selected, roomCached) >= 6;
+    if (ps2RoomVu1 && (useBaked || world)) {
+      const auto oldWidth = material.texture.Width, oldHeight = material.texture.Height;
+      const float oldMexW = material.mexWidth, oldMexH = material.mexHeight;
       BindRoomTexture(gs, material);
       bound = true;
-      TraceRampRepeats(surface);
-      const unsigned count = courtyard_librw::Draw(gs, material, surface, camera,
-          nearClip, horizontalHalfTangent, verticalHalfTangent, depthBase, depthRange, modulation, librwDrawn);
+      if (useBaked) TraceRampRepeats(surface);
+      // A reloaded texture may have changed dimensions under memory pressure.
+      const bool unchanged = oldWidth == material.texture.Width && oldHeight == material.texture.Height &&
+          oldMexW == material.mexWidth && oldMexH == material.mexHeight;
+      const auto start = _pTimer->GetHighPrecisionTimer();
+      const unsigned count = world && !unchanged ? 0 : courtyard_librw::Draw(gs, material, surface, camera,
+          nearClip, horizontalHalfTangent, verticalHalfTangent, depthBase, depthRange, modulation,
+          librwDrawn, world ? &selected : nullptr);
+      if (world && count) {
+        const unsigned us = TextureMicroseconds(start);
+        vuStats.drawUs += us;
+        vuStats.maxUs = std::max(vuStats.maxUs,us);
+        ++vuStats.batches;
+        if (vuStats.batches == 1 || (roomTraceSector == 7 && !vuStats.temple))
+          TraceRoom("SSPS2 ROOM VU1: frame=%u sector=%ld triangles=%u us=%u",
+                    roomFrame,long(roomTraceSector),count,us);
+        vuStats.world += count;
+        if (roomTraceSector == 7) vuStats.temple += count;
+        if (vuStats.lastFrame != roomFrame) { ++vuStats.frames; vuStats.lastFrame=roomFrame; }
+      } else if (useBaked) vuStats.ramp += count;
       if (count) {
         roomUsedVu1Projection = true;
         triangles += count;
@@ -2383,6 +2468,8 @@ static unsigned ProjectRoomImpl(GSGLOBAL* gs, const CameraTransform& camera, std
         const auto& vertex = mesh[element + i];
 #if defined(SSPS2_RAMP_READBACK)
         const FLOAT3D v = useVu ? transformed[element + i] : camera.ToCamera(vertex.point - camera.eye);
+#elif defined(SSPS2_RAMP_LIBRW)
+        const FLOAT3D v = roomCached ? roomCamera[element+i] : camera.ToCamera(vertex.point - camera.eye);
 #else
         const FLOAT3D v = camera.ToCamera(vertex.point - camera.eye);
 #endif
@@ -2613,7 +2700,7 @@ unsigned ProjectRoomRegion(GSGLOBAL* gs, const CameraTransform& camera, INDEX ce
     if (mesh == scene.meshes.end()) return 0u;
     if (std::find(scene.visibleSectors.begin(), scene.visibleSectors.end(), sector)
         == scene.visibleSectors.end()) scene.visibleSectors.push_back(sector);
-    return ProjectRoom(gs, camera, mesh->surfaces, planes, count, RoomDepth::World, 0.12f, output);
+    return ProjectRoomImpl(gs, camera, mesh->surfaces, planes, count, RoomDepth::World, 0.12f, output, false, true);
   };
   const unsigned origin = project(center, nullptr, 0);
   const float horizontal = gs->Width * 0.5f / camera.focal;

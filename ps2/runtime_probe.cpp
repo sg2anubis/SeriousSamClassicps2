@@ -54,14 +54,21 @@ constexpr bool PlayByDefault = false;
 
 RoomVideoMode ReadStartupVideoMode(bool discBoot)
 {
-  scr_printf("Serious Sam PS2 001.90B\n"
+  scr_printf("Serious Sam PS2 001.91\n"
              "L1: half-res interlaced    R1: 480p (compatible input)\n"
              "X or no button: standard interlaced\n");
-  if (discBoot) scr_printf("Square: ASYNC USB    Triangle + Square: SYNC USB\nCircle + Square: LINEAR (default SWIZZLED)\nAudio: SPU2 effects (R2 + Square: PCM comparison)\nSelect + Square: Vorbis (default IMA stereo)\nHold L2 with selection for original pacing\n");
+  if (discBoot) scr_printf("Square: ASYNC USB    Triangle + Square: SYNC USB\n"
+#ifdef SSPS2_RAMP_LIBRW
+                           "Down + Square: EE rooms (default VU1)\n"
+#endif
+                           "Circle + Square: LINEAR (default SWIZZLED)\nAudio: SPU2 effects (R2 + Square: PCM comparison)\nSelect + Square: Vorbis (default IMA stereo)\nHold L2 with selection for original pacing\n");
   TraceRoom("SSPS2 VIDEO: waiting for startup selection");
   RoomVideoMode video = RoomVideoMode::Standard;
   for (int i = 0; i < 100; ++i) {
     const auto pad = PS2ReadPad(0);
+#ifdef SSPS2_RAMP_LIBRW
+    ps2RoomVu1 = !pad.Pressed(PS2Down);
+#endif
     ps2Swizzle = !pad.Pressed(PS2Circle);
     ps2CombatPacing = !pad.Pressed(PS2L2);
     ps2StreamMusic = !pad.Pressed(PS2Select);
@@ -77,7 +84,9 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
       scr_printf("  Music: %s\n", ps2StreamMusic ? "IMA stereo" : "Vorbis");
       TraceRoom("SSPS2 MUSIC REQUEST: %s", ps2StreamMusic ? "IMA" : "VORBIS");
       scr_printf("  Upload: %s\n", ps2Swizzle ? "SWIZZLED" : "LINEAR");
+      scr_printf("  Room renderer: [ %s ]\n", ps2RoomVu1 ? "VU1" : "EE");
       EnableRoomDiagnostics(false);
+      TraceRoom("SSPS2 ROOM MODE: %s", ps2RoomVu1 ? "VU1" : "EE");
       TraceRoom("SSPS2 DIAGNOSTICS: mode=unified pacing=%s", ps2CombatPacing ? "limited" : "original");
       TraceRoom("SSPS2 SOUND REQUEST: %s", ps2RequestSpu ? "SPU2" : "PCM");
       TraceRoom("SSPS2 UPLOAD MODE: %s", ps2Swizzle ? "SWIZZLED" : "LINEAR");

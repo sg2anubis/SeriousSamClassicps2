@@ -56,7 +56,7 @@ bool QueuePressureUpload(GSGLOBAL* gs)
 bool Fail(const char* reason)
 {
   state = State::Failed;
-  TraceRoom("SSPS2 LIBRW: EE ramp fallback (%s, VIF1=%08x GIF=%08x)",
+  TraceRoom("SSPS2 LIBRW: EE projection fallback (%s, VIF1=%08x GIF=%08x)",
             reason, VIF1_STAT, GIF_REG_STAT);
   return false;
 }
@@ -144,14 +144,16 @@ bool InView(const CameraTransform& camera, const RoomVertex& vertex,
 
 unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, DrawSurface& surface,
               const CameraTransform& camera, float nearClip, float halfX, float halfY,
-              float depthBase, float depthRange, u32 modulation, TriangleMask& drawn)
+              float depthBase, float depthRange, u32 modulation, TriangleMask& drawn,
+              const TriangleMask* roomSelection = nullptr)
 {
-  const auto& mesh = surface.centeredMesh;
+  const auto& mesh = roomSelection ? surface.mesh : surface.centeredMesh;
   const unsigned triangles = mesh.size() / 3;
   if (triangles == 0 || triangles > MaxTriangles || state == State::Failed) return 0;
 
   TriangleMask eligible;
-  for (unsigned i = 0; i < triangles; ++i) {
+  if (roomSelection) eligible = *roomSelection;
+  else for (unsigned i = 0; i < triangles; ++i) {
     if (InView(camera, mesh[3 * i], nearClip, halfX, halfY)
         && InView(camera, mesh[3 * i + 1], nearClip, halfX, halfY)
         && InView(camera, mesh[3 * i + 2], nearClip, halfX, halfY)) {
@@ -163,7 +165,7 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, DrawSurface& surface,
 
 #ifdef SSPS2_VU1_BUFFER_TEST
   static unsigned probeStep = 0;
-  const bool probeDraw = eligible.count() > 2 * VerticesPerKick / 3;
+  const bool probeDraw = !roomSelection && eligible.count() > 2 * VerticesPerKick / 3;
   const bool alternating = probeDraw && probeStep != 0;
   // GIF_MODE is write-only. GIF_STAT mirrors the mask and IMT bits.
   const u32 previousGifMode = GIF_REG_STAT & GIF_SET_MODE(1, 1);
@@ -272,8 +274,15 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, DrawSurface& surface,
         }
         header = write++;
       }
+      const RoomVertex* source = &mesh[3 * i];
+      RoomVertex centered[3];
+      if (roomSelection) {
+        std::copy_n(source, 3, centered);
+        CenterRoomTriangle(centered, material);
+        source = centered;
+      }
       for (unsigned corner = 0; corner < 3; ++corner) {
-        const auto& vertex = mesh[3 * i + corner];
+        const auto& vertex = source[corner];
         PackVertex(write, vertex, recipWidth, recipHeight, modulation);
         write += InputSize;
       }
@@ -348,6 +357,7 @@ unsigned Draw(GSGLOBAL* gs, const RoomTexture& material, DrawSurface& surface,
   }
 #endif
   drawn = eligible;
+  if (roomSelection) return sent;
   static unsigned projected = 0;
   if (++projected == 1 || projected == 8) {
     TraceRoom("SSPS2 LIBRW: default VU1 ramp submitted (%u triangles, draw %u)", sent, projected);

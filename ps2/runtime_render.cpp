@@ -835,7 +835,8 @@ bool PlayLoadedSession(CGame& game)
   double vsyncWait = 0;
   unsigned busyMs = 0;
   unsigned statsSeconds = 0;
-  bool upHeld = false, downHeld = false, leftHeld = false, rightHeld = false;
+  // Ignore a held EE startup modifier until the first release.
+  bool upHeld = false, downHeld = !ps2RoomVu1, leftHeld = false, rightHeld = false;
   long health = 0;
   long kills = 0;
   INDEX previousSector = -1;

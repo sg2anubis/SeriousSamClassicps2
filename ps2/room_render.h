@@ -160,6 +160,7 @@ bool EnableAsyncTrace();
 void ServiceTraceLog();
 void TraceLogSummary();
 extern bool ps2Swizzle;
+extern bool ps2RoomVu1;
 void TraceUploadSummary();
 // A null reason drains the worker and writes synchronously at startup or exit.
 bool FlushTraceLog(const char* usbBatch = nullptr);
