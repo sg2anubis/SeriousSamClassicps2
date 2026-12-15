@@ -23,6 +23,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sio.h>
+#include "heap_trace.h"
+#include "music_stream.h"
 #include <kernel.h>
 #include <timer.h>
 #ifdef SSPS2_USE_ROOM_TEXTURE_PACK
@@ -293,7 +295,7 @@ public:
     const unsigned offset = chunk * ChunkBytes;
     const unsigned size = std::min(ChunkBytes, capacity - offset);
     auto* const data = PageData(offset);
-    if (sceCdRead(zoneLba + offset / sectorBytes, size / sectorBytes, data, &readMode)) {
+    if (PS2MusicIdle(false) && sceCdRead(zoneLba + offset / sectorBytes, size / sectorBytes, data, &readMode)) {
       pendingOffset = offset;
       pendingBytes = size;
       if (ps2DoorChunkPriority) TraceRoom("SSPS2 DOOR PRIORITY: queued chunk %u", chunk + 1);
@@ -533,6 +535,7 @@ public:
     approachCursor = approachBytes = 0;
   }
 
+  bool Idle(bool wait) { return FinishPendingRead(wait) || !pendingBytes; }
 private:
   using PackedPixels = std::unique_ptr<u32, decltype(&free)>;
 
@@ -774,6 +777,7 @@ void DecodeTexture(RoomTexture& material, bool preserveAlpha)
   }
   if (traceDownscale) {
     const auto heap = mallinfo();
+    HeapSample("texture-fail",roomTraceSector,false);
     TraceRoom("SSPS2 ROOM ALLOCATION: %.105s reduced %ux%u to %ux%u reason=ee_alloc_fail heap_free=%u heap_top=%u",
               static_cast<const char*>(material.filename), initialWidth, initialHeight,
               static_cast<unsigned>(texture.Width), static_cast<unsigned>(texture.Height),
@@ -1237,6 +1241,15 @@ void ReservePackedRoomZone()
 #endif
 }
 
+bool PS2ZoneIdle(bool wait)
+{
+#ifdef SSPS2_USE_ROOM_TEXTURE_PACK
+  return GetRoomTexturePack().Idle(wait);
+#else
+  return true;
+#endif
+}
+
 bool StartAsyncPackedRoomZone()
 {
 #ifdef SSPS2_USE_ROOM_TEXTURE_PACK
@@ -1571,6 +1584,17 @@ void TraceLogSummary()
             droppedUsbBytes, droppedLines, busySaves, pending ? 1u : 0u);
 }
 
+void PreserveRun(const char* reason)
+{
+  if (!RoomDiagnosticsEnabled() || !usbTraceWriter) return;
+  while (!CollectWriter()) usleep(1000);
+  retryReason=nullptr;
+  TraceRoom("SSPS2 RUN SAVE: %s frame=%u sector=%ld",reason,roomFrame,long(roomTraceSector));
+  if (usbTraceWriter) {
+    FlushTraceLog("boundary");
+    while (!CollectWriter()) usleep(1000);
+  }
+}
 bool PS2UsbPending() { return pending; }
 void ServiceTraceLog()
 {

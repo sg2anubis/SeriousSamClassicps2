@@ -31,6 +31,9 @@ done
 if (( $# == 6 )); then
     ln -s -- "$(realpath -e -- "$6")" "$stage/LIBRW.TXT"
 fi
+if [[ -f $fixture/MUSIC.PAK ]]; then
+    ln -s -- "$fixture/MUSIC.PAK" "$stage/MUSIC.PAK"
+fi
 if [[ -f $fixture/SFXBANK.PAK ]]; then
     ln -s -- "$fixture/SFXBANK.PAK" "$stage/SFXBANK.PAK"
 fi

@@ -1,4 +1,7 @@
 #include "usb_trace.h"
+#include <cstdio>
+#include <cstring>
+#include <strings.h>
 #include <Engine/Engine.h>
 #include "room_render.h"
 
@@ -35,16 +38,46 @@ bool LoadModule(const char* name, void* image, unsigned size)
 
 bool AppendUsbLog(const char* data, std::size_t size)
 {
-  const int flags = usbLogStarted ? FIO_O_WRONLY : FIO_O_WRONLY | FIO_O_CREAT | FIO_O_TRUNC;
+  const int flags = usbLogStarted ? FIO_O_WRONLY : FIO_O_WRONLY | FIO_O_CREAT;
   const int fd = fileXioOpen(UsbLogPath, flags, 0666);
   // May run on the EE worker. Only the main thread can call TraceRoom.
   if (fd < 0) return false;
-  const int seek = usbLogStarted ? fileXioLseek(fd, 0, SEEK_END) : 0;
+  const int seek = fileXioLseek(fd, 0, SEEK_END);
   const int written = seek >= 0 ? fileXioWrite(fd, data, static_cast<int>(size)) : 0;
   // Closing the FatFs file flushes data and updates its directory entry.
   const int closed = fileXioClose(fd);
   usbLogStarted = written == static_cast<int>(size) && closed >= 0;
   return usbLogStarted;
+}
+
+bool PreservePrevious()
+{
+  // Scan once for the next unused 8.3 name. Never truncate an existing file.
+  const int dir=fileXioDopen("mass:/SSAM");
+  if (dir<0) return false;
+  unsigned next=1;
+  bool found=false;
+  iox_dirent_t entry{};
+  int rc;
+  while ((rc=fileXioDread(dir,&entry))>0) {
+    const char* s=entry.name;
+    if (!strcasecmp(s,"SSPS2LOG.TXT")) found=true;
+    if (strlen(s)!=12 || strncasecmp(s,"RUN",3) || strcasecmp(s+8,".TXT")) continue;
+    unsigned id=0;
+    for (int i=3;i<8;++i) {
+      if (s[i]<'0'||s[i]>'9') { id=0; break; }
+      id=id*10+unsigned(s[i]-'0');
+    }
+    if (id>=next) next=id+1;
+  }
+  if (fileXioDclose(dir)<0 || rc<0) return false;
+  if (!found) return true;
+  if (next>99999) return false;
+  char archive[48];
+  snprintf(archive,sizeof(archive),"mass:/SSAM/RUN%05u.TXT",next);
+  if (fileXioRename(UsbLogPath,archive)!=0) return false;
+  TraceRoom("SSPS2 ARCHIVE: previous=%s",archive);
+  return true;
 }
 
 bool OpenUsbLog()
@@ -80,6 +113,7 @@ TraceDestination StartUsbTrace()
   if (!OpenUsbLog()) {
     TraceRoom("SSPS2 LOG: USB unavailable, using memory card");
   } else {
+    if (!PreservePrevious()) TraceRoom("SSPS2 ARCHIVE: rename unavailable, appending session");
     SetUsbTraceLogWriter(AppendUsbLog);
     TraceRoom("SSPS2 LOG: writing to %s", UsbLogPath);
   }

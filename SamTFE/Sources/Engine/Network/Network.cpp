@@ -1927,6 +1927,10 @@ void CNetworkLibrary::MainLoop(void)
   // if should change world
   if (_lphCurrent==LCP_SIGNALLED) {
     // really do the level change here
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+    extern void PreserveRun(const char*);
+    PreserveRun("level-change");
+#endif
     ChangeLevel_internal();
     _lphCurrent=LCP_CHANGED;
   }

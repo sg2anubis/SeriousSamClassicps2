@@ -1,5 +1,6 @@
 #include "ps2_build_id.h"
 #include "spu_effects.h"
+#include "music_stream.h"
 #include "DataPath.h"
 #include <sys/stat.h>
 #include <Engine/Engine.h>
@@ -53,16 +54,17 @@ constexpr bool PlayByDefault = false;
 
 RoomVideoMode ReadStartupVideoMode(bool discBoot)
 {
-  scr_printf("Serious Sam PS2 001.90\n"
+  scr_printf("Serious Sam PS2 001.90A\n"
              "L1: half-res interlaced    R1: 480p (compatible input)\n"
              "X or no button: standard interlaced\n");
-  if (discBoot) scr_printf("Square: ASYNC USB    Triangle + Square: SYNC USB\nCircle + Square: LINEAR (default SWIZZLED)\nAudio: SPU2 effects (R2 + Square: PCM comparison)\nHold L2 with selection for original pacing\n");
+  if (discBoot) scr_printf("Square: ASYNC USB    Triangle + Square: SYNC USB\nCircle + Square: LINEAR (default SWIZZLED)\nAudio: SPU2 effects (R2 + Square: PCM comparison)\nSelect + Square: Vorbis (default IMA stereo)\nHold L2 with selection for original pacing\n");
   TraceRoom("SSPS2 VIDEO: waiting for startup selection");
   RoomVideoMode video = RoomVideoMode::Standard;
   for (int i = 0; i < 100; ++i) {
     const auto pad = PS2ReadPad(0);
     ps2Swizzle = !pad.Pressed(PS2Circle);
     ps2CombatPacing = !pad.Pressed(PS2L2);
+    ps2StreamMusic = !pad.Pressed(PS2Select);
     ps2RequestSpu = !pad.Pressed(PS2R2);
     if (pad.Pressed(PS2L1)) video = RoomVideoMode::HalfResolution;
     else if (pad.Pressed(PS2R1)) video = RoomVideoMode::Progressive480;
@@ -72,6 +74,8 @@ RoomVideoMode ReadStartupVideoMode(bool discBoot)
       scr_printf("\n  %s selected. Release buttons now.\n  Checking USB...\n", mode);
       scr_printf("  Combat pacing: %s\n", ps2CombatPacing ? "2 ticks" : "original");
       scr_printf("  Audio: %s\n", ps2RequestSpu ? "SPU2 ADPCM + music" : "PCM + music");
+      scr_printf("  Music: %s\n", ps2StreamMusic ? "IMA stereo" : "Vorbis");
+      TraceRoom("SSPS2 MUSIC REQUEST: %s", ps2StreamMusic ? "IMA" : "VORBIS");
       scr_printf("  Upload: %s\n", ps2Swizzle ? "SWIZZLED" : "LINEAR");
       EnableRoomDiagnostics(false);
       TraceRoom("SSPS2 DIAGNOSTICS: mode=unified pacing=%s", ps2CombatPacing ? "limited" : "original");

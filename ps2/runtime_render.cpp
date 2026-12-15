@@ -18,6 +18,9 @@
 #include <Engine/Network/PS2GameLoopTiming.h>
 #include <Engine/Sound/SoundData.h>
 #include "slow_frame.h"
+#include "music_stream.h"
+#include "heap_trace.h"
+void PreserveRun(const char*);
 #include "spu_effects.h"
 bool PS2UsbPending();
 #include <debug.h>
@@ -290,7 +293,9 @@ public:
     if (!poolZoneReserved) return;
     const bool trace = RoomDiagnosticsEnabled();
     const auto heapBefore = trace ? mallinfo().uordblks : 0;
+    HeapSample("pool-before",-1,false);
     ClearPackedRoomPrefetch();
+    HeapSample("pool-after",-1,false);
     poolZoneReserved = false;
     if (trace) {
       const auto heap = mallinfo();
@@ -917,6 +922,19 @@ bool PlayLoadedSession(CGame& game)
   ps2PredictedTicks = 0;
   constexpr const char* sections[] = {"courtyard", "doorway", "pool", "final chamber"};
 
+  bool finished=false, dead=false;
+  unsigned lastSave=0;
+  HeapStart(RoomDiagnosticsEnabled());
+  HeapSample("start",-1,false);
+  const auto preserve=[&](const char* reason) {
+    if (!RoomDiagnosticsEnabled()) return;
+    TraceRoom("SSPS2 RUN: %s frames=%u health=%ld kills=%ld",reason,frames,health,kills);
+    PS2MusicStats();
+    PS2BankReport();
+    HeapSample(reason,previousSector,true);
+    PreserveRun(reason);
+    lastSave=frames;
+  };
   while (game.gm_bGameOn) {
     // Sample even when this frame is too early to run a game tick.
     _pInput->GetInput(TRUE);
@@ -953,6 +971,7 @@ bool PlayLoadedSession(CGame& game)
                 frames+1, long(previousSector), Microseconds(tickSeconds), unsigned(tickPending),
                 c.network, c.mixer, c.calls, c.available, c.write, c.voices, c.decode, c.read);
     }
+    if (RoomDiagnosticsEnabled()) timerPeak=std::max(timerPeak,Microseconds(tickSeconds));
     bool loadCheckpoint = _pShell->GetINDEX("gam_bQuickLoad") != 0;
     bool restarted = false;
     if (loadCheckpoint) ps2CapServerFrame = false;
@@ -966,6 +985,7 @@ bool PlayLoadedSession(CGame& game)
         CUniversalSessionProperties properties;
         std::memcpy(properties.usp_aubDummy, _pNetwork->GetSessionProperties(),
                     sizeof(properties.usp_aubDummy));
+        preserve("restart");
         renderer.ResetWorld();
         previousSector = -1;
         TraceRoom("SSPS2 PLAY: restarting level after death without a checkpoint");
@@ -977,10 +997,12 @@ bool PlayLoadedSession(CGame& game)
       }
     }
     if (loadCheckpoint) {
+      preserve("checkpoint");
       renderer.ResetWorld();
       previousSector = -1;
       TraceRoom("SSPS2 PLAY: loading checkpoint");
     }
+    bool sampleHeap=false;
     const bool diagnostics = RoomDiagnosticsEnabled();
     const bool fullTrace = RoomDiagnosticsVerbose();
     PS2GameLoopTiming gameTiming{};
@@ -1237,6 +1259,7 @@ bool PlayLoadedSession(CGame& game)
                     fps, worstFrameMs, busyMs, triangles, static_cast<long>(sector ? sector->bsc_iInWorld : -1),
                     UvModeLabel(), static_cast<long>(mallinfo().uordblks));
           if (diagnostics) {
+            sampleHeap=true;
             traceSuppressed();
             TraceRoom("SSPS2 PACING: frames=%u ticks=%u max=%u game_ms=%u wall_ms=%u timer_drop=%u action_drop=%u deferred=%u",
                       fpsFrames, ps2AuthoritativeTicks, peakTicks, ps2AuthoritativeTicks * 50u,
@@ -1370,7 +1393,20 @@ bool PlayLoadedSession(CGame& game)
       lastView = view;
       ++frames;
     }
-    if (diagnostics) ServiceTraceLog();
+    HeapFrame();
+    if (sampleHeap) HeapSample("stats",previousSector,true);
+    if (diagnostics) {
+      ServiceTraceLog();
+      const bool complete=_pNetwork->IsGameFinished();
+      if (complete && !finished) preserve("level-end");
+      else if (!dead && health<=0 && !hudView.cinematic) preserve("death");
+      else if (frames-lastSave>=360) {
+        FlushTraceLog("periodic");
+        lastSave=frames;
+      }
+      dead=health<=0;
+      finished=complete;
+    }
     if (diagnostics && capture && hudFrames > 1) {
       history[samples++ % historySize] = {
         frames, frameMs, ps2FrameTicks, totalGameUs, us(mover), us(clip),
@@ -1386,6 +1422,9 @@ bool PlayLoadedSession(CGame& game)
       }
     }
   }
+  HeapSample("exit",previousSector,true);
+  HeapStart(false);
+  PS2MusicStats();
   PS2BankStop();
   PS2BankReport();
   if (RoomDiagnosticsEnabled()) TraceRoom("SSPS2 TIMER END: slow=%u peak_us=%u reports=%u", slowTimers, timerPeak, timerReports);

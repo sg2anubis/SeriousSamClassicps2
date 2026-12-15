@@ -1,5 +1,7 @@
 #include <Engine/StdH.h>
 #include "spu_effects.h"
+#include "music_stream.h"
+void TraceRoom(const char*, ...);
 #include <Engine/Base/Console.h>
 #include <Engine/Base/ErrorReporting.h>
 #include <Engine/Base/FileName.h>
@@ -13,6 +15,7 @@
 
 class CDecodeData_OGG {
 public:
+  PS2Music music;
   CTFileStream stream;
   OggVorbis_File vorbis{};
   WAVEFORMATEX format{};
@@ -101,6 +104,20 @@ CSoundDecoder::CSoundDecoder(const CTFileName& path) : sdc_pmpeg(nullptr), sdc_p
   if (expanded.FileExt() != ".ogg") return;
   auto data = std::make_unique<CDecodeData_OGG>();
   try {
+    const bool packed=data->music.Open(expanded,_fnmApplicationPath);
+    TraceRoom("SSPS2 TRACK: %s %.75s -> %.85s", packed ? "IMA" : "VORBIS",
+              static_cast<const char*>(path),static_cast<const char*>(expanded));
+    if (packed) {
+      auto& f=data->format;
+      f.wFormatTag=WAVE_FORMAT_PCM;
+      f.nChannels=2;
+      f.nSamplesPerSec=data->music.rate;
+      f.wBitsPerSample=16;
+      f.nBlockAlign=4;
+      f.nAvgBytesPerSec=4*f.nSamplesPerSec;
+      sdc_pogg=data.release();
+      return;
+    }
     data->stream.Open_t(path);
     data->size = data->stream.GetStreamSize();
     if (data->size <= 0 || ov_open_callbacks(data.get(), &data->vorbis, nullptr, 0, VorbisCallbacks) != 0) {
@@ -157,6 +174,7 @@ INDEX CSoundDecoder::Decode(void* output, INDEX bytes)
   const INDEX frameSize = sdc_pogg->format.nBlockAlign;
   bytes -= bytes % frameSize;
   PS2TickScope timerDecode(ps2TickCosts.decode);
+  if (sdc_pogg->music.rate) return sdc_pogg->music.Decode(output,bytes);
   auto* pcm = static_cast<char*>(output);
   INDEX total = 0;
   while (total < bytes) {
@@ -179,6 +197,7 @@ INDEX CSoundDecoder::Decode(void* output, INDEX bytes)
 void CSoundDecoder::Reset()
 {
 #ifdef PS2_VORBIS
+  if (sdc_pogg && sdc_pogg->music.rate) { sdc_pogg->music.cursor=0; return; }
   if (sdc_pogg && ov_pcm_seek(&sdc_pogg->vorbis, 0) != 0) Clear();
 #endif
 }
