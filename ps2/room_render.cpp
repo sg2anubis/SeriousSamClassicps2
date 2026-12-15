@@ -931,6 +931,7 @@ void AddPortals(CBrushSector& source, const RoomBrushTransform& transform,
     const INDEX edges = polygon->bpo_abpePolygonEdges.Count();
     if (edges < 3 || edges > MaxPortalEdges) continue;
     RoomPortal portal{};
+    portal.edges.reserve(edges);
     portal.from = source.bsc_iInWorld;
     portal.center = FLOAT3D(0, 0, 0);
     const FLOAT3D normal = DOUBLEtoFLOAT(polygon->bpo_pbplPlane->GetPreciseRelative());
@@ -1179,6 +1180,7 @@ void BeginRoomFrame(INDEX sector, bool sampleLighting, bool unlitTemple)
   }
   roomTraceSector = sector;
   ++roomFrame;
+  HeapContext(roomFrame,long(sector));
   traceRoomLighting = sampleLighting;
   if (traceRoomLighting) roomLighting = {};
 }
@@ -1842,6 +1844,54 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransfo
   const auto* world = owner ? owner->GetWorld() : nullptr;
   const bool background = layers == BrushLayers::Background;
   const unsigned layerCount = world && layers != BrushLayers::Base ? 3 : 1;
+  // Reuse a bounded plan on the single EE room-loading thread. Group
+  // counts by surface index, since growing surfaces invalidates pointers.
+  // Flush in order on overflow. No limit on room size or layer count.
+  struct Job { CBrushPolygon* polygon; unsigned target, layer; };
+  static Job jobs[256];
+  static unsigned counts[256];
+  unsigned used = 0, batches = 0, base = 0;
+  auto flush = [&]() {
+    if (!used) return;
+    ++batches;
+    for (unsigned i=0; i<used; ++i) {
+      const auto& job = jobs[i];
+      auto* polygon = job.polygon;
+      auto* surface = &surfaces[job.target];
+      auto& count = counts[job.target - base];
+      if (count) {
+        surface->mesh.reserve(surface->mesh.size() + count);
+        count = 0;
+      }
+      const unsigned layerIndex = job.layer;
+      const auto& layer = polygon->bpo_abptTextures[layerIndex];
+      const auto& style = surface->style;
+      CMappingVectors basis;
+      basis.FromPlane_DOUBLE(polygon->bpo_pbplPlane->GetPreciseRelative());
+      CMappingVectors mapped;
+      const bool engineMapping = background || layerIndex || style.clamp;
+      if (engineMapping) layer.GetMapping().MakeMappingVectors(basis, mapped);
+      for (INDEX element = 0; element + 2 < polygon->bpo_aiTriangleElements.Count(); element += 3) {
+        for (int i = 0; i < 3; ++i) {
+          const INDEX index = polygon->bpo_aiTriangleElements[element + i];
+          const FLOAT3D point = DOUBLEtoFLOAT(polygon->bpo_apbvxTriangleVertices[index]->GetPreciseRelative());
+          float s, t;
+          if (engineMapping) {
+            const FLOAT3D offset = point - mapped.mv_vO;
+            s = (offset % mapped.mv_vU) * 1024.0f;
+            t = (offset % mapped.mv_vV) * 1024.0f;
+          } else {
+            MEX2D uv;
+            layer.GetMapping().GetTextureCoordinates(basis, point, uv);
+            s = uv(1);
+            t = uv(2);
+          }
+          surface->mesh.push_back({point * transform.rotation + transform.position, s, t});
+        }
+      }
+    }
+    used = 0;
+  };
   for (unsigned layerIndex = 0; layerIndex < layerCount; ++layerIndex) {
     FOREACHINSTATICARRAY(room.bsc_abpoPolygons, CBrushPolygon, polygon) {
       const ULONG flags = polygon->bpo_ulFlags;
@@ -1871,11 +1921,6 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransfo
         }
       }
 #endif
-      CMappingVectors basis;
-      basis.FromPlane_DOUBLE(polygon->bpo_pbplPlane->GetPreciseRelative());
-      CMappingVectors mapped;
-      const bool engineMapping = background || layerIndex || style.clamp;
-      if (engineMapping) layer.GetMapping().MakeMappingVectors(basis, mapped);
       RoomTexture* const material = FindRoomTexture(*name, materials, alpha, shadeDetail);
       if (!deferTextures && !material->HasPixels() && !material->texture.Vram) DecodeTexture(*material, alpha);
       auto surface = std::find_if(surfaces.begin(), surfaces.end(), [&](const DrawSurface& s) {
@@ -1886,25 +1931,22 @@ std::vector<DrawSurface> LoadSurfaces(CBrushSector& room, const RoomBrushTransfo
         surface = surfaces.end() - 1;
         surface->style = style;
       }
-      for (INDEX element = 0; element + 2 < polygon->bpo_aiTriangleElements.Count(); element += 3) {
-        for (int i = 0; i < 3; ++i) {
-          const INDEX index = polygon->bpo_aiTriangleElements[element + i];
-          const FLOAT3D point = DOUBLEtoFLOAT(polygon->bpo_apbvxTriangleVertices[index]->GetPreciseRelative());
-          float s, t;
-          if (engineMapping) {
-            const FLOAT3D offset = point - mapped.mv_vO;
-            s = (offset % mapped.mv_vU) * 1024.0f;
-            t = (offset % mapped.mv_vV) * 1024.0f;
-          } else {
-            MEX2D uv;
-            layer.GetMapping().GetTextureCoordinates(basis, point, uv);
-            s = uv(1);
-            t = uv(2);
-          }
-          surface->mesh.push_back({point * transform.rotation + transform.position, s, t});
-        }
-      }
+      const unsigned target = unsigned(surface - surfaces.begin());
+      if (used == 256 || target - base >= 256) flush();
+      if (!used) base = target & ~255u;
+      jobs[used++] = {&*polygon, target, layerIndex};
+      counts[target-base] += (polygon->bpo_aiTriangleElements.Count() / 3) * 3;
     }
+  }
+  flush();
+  if (roomDiagnostics && room.bsc_iInWorld == 7) {
+    unsigned vertices=0, capacity=0;
+    for (const auto& item : surfaces) {
+      vertices += item.mesh.size();
+      capacity += item.mesh.capacity();
+    }
+    TraceRoom("SSPS2 MESH PLAN: sector=7 batches=%u surfaces=%u vertices=%u spare_bytes=%u",
+              batches,unsigned(surfaces.size()),vertices,unsigned((capacity-vertices)*sizeof(RoomVertex)));
   }
   return surfaces;
 }

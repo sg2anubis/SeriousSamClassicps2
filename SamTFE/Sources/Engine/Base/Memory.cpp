@@ -27,18 +27,28 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 
 // The EE libstdc++ new_handler receives no size. Preserve the requesting
 // call site across its retry so fatal USB traces can be symbolized offline.
+// Expose the outer EE request while malloc runs. Restore it on nested
+// allocations (including a reclaim callback), even after a successful retry.
+void* ps2HeapOrigin;
+struct PS2HeapScope {
+  void* previous;
+  explicit PS2HeapScope(void* site) : previous(ps2HeapOrigin) { ps2HeapOrigin = site; }
+  ~PS2HeapScope() { ps2HeapOrigin = previous; }
+};
 static size_t ps2RequestBytes;
 static void* ps2RequestSite;
 extern "C" void* __real__Znwj(size_t);
 extern "C" void* __real__Znaj(size_t);
 extern "C" void* __wrap__Znwj(size_t size)
 {
+  PS2HeapScope origin(__builtin_return_address(0));
   ps2RequestBytes = size;
   ps2RequestSite = __builtin_return_address(0);
   return __real__Znwj(size);
 }
 extern "C" void* __wrap__Znaj(size_t size)
 {
+  PS2HeapScope origin(__builtin_return_address(0));
   ps2RequestBytes = size;
   ps2RequestSite = __builtin_return_address(0);
   return __real__Znaj(size);
@@ -157,6 +167,9 @@ void *AllocMemory(UINT64 memsize)
 void *AllocMemory( SLONG memsize)
 #endif
 {
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+  PS2HeapScope origin(__builtin_return_address(0));
+#endif
   void *pmem;
   ASSERTMSG(memsize>0, "AllocMemory: Block size is less or equal zero.");
   if (_bCheckAllAllocations) {
@@ -247,6 +260,9 @@ void FreeMemory( void *memory )
 
 void ResizeMemory( void **ppv, SLONG slSize )
 {
+#if defined(PLATFORM_PS2) && defined(PS2_RUNTIME_UI)
+  PS2HeapScope origin(__builtin_return_address(0));
+#endif
   if (_bCheckAllAllocations) {
     _CrtCheckMemory();
   }

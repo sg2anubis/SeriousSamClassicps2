@@ -54,7 +54,7 @@ constexpr bool PlayByDefault = false;
 
 RoomVideoMode ReadStartupVideoMode(bool discBoot)
 {
-  scr_printf("Serious Sam PS2 001.90A\n"
+  scr_printf("Serious Sam PS2 001.90B\n"
              "L1: half-res interlaced    R1: 480p (compatible input)\n"
              "X or no button: standard interlaced\n");
   if (discBoot) scr_printf("Square: ASYNC USB    Triangle + Square: SYNC USB\nCircle + Square: LINEAR (default SWIZZLED)\nAudio: SPU2 effects (R2 + Square: PCM comparison)\nSelect + Square: Vorbis (default IMA stereo)\nHold L2 with selection for original pacing\n");

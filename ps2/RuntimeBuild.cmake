@@ -91,7 +91,7 @@ foreach(module IN ITEMS iomanX fileXio usbd bdm bdmfs_fatfs usbmass_bd)
   list(APPEND usb_log_modules "${generated}")
 endforeach()
 
-set(SSPS2_BUILD_VERSION "001.90A")
+set(SSPS2_BUILD_VERSION "001.90B")
 add_custom_target(ps2-build-identity
   COMMAND "${CMAKE_COMMAND}" "-DVERSION=${SSPS2_BUILD_VERSION}"
     "-DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/ps2_build_id.h"
