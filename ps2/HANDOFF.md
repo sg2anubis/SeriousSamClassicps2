@@ -14,6 +14,8 @@ Work on the [ps2-engine-bringup branch](https://github.com/sg2anubis/SeriousSamC
 
 ## Current state (2026-12-14)
 
+**001.90B room mesh allocation.** Disc SSAM_003.90 on ps2-hatshepsut-001.90b, code f1edcbc188, ISO SHA-256 d6cc2dd2560efbd3acaccdb4ae9b1e93b42528cb5a6e8f6bc54d7602923e9df8. Geometry uses a reusable 256-job buffer to reserve mesh vertices per surface. ALLOC FAIL retains the first eight failures per interval with EE return addresses. Resolve ra and nonzero origin against release/symbols at address minus 8 for the MIPS call instruction. Counts include retry attempts.
+
 **001.90A stereo music and heap diagnostics.** Disc SSAM_002.90 on ps2-hatshepsut-001.90a, code c8d2d1a1cc, ISO SHA-256 52c8c51731ed2423e923858439ba459f6d2c500251554b58666a25abccce3fef. [Repack and verification](docs/MUSIC_001_90A.md). Keep the 001.90 fixture and add MUSIC.PAK. USB archives the previous log under RUNnnnnn.TXT before starting a new file.
 
 **001.90 audio comparison.** Disc SSAM_001.90, ps2-hatshepsut-001.90, code d331250bcd, ISO SHA-256 230666c09fd68e3fb915afba937b1af8416ab9576f5527764fcf7a35cc586a15. [Audio, timer investigation and repack](docs/AUDIO_001_90.md). Use the private audsrv module and 31-sound bank with the two 001.89A texture packs.
@@ -166,7 +168,7 @@ So the per-triangle texel span is the cause; shifting whole triangles toward zer
 
 ## Next steps
 
-Test 001.90A with Square (IMA) then Select + Square (Vorbis). Keep SPU2 effects, SWIZZLED, FX Lite and ASYNC USB. Compare music quality, TIMER, MUSIC, ALLOC and HEAP SNAP including sector 7. Check RUN SAVE after a restart. 001.90 hardware SPU2 sounded good. The partial PCM log confirmed Vorbis stalls even without pending saves.
+Test 001.90B with Square and defaults. Repeat the temple route and save SSPS2LOG.TXT. Compare sector 7 ALLOC FAIL, MESH PLAN, HEAP SNAP and chamber hitch with hardware 001.90A (six failed requests, 38448 largest chunk at death, 267 ms chamber). Audio unchanged, listening investigation deferred. The instrumented emulator route saw a larger level-end block (490192 vs 272768), no clear chamber hitch improvement. Real PS2 performance pending.
 
 Install one SSAM_001.82 image at a time. Start with 001.82A (1845d50798) for memory isolation, then use 001.82 (bbefaa7f96) with default FX Lite to check the temple. Select Square at startup. Check the first line for the build revision, pool reclamation before sector 7, switch to 4, firing, and return to loader. Save the USB trace before rebooting.
 
@@ -376,3 +378,5 @@ Newest first. One line per session: date, agent, what changed, commit.
 - 2026-12-10, Claude: built SSAM_000.14 with the runtime UV sweep, HUD FPS label and STATS logging (feb7702). Turned this file into the shared handoff and added the hardware guide in docs/.
 - 2026-12-10, Claude: texel subdivision and recentering, SSAM_000.13 (b3aab19).
 - Before 2026-12-10, Codex: .09–.12 ramp experiments, VU1 readback and XGKICK paths, handoff (2a152cb).
+
+- 2026-12-14 Codex. Verified 001.90B release ISO and PCSX2 startup, movement, USB and exec_osd. Separate assisted geometry test reached sector 7, pickup and simulated level-end save. Five room-pack tests and synthetic allocation failure checks passed.
