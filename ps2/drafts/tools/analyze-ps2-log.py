@@ -141,6 +141,7 @@ class UsbWrite:
 @dataclass
 class LogReport:
     path: str
+    events: List[dict] = field(default_factory=list)
     build: str = "unknown"
     git_rev: str = "unknown"
     upload_mode: str = "unknown"
@@ -702,6 +703,103 @@ INFO_KINDS = {
 # PARSER
 # =============================================================================
 
+# Keep the original event sequence for JSON and for investigating a truncated log.
+# A missing field should trigger --check rather than silently turning into zero.
+EVENTS = {
+    "TIMER": ["frame=# prev_sector=# us=# usb_pending=# network=# mixer=# calls=# available=# write=# voices=# decode=# read=#"],
+    "RUN": [r"\S+ frames=# health=# kills=#"],
+    "SPU END": ["active=# bytes=# starts=# peak=# batches=# errors=# env_mask=[a-fA-F0-9]+"],
+    "ALLOC FAIL": [r"frame=# sector=# op=\S+ bytes=# align=# ra=\w+ origin=\w+"],
+    "HOST IO": [r"manifest=\S+ skip=# reuse=#(?: world=#)?",
+                r"\S+ elapsed_ms=# skipped=# members=# reused=# reads=# payload_KiB=#"],
+    "WORLD IO": [r"open .+ window=#", r"fallback .+",
+                 r"close elapsed_ms=# fills=# fetched=# consumed=# rewinds=# seeks=# size_calls=#"],
+    "TRACK": [r"(?:IMA|VORBIS) .+ -> .+"],
+    "HEAP SNAP": [r".+ sector=# free=# top=# blocks=# largest_chunk=# frag_pct=#"],
+    "IMA HOST": ["bytes=# read_us=# max_read_us=# calls=# decode_us=#"],
+    "IMA CACHE": ["open=# peak_open=# resident=# peak_resident=# evictions=# fallback=#"],
+    "VORBIS": ["calls=# samples=# reads=# bytes=# read_us=# decode_us=#"],
+    "MIXER": ["writes=# short=# stalled=# errors=# recovered_bytes=# pending=# dropped_bytes=# last_req=# result=# err=#"],
+    "GPU MARK": [r"frame=# sector=# stage=\S+ qwc=#"],
+    "GPU ENTER": ["frame=# sector=#"],
+    "GPU LIVE": ["frame=# sector=# marks=[a-fA-F0-9]+"],
+    "GPU STOP": [r"reason=.+ stage=\S+ frame=# sector=# qwc=# marks=[a-fA-F0-9]+"],
+    "GPU REGS": [r"csr=\w+ gif=\w+ vif1=\w+ d1=\w+/# d2=\w+/#"],
+    "LAST TEXTURE": [r".*"],
+    "TRAIL": [r"frame=# sector=# stage=\S+ detail=.* arg0=# arg1=#"],
+    "IO": [r"frame=# sector=# last=\S+ pool=#/# poolBytes=# music=#/# musicBytes=# usb=#/# pending=# rpc=# discarded=#"],
+    "ROOM VU1": ["frame=# sector=# triangles=# us=#"],
+    "MESH PLAN": ["sector=# batches=# surfaces=# vertices=# spare_bytes=#"],
+    "OPTIONS": [r"fx=\S+ video=\S+ freeze=\S+ pacing=\S+"],
+    "MUSIC PACK": ["host tracks=# pool=# page=#", "unavailable or invalid, fallback VORBIS"],
+    **{k: [r"\S+"] for k in ("ROOM MODE", "FIRE MODE", "POOL MODE", "MUSIC REQUEST",
+                              "SOUND REQUEST", "SOUND MODE", "CORRIDOR SYNC LOG")},
+}
+
+
+def record_event(rep, match):
+    kind, body = match.groups()
+    fields = dict(re.findall(r"\b(\w+)=(\S+)", body))
+    rep.events.append({"kind": kind, "text": body, "fields": fields})
+    if kind == "RUN":
+        rep.rendered_frames = int(fields["frames"])
+        rep.level_kills = int(fields["kills"])
+        rep.final_health = int(fields["health"])
+    if kind == "GPU STOP":
+        rep.fatal.append("GPU STOP " + body)
+
+
+for kind, formats in EVENTS.items():
+    for fmt in formats:
+        pattern(kind, r"^SSPS2 (" + re.escape(kind) + r"):\s*(" + fmt.replace("#", r"-?\d+") + r")$")(record_event)
+
+
+def event_metrics(rep):
+    # The host/audio counters are snapshots. Never add repeated totals.
+    metrics = {}
+    for event in rep.events:
+        kind, fields = event["kind"], event["fields"]
+        if kind == "HOST IO" and event["text"].startswith("first-frame "):
+            metrics.setdefault("First frame (ms)", int(fields["elapsed_ms"]))
+        if kind == "ALLOC FAIL":
+            metrics["Failed allocations"] = metrics.get("Failed allocations", 0) + 1
+        if kind == "TIMER":
+            metrics["Peak timer (us)"] = max(metrics.get("Peak timer (us)", 0), int(fields["us"]))
+        if kind == "HEAP SNAP":
+            for name, key, op in (("Minimum free (bytes)", "free", min),
+                                  ("Peak fragmentation (%)", "frag_pct", max)):
+                value = int(fields[key])
+                if value >= 0:
+                    metrics[name] = op(metrics.get(name, value), value)
+        if kind in ("IMA HOST", "IMA CACHE", "VORBIS", "MIXER", "HOST IO"):
+            for key in ("reads", "read_us", "max_read_us", "decode_us", "fallback",
+                        "evictions", "short", "stalled", "errors", "dropped_bytes"):
+                if key in fields:
+                    metrics[kind + " " + key] = int(fields[key])
+    return metrics
+
+
+def event_summary(rep):
+    latest = {}
+    codecs = []
+    trail = []
+    for event in rep.events:
+        kind, body = event["kind"], event["text"]
+        if kind == "TRACK":
+            codec = body.split()[0]
+            if not codecs or codecs[-1] != codec:
+                codecs.append(codec)
+        elif kind == "TRAIL":
+            trail.append(body)
+        elif kind != "GPU STOP":
+            label = "HOST IO manifest" if kind == "HOST IO" and body.startswith("manifest=") else kind
+            latest[label] = body
+    rows = [[k, v] for k, v in latest.items()]
+    if codecs:
+        rows.append(["Observed track codecs", " -> ".join(codecs)])
+    return rows + [["TRAIL", t] for t in trail[-8:]]
+
+
 def parse_text(text: str, path: str = "<text>") -> LogReport:
     report = LogReport(path=path)
     for raw_line in text.splitlines():
@@ -802,6 +900,13 @@ def format_single_report(rep: LogReport, markdown: bool = False) -> str:
                f"max {fmt_val(rep.max_fps, decimals=0)}) | Avg Busy: {fmt_val(rep.avg_busy_ms, ' ms')} | "
                f"Game speed: {fmt_val(rep.game_speed_pct, '%')} of real time | "
                f"Clean exit: {'yes' if rep.exit_complete else 'no'}")
+    if rep.events:
+        out.append(heading(markdown, "Latest telemetry and track changes"))
+        out.append(render_table(["Record", "Last observation"], event_summary(rep), markdown))
+        metrics = event_metrics(rep)
+        if metrics:
+            out.append(render_table(["Metric", "Value"], [[k, str(v)] for k, v in metrics.items()], markdown))
+        out.append("")
     if rep.fatal:
         out.append("FATAL: " + " / ".join(rep.fatal))
     out.append("")
@@ -955,6 +1060,12 @@ def format_diff_report(base: LogReport, cand: LogReport, markdown: bool = False)
     out.append(render_table(["Metric", "Baseline", "Candidate", "Delta"], rows, markdown))
     out.append("")
 
+    left, right = event_metrics(base), event_metrics(cand)
+    if left or right:
+        rows = [[k, str(left.get(k, "n/a")), str(right.get(k, "n/a"))] for k in sorted(left.keys() | right.keys())]
+        out.append(render_table(["Snapshot metric", "Baseline", "Candidate"], rows, markdown))
+        out.append("")
+
     bs, cs = base.sector_fps_summary(), cand.sector_fps_summary()
     sectors = sorted(set(bs) | set(cs))
     if sectors:
@@ -1000,6 +1111,7 @@ def to_json(rep: LogReport) -> dict:
                  "avg_clip_ms", "avg_sound_ms", "game_speed_pct", "p95_frame_ms", "worst_game_hitch_ms", "usb_max_io_ms",
                  "allocs_per_frame"):
         data[name] = getattr(rep, name)
+    data["event_metrics"] = event_metrics(rep)
     data["sectors"] = rep.sector_fps_summary()
     return data
 

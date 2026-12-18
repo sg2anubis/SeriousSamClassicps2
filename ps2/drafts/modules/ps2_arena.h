@@ -214,7 +214,14 @@ public:
   // Qword-granular packet space in the current half.
   void* Allocate(std::size_t bytes, std::size_t align = Qword) {
     if (!open || !IsPowerOfTwo(align)) return nullptr;
-    const std::size_t offset = AlignUp(used, align < Qword ? Qword : align);
+    if (!base || !half || bytes > half - used) {
+      ++overflows;
+      return nullptr;
+    }
+    // The half itself may only be 64-byte aligned. Pad from its real address.
+    const auto addr = reinterpret_cast<std::uintptr_t>(Half(current)) + used;
+    const auto mask = (align < Qword ? Qword : align) - 1;
+    const std::size_t offset = used + ((-addr) & mask);
     const std::size_t size = AlignUp(bytes, Qword);
     if (offset > half || size > half - offset) {
       ++overflows;
