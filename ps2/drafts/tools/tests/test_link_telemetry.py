@@ -34,6 +34,10 @@ SSPS2 HOST IO: truncated""")
         self.assertIn("My Fire.tex", alog.format_single_report(r, True))
         self.assertIn("HOST IO", r.drift)
 
+    def test_fallback_mode(self):
+        report = alog.parse_text("SSPS2 SOUND MODE: PCM FALLBACK")
+        self.assertIn("PCM FALLBACK", alog.format_single_report(report))
+
     def test_partial(self):
         r = alog.parse_text("SSPS2 WORLD IO: open host:game/Level.wld window=16384")
         self.assertFalse(r.fatal or r.exit_complete)

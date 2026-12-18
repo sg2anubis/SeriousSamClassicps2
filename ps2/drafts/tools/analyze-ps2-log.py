@@ -732,8 +732,9 @@ EVENTS = {
     "MESH PLAN": ["sector=# batches=# surfaces=# vertices=# spare_bytes=#"],
     "OPTIONS": [r"fx=\S+ video=\S+ freeze=\S+ pacing=\S+"],
     "MUSIC PACK": ["host tracks=# pool=# page=#", "unavailable or invalid, fallback VORBIS"],
+    "SOUND MODE": [r"SPU2|PCM(?: FALLBACK)?"],
     **{k: [r"\S+"] for k in ("ROOM MODE", "FIRE MODE", "POOL MODE", "MUSIC REQUEST",
-                              "SOUND REQUEST", "SOUND MODE", "CORRIDOR SYNC LOG")},
+                              "SOUND REQUEST", "CORRIDOR SYNC LOG")},
 }
 
 

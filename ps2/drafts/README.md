@@ -4,14 +4,13 @@ Work from the parallel task packet (Claude, December 2026), kept in one
 folder so it stays apart from the game code.
 
 **Nothing here is part of the game build.** C++ changes are drafts and
-patches for `ps2-hatshepsut-001.89a` (`0c6ab88`), for Codex to review and
-apply after its 001.90 (SPU2) and 001.91 (VU1) work. No game data is
+patches now target the 001.91G tree at 3acdb0c. See [validation and recommendations](REVIEW_91G.md). No game data is
 included: the tools read the owner's own `.gro` and `.wld` files.
 
 Run everything from the repository root:
 
 ```bash
-python3 -m unittest discover -s ps2/drafts/tools/tests   # 31 Python tests
+python3 -m unittest discover -s ps2/drafts/tools/tests   # 38 Python tests
 bash ps2/drafts/run-tests.sh                             # C++ PC tests + EE compile
 ```
 
@@ -43,7 +42,7 @@ python3 ps2/drafts/tools/level-asset-diff.py Levels/01_Hatshepsut.wld Levels/12_
 
 | Item | What | Checked |
 |---|---|---|
-| [patches/0001-hud-reuse-label-strings.patch](patches/0001-hud-reuse-label-strings.patch) | Stop two `CTString` allocations per frame in the FPS label | `git apply --check` on 001.89a; EE `-fsyntax-only` with its build flags |
+| [patches/0001-hud-reuse-label-strings.patch](patches/0001-hud-reuse-label-strings.patch) | Stop two `CTString` allocations per frame in the FPS label | `git apply --check` on 001.91G and EE object compilation |
 | [patches/0002-models-reuse-candidate-list.patch](patches/0002-models-reuse-candidate-list.patch) | Reuse the model candidate vector | same |
 | [patches/0003-level-profile-temple-and-prewarm.patch](patches/0003-level-profile-temple-and-prewarm.patch) | Add `ps2/level_profile.h`; temple sectors and prewarm sounds come from `LEVELS.TXT` | same |
 | [level-profile/](level-profile) | Fixed-size `LEVELS.TXT` parser (no heap) holding every Hatshepsut constant | PC test; EE compile |
@@ -51,13 +50,13 @@ python3 ps2/drafts/tools/level-asset-diff.py Levels/01_Hatshepsut.wld Levels/12_
 | [modules/ps2_arena.h](modules/ps2_arena.h) | Bump allocator, double-ended arena, ping-pong DMA ring | PC test under ASan/UBSan; EE compile |
 | [modules/pad_rumble.h](modules/pad_rumble.h) | DualShock 2 rumble mixer and libpad glue | same |
 
-To try a patch, apply it on a test branch of the 001.89a code:
+To try a patch, apply it on an isolated branch of 001.91G using the patch path from this tools checkout:
 
 ```bash
 git apply ps2/drafts/patches/0003-level-profile-temple-and-prewarm.patch
 ```
 
-Patch 0003 also needs `LEVELS.TXT` on the disc; `build-ps2-iso.py` picks it
+Patch 0003 supports optional `LEVELS.TXT` on the disc; `build-ps2-iso.py` picks it
 up from the fixture folder.
 
 ## Docs

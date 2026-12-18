@@ -75,6 +75,14 @@ int main() {
   mix.Sample(0x00000100u, small, large);
   assert(!small && large == 0);
 
+  // Evict the short pulse even when the longer ones cross the timer wrap.
+  mix.Clear();
+  mix.Play({false, 255, 0, 5}, 0xfffffff0u);
+  for (int i = 1; i <= RumbleMixer::Slots; ++i)
+    mix.Play({false, 60, 0, 40}, 0xfffffff0u);
+  mix.Sample(0xfffffff1u, small, large);
+  assert(large == 60);
+
   // Unknown and commented-out weapon ids (pipebomb 10, flamer 12) are silent.
   assert(!WeaponPulse(0).small && WeaponPulse(99).large == 0 && WeaponPulse(12).large == 0);
   assert(WeaponPulse(14).small && WeaponPulse(16).large == 255);  // laser, iron cannon

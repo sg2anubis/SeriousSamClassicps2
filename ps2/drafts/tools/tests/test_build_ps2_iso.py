@@ -71,7 +71,7 @@ class CliTests(unittest.TestCase):
         d = Path(self.tmp.name)
         (d / "fx").mkdir()
         for name, size in (("1_00c.gro", 9000), ("1_00_music.gro", 5000), ("1_00c_scripts.gro", 300),
-                           ("audsrv.irx", 100), ("ROOMTEX.PAK", 4096)):
+                           ("audsrv.irx", 100), ("ROOMTEX.PAK", 4096), ("MUSIC.PAK", 8192)):
             (d / "fx" / name).write_bytes(b"\1" * size)
         (d / "game.elf").write_bytes(b"\x7fELF" + bytes(500))
         self.base = [sys.executable, str(TOOL), "--elf", str(d / "game.elf"), "--fixture", str(d / "fx"),
@@ -87,7 +87,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         names = [l.split()[0] for l in (self.d / "iso_sort.txt").read_text().splitlines()]
         self.assertEqual(names, ["SYSTEM.CNF", "SSAM_002.90", "AUDSRV.IRX", "SCRIPTS.GRO", "GAME.GRO",
-                                 "ROOMTEX.PAK", "MUSIC.GRO"])
+                                 "ROOMTEX.PAK", "MUSIC.PAK", "MUSIC.GRO"])
 
     def test_bad_disc_id(self):
         out = subprocess.run(self.base[:-4] + ["--disc-id", "SSAM_2.9", "--volume", "X", "--dry-run"],

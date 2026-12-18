@@ -56,6 +56,14 @@ class DiffTests(unittest.TestCase):
         self.assertTrue(ents.is_enemy("classes/grunt.ecl"))
         self.assertFalse(ents.is_enemy("classes/light.ecl"))
 
+    def test_entity_root(self):
+        from unittest.mock import patch
+        root = self.d / "repo"
+        entities = root / "SamTFE/Sources/Entities"
+        entities.mkdir(parents=True)
+        with patch.object(lad, "__file__", str(root / "ps2/drafts/tools/level-asset-diff.py")):
+            self.assertEqual(lad.default_entities(), entities.resolve())
+
     def test_cli_diff(self):
         import subprocess
         out = subprocess.run([sys.executable, str(TOOL), str(self.d / "a.wld"), str(self.d / "b.wld"),

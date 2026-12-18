@@ -62,6 +62,7 @@ FIXTURE_MAP = [
     ("ROOMTEX.PAK", "ROOMTEX.PAK", False),
     ("ROOMSWZ.PAK", "ROOMSWZ.PAK", False),
     ("SFXBANK.PAK", "SFXBANK.PAK", False),
+    ("MUSIC.PAK", "MUSIC.PAK", False),
     ("runtime-world.txt", "WORLD.TXT", False),
     ("LEVELS.TXT", "LEVELS.TXT", False),   # ps2/drafts/level-profile, once adopted
 ]
@@ -72,7 +73,7 @@ LEVEL = "Levels/01_Hatshepsut.wld"
 # pool prefetch while the player walks, so they go to the edge.
 DEFAULT_DATA_ORDER = [
     "WORLD.TXT", "LEVELS.TXT", "LIBRW.TXT", "SCRIPTS.GRO", "LEVELS.GRO", "GAME.GRO",
-    "SFXBANK.PAK", "ROOMSWZ.PAK", "ROOMTEX.PAK", "MUSIC.GRO",
+    "SFXBANK.PAK", "ROOMSWZ.PAK", "ROOMTEX.PAK", "MUSIC.PAK", "MUSIC.GRO",
 ]
 
 

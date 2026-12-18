@@ -51,7 +51,8 @@ void PS2AllocFrame() {
   intervalCalls += frameCalls;
   intervalBytes += frameBytes;
   ++intervalFrames;
-  if (frameCalls > peakFrameCalls) peakFrameCalls = frameCalls, peakFrameBytes = frameBytes;
+  if (frameCalls > peakFrameCalls) peakFrameCalls = frameCalls;
+  if (frameBytes > peakFrameBytes) peakFrameBytes = frameBytes;
   frameCalls = frameBytes = 0;
 }
 

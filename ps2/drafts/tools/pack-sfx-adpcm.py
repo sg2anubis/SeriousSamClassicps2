@@ -532,13 +532,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--report", type=Path, help="write the report here (.md gives Markdown)")
     ap.add_argument("--json", type=Path, help="write a JSON manifest here")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    ap.add_argument("--hatshepsut-91g", action="store_true",
+                    help="use the 31 resident sounds and ambient loops required by 001.91G")
     args = ap.parse_args(argv)
+    if args.hatshepsut_91g:
+        if args.list or args.resident_list or args.loop_list or args.no_loops or args.rate:
+            ap.error("the 91G preset controls sound lists, loops and sample rates")
+        lists = Path(__file__).resolve().parent / "sfx-lists"
+        args.list = args.resident_list = lists / "hatshepsut-prewarm.txt"
+        args.loop_list = lists / "hatshepsut-loops.txt"
 
     if not args.inputs and not args.gro:
         ap.error("give WAV files, folders or --gro archives")
     wanted = read_list(args.list)
+    if args.hatshepsut_91g and len(set(wanted)) != 31:
+        ap.error("expected 31 unique sounds for 91G")
     files = gather(args.inputs, args.gro, wanted, args.glob)
     missing = [n for n in wanted if n not in files]
+    if missing and args.hatshepsut_91g:
+        ap.error("incomplete 91G bank, missing " + ", ".join(missing))
     if missing:
         print("Missing from the inputs: " + ", ".join(missing), file=sys.stderr)
     if not files:
@@ -567,6 +579,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("Skipped: " + e, file=sys.stderr)
 
     classify(sounds, read_list(args.resident_list), args.budget, args.stream_seconds)
+    if args.hatshepsut_91g:
+        if errors or len(sounds) != 31 or {s.name for s in sounds} != set(wanted):
+            ap.error("incomplete 91G sound set")
+        if any(not s.resident or not (32 <= len(s.data) <= 131072) or
+               not (0 < s.rate <= 48000) or not s.samples for s in sounds):
+            ap.error("sound outside 91G loader limits")
+        if sum(align(len(s.data), SPU_ALIGN) for s in sounds) > min(args.budget, 1500000):
+            ap.error("91G sound bank exceeds resident budget")
     bank = write_bank(args.bank, sounds) if args.bank else None
 
     for directory, maker, ext in ((args.apcm_dir, apcm_file, ".adp"), (args.vag_dir, vag_file, ".vag")):

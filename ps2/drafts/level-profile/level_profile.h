@@ -16,6 +16,8 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <cerrno>
+#include <cmath>
 #include <cstring>
 #include <strings.h>
 
@@ -108,15 +110,21 @@ inline bool Tokens(const char* p, const char* end, Fn fn) {
   return true;
 }
 
+inline bool Integer(const char* token, long& out) {
+  char* tail = nullptr;
+  errno = 0;
+  out = std::strtol(token, &tail, 10);
+  return tail != token && !*tail && errno != ERANGE && out >= -2147483647L - 1 && out <= 2147483647L;
+}
+
 inline bool Numbers(NumberList& list, const char* p, const char* end) {
   return Tokens(p, end, [&](const char* s, std::size_t n) {
     char buffer[32];
     if (n >= sizeof(buffer) || list.count == MaxNumbers) return false;
     std::memcpy(buffer, s, n);
     buffer[n] = '\0';
-    char* tail = nullptr;
-    const long value = std::strtol(buffer, &tail, 10);
-    if (*tail) return false;
+    long value;
+    if (!Integer(buffer, value)) return false;
     list.items[list.count++] = value;
     return true;
   });
@@ -130,7 +138,9 @@ inline bool Floats(float* out, std::size_t want, const char* p, const char* end)
     std::memcpy(buffer, s, n);
     buffer[n] = '\0';
     char* tail = nullptr;
+    errno = 0;
     out[got++] = std::strtof(buffer, &tail);
+    if (errno == ERANGE || !std::isfinite(out[got-1])) return false;
     return *tail == '\0';
   });
   return ok && got == want;
@@ -206,13 +216,13 @@ inline bool ParseLevelProfile(const char* text, std::size_t size, const char* le
         ok = Tokens(v, stop, [&](const char* t, std::size_t n) { return AddPath(profile, parts, t, n); })
             && parts.count == 3;
         if (ok) {
-          profile.rampEntity = std::strtol(parts.items[0], nullptr, 10);
-          profile.rampSector = std::strtol(parts.items[1], nullptr, 10);
+          ok = Integer(parts.items[0], profile.rampEntity) && Integer(parts.items[1], profile.rampSector);
           profile.rampTexture = parts.items[2];
         }
       } else if (key("pool")) {
         float values[5];
-        ok = Floats(values, 5, v, stop);
+        ok = Floats(values, 5, v, stop) && values[0] >= 0 && values[0] < 2147483648.0f
+            && std::trunc(values[0]) == values[0] && values[3] <= values[4];
         if (ok) {
           profile.hasPool = true;
           profile.poolStartSector = static_cast<long>(values[0]);

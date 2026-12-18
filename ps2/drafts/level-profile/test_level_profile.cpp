@@ -32,6 +32,11 @@ int main() {
   static ps2level::LevelProfile broken;
   assert(!ps2level::ParseLevelProfile(bad, sizeof(bad) - 1, "L.wld", broken, &error));
   assert(std::string(error) == "temple_sectors");
+  for (const char* key : {"ramp = x 54 t.tex", "ramp = 1 2x t.tex", "pool = nan 1 2 3 4",
+                          "pool = 1.5 1 2 3 4", "temple_sectors = 2147483648"}) {
+    const auto input = std::string("[L.wld]\n") + key;
+    assert(!ps2level::ParseLevelProfile(input.data(), input.size(), "L.wld", broken, &error));
+  }
   std::printf("level_profile: all checks passed (%zu bytes of path storage used)\n", hat.used);
   return 0;
 }

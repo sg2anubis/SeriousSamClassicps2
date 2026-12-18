@@ -6,11 +6,18 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$(mktemp -d)
 trap 'rm -rf -- "$out"' EXIT
 cxx=${CXX:-g++}
-flags=(-std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined)
+flags=(-std=c++17 -Wall -Wextra -Werror -no-pie -fsanitize=address,undefined)
 
-"$cxx" "${flags[@]}" "$here/modules/test_ps2_arena.cpp" -o "$out/arena" && "$out/arena"
-"$cxx" "${flags[@]}" "$here/modules/test_pad_rumble.cpp" "$here/modules/pad_rumble.cpp" -o "$out/rumble" && "$out/rumble"
-(cd "$here/level-profile" && "$cxx" "${flags[@]}" test_level_profile.cpp -o "$out/profile" && "$out/profile")
+"$cxx" "${flags[@]}" "$here/modules/test_ps2_arena.cpp" -o "$out/arena"
+"$out/arena"
+"$cxx" "${flags[@]}" "$here/modules/test_pad_rumble.cpp" "$here/modules/pad_rumble.cpp" -o "$out/rumble"
+"$out/rumble"
+(cd "$here/level-profile" && "$cxx" "${flags[@]}" test_level_profile.cpp -o "$out/profile"; "$out/profile")
+
+"$cxx" "${flags[@]}" "$here/modules/test_fastlink_ring.cpp" -o "$out/ring"
+"$out/ring"
+"$cxx" "${flags[@]}" "$here/alloc-counter/test_alloc_counter.cpp" -o "$out/alloc"
+"$out/alloc"
 
 ee=${PS2DEV:-/usr/local/ps2dev}/ee/bin/mips64r5900el-ps2-elf-g++
 sdk=${PS2SDK:-/usr/local/ps2dev/ps2sdk}

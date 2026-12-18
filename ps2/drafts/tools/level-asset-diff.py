@@ -180,11 +180,19 @@ def render(title: str, groups, markdown: bool, why: Dict[str, str]) -> List[str]
     return lines
 
 
+def default_entities() -> Path:
+    relative = Path("SamTFE/Sources/Entities")
+    for root in Path(__file__).resolve().parents:
+        if (root / relative).is_dir():
+            return root / relative
+    return Path.cwd() / relative
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Asset closure of one level, or what level B adds over level A.")
     ap.add_argument("levels", nargs="+", help="1 or 2 levels: .wld file, path inside --gro, or .txt list")
     ap.add_argument("--gro", action="append", type=Path, default=[], help="game archive(s) for sizes and model scans")
-    ap.add_argument("--entities", type=Path, default=Path(__file__).resolve().parents[1] / "SamTFE/Sources/Entities")
+    ap.add_argument("--entities", type=Path, default=default_entities())
     ap.add_argument("--markdown", action="store_true")
     ap.add_argument("--json", type=Path)
     args = ap.parse_args(argv)

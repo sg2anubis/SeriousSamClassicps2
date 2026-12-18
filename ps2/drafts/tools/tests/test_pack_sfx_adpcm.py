@@ -122,6 +122,14 @@ class BankTests(unittest.TestCase):
         self.assertEqual(sfx.fnv1a32(""), 0x811C9DC5)
         self.assertEqual(sfx.fnv1a32("a"), 0xE40C292C)
 
+    def test_91g_refuses_partial_bank(self):
+        with tempfile.TemporaryDirectory() as d:
+            bank = Path(d, "bank.pak")
+            out = subprocess.run([sys.executable, str(TOOL), d, "--hatshepsut-91g", "--bank", str(bank)],
+                                 capture_output=True, text=True)
+            self.assertIn("incomplete 91G bank", out.stderr)
+            self.assertFalse(bank.exists())
+
     def test_cli(self):
         with tempfile.TemporaryDirectory() as d:
             Path(d, "in").mkdir()

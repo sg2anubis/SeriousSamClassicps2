@@ -1,11 +1,11 @@
 diff --git a/ps2/level_profile.h b/ps2/level_profile.h
 new file mode 100644
-index 0000000..ba67a94
+index 0000000..57e6714
 --- /dev/null
 +++ b/ps2/level_profile.h
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,250 @@
 +// DRAFT - not part of the build. Proposed replacement for the Hatshepsut-only
-+// constants found in the 001.89a audit (see drafts/README.md).
++// constants found in the 001.89a audit (see ps2/drafts/README.md).
 +//
 +// One text file on the disc (LEVELS.TXT, like the Dreamcast port's
 +// DCLEVELS.TXT) holds a section per level:
@@ -17,11 +17,13 @@ index 0000000..ba67a94
 +// Values are whitespace-separated; '#' starts a comment. Storage is fixed-size
 +// (no heap) so a profile can be parsed at level load without fragmenting RAM.
 +// Header-only and engine-free so it can be unit-tested on a PC:
-+//   g++ -std=c++17 -Wall -Wextra drafts/level-profile/test_level_profile.cpp
++//   g++ -std=c++17 -Wall -Wextra ps2/drafts/level-profile/test_level_profile.cpp
 +#pragma once
 +
 +#include <cstddef>
 +#include <cstdlib>
++#include <cerrno>
++#include <cmath>
 +#include <cstring>
 +#include <strings.h>
 +
@@ -114,15 +116,21 @@ index 0000000..ba67a94
 +  return true;
 +}
 +
++inline bool Integer(const char* token, long& out) {
++  char* tail = nullptr;
++  errno = 0;
++  out = std::strtol(token, &tail, 10);
++  return tail != token && !*tail && errno != ERANGE && out >= -2147483647L - 1 && out <= 2147483647L;
++}
++
 +inline bool Numbers(NumberList& list, const char* p, const char* end) {
 +  return Tokens(p, end, [&](const char* s, std::size_t n) {
 +    char buffer[32];
 +    if (n >= sizeof(buffer) || list.count == MaxNumbers) return false;
 +    std::memcpy(buffer, s, n);
 +    buffer[n] = '\0';
-+    char* tail = nullptr;
-+    const long value = std::strtol(buffer, &tail, 10);
-+    if (*tail) return false;
++    long value;
++    if (!Integer(buffer, value)) return false;
 +    list.items[list.count++] = value;
 +    return true;
 +  });
@@ -136,7 +144,9 @@ index 0000000..ba67a94
 +    std::memcpy(buffer, s, n);
 +    buffer[n] = '\0';
 +    char* tail = nullptr;
++    errno = 0;
 +    out[got++] = std::strtof(buffer, &tail);
++    if (errno == ERANGE || !std::isfinite(out[got-1])) return false;
 +    return *tail == '\0';
 +  });
 +  return ok && got == want;
@@ -212,13 +222,13 @@ index 0000000..ba67a94
 +        ok = Tokens(v, stop, [&](const char* t, std::size_t n) { return AddPath(profile, parts, t, n); })
 +            && parts.count == 3;
 +        if (ok) {
-+          profile.rampEntity = std::strtol(parts.items[0], nullptr, 10);
-+          profile.rampSector = std::strtol(parts.items[1], nullptr, 10);
++          ok = Integer(parts.items[0], profile.rampEntity) && Integer(parts.items[1], profile.rampSector);
 +          profile.rampTexture = parts.items[2];
 +        }
 +      } else if (key("pool")) {
 +        float values[5];
-+        ok = Floats(values, 5, v, stop);
++        ok = Floats(values, 5, v, stop) && values[0] >= 0 && values[0] < 2147483648.0f
++            && std::trunc(values[0]) == values[0] && values[3] <= values[4];
 +        if (ok) {
 +          profile.hasPool = true;
 +          profile.poolStartSector = static_cast<long>(values[0]);
@@ -245,10 +255,10 @@ index 0000000..ba67a94
 +
 +}  // namespace ps2level
 diff --git a/ps2/runtime_render.cpp b/ps2/runtime_render.cpp
-index be7ffee..66b953a 100644
+index 96c973d..0e7856b 100644
 --- a/ps2/runtime_render.cpp
 +++ b/ps2/runtime_render.cpp
-@@ -28,6 +28,7 @@
+@@ -56,6 +56,7 @@ bool PS2UsbPending();
  #include "runtime_models.h"
  #include "runtime_particles.h"
  #include "runtime_hud.h"
@@ -256,23 +266,27 @@ index be7ffee..66b953a 100644
  #include "DataPath.h"
  #include "runtime_brushes.h"
  #include "room_render.h"
-@@ -699,41 +700,47 @@ void RenderLoadedWorld(CWorld& world)
+@@ -740,14 +741,50 @@ void RenderLoadedWorld(CWorld& world)
  
  extern void CPlayerWeapons_Precache(ULONG available);
  
 -static void PreloadHatshepsutAssets(const CWorld& world)
 +// Per-level data from LEVELS.TXT on the disc (see ps2/level_profile.h).
 +// Parsed once per world; the storage is static, so no heap churn.
-+static const ps2level::LevelProfile& LevelProfileFor(const CWorld& world)
++static const ps2level::LevelProfile& LoadLevelProfile(const CWorld& world)
  {
 -  if (stricmp(world.wo_fnmFileName, "Levels/01_Hatshepsut.wld") != 0) return;
+-  // Use the engine component cache without granting inventory.
+-  const auto before = mallinfo().uordblks;
+-  CPlayerWeapons_Precache((1ul << 3) | (1ul << 4));
+-  TraceRoom("SSPS2 SHOTGUN CACHE: models and textures delta=%ld B",
+-            static_cast<long>(mallinfo().uordblks) - static_cast<long>(before));
 +  static ps2level::LevelProfile profile;
-+  static char loadedFor[128];
 +  const char* name = world.wo_fnmFileName;
-+  if (strcmp(loadedFor, name) == 0) return profile;
-+  strncpy(loadedFor, name, sizeof(loadedFor) - 1);
 +  profile = ps2level::LevelProfile{};
-+  const CTString path = _fnmApplicationPath + "LEVELS.TXT";
++  char path[256];
++  if (!PS2BuildDataPath(_fnmApplicationPath, PS2IsDiscPath(_fnmApplicationPath) ?
++                        "LEVELS.TXT;1" : "LEVELS.TXT", path, sizeof path)) return profile;
 +  FILE* file = fopen(path, "rb");
 +  if (!file) {
 +    TraceRoom("SSPS2 LEVEL: %s, no LEVELS.TXT", name);
@@ -280,9 +294,10 @@ index be7ffee..66b953a 100644
 +  }
 +  static char text[16384];
 +  const std::size_t size = fread(text, 1, sizeof(text), file);
++  const bool complete = size < sizeof(text) && !ferror(file);
 +  fclose(file);
 +  const char* error = nullptr;
-+  if (!ps2level::ParseLevelProfile(text, size, name, profile, &error)) {
++  if (!complete || !ps2level::ParseLevelProfile(text, size, name, profile, &error)) {
 +    TraceRoom("SSPS2 LEVEL: LEVELS.TXT rejected at %s", error ? error : "?");
 +    profile = ps2level::LevelProfile{};
 +  }
@@ -292,97 +307,69 @@ index be7ffee..66b953a 100644
 +  return profile;
 +}
 +
++static const ps2level::LevelProfile* currentProfile = nullptr;
++
 +static void PreloadLevelAssets(const CWorld& world)
 +{
-+  const auto& profile = LevelProfileFor(world);
-+  if (!profile.found) return;
-   // Use the engine component cache without granting inventory.
-   const auto before = mallinfo().uordblks;
-   CPlayerWeapons_Precache((1ul << 3) | (1ul << 4));
-   TraceRoom("SSPS2 SHOTGUN CACHE: models and textures delta=%ld B",
-             static_cast<long>(mallinfo().uordblks) - static_cast<long>(before));
--  // This list covers the opening courtyard. PCM stays in the standard cache,
--  // where the next level and low-memory recovery can release it.
--  constexpr const char* openingSounds[] = {
--    "Models/Weapons/SingleShotgun/Sounds/_Fire.wav",
--    "Models/Weapons/DoubleShotgun/Sounds/Fire.wav",
--    "Models/Weapons/DoubleShotgun/Sounds/Reload.wav",
--    "Sounds/Environment/rain.wav",
--    "Sounds/Environment/wind.wav",
--    "Sounds/Environment/Thunders/Thunder1.wav",
--    "Sounds/Environment/Thunders/Thunder2.wav",
--    "Sounds/Environment/Thunders/Thunder3.wav",
--    "Sounds/Player/Quotes/ready_for_battle.wav",
--    "Sounds/Misc/Silence.wav",
--    "Sounds/Weapons/_BulletHitWall.wav",
--    "Models/Weapons/Colt/Sounds/Fire.wav",
--    "Sounds/Player/WalkR.wav",
--    "Sounds/Player/WalkL.wav",
--    "Models/Weapons/Colt/Sounds/Reload.wav",
--    "Sounds/Misc/Teleport.wav",
--    "Models/Enemies/Headman/Sounds/Sight.wav",
--    "Models/Enemies/Headman/Sounds/FireRocketman.wav",
--    "Sounds/Player/WoundMedium.wav",
--    "Models/Enemies/Headman/Sounds/Wound.wav",
--    "Models/Enemies/Headman/Sounds/Death.wav",
--    "Sounds/Player/Info.wav",
--    "Sounds/Items/HealthSmall.wav",
--  };
-+  // PCM stays in the standard cache, where the next level and low-memory
-+  // recovery can release it.
-   const auto load = [](const char* path, bool optional = false) {
-     bool loaded = false;
-     try {
-@@ -746,27 +753,16 @@ static void PreloadHatshepsutAssets(const CWorld& world)
++  currentProfile = &LoadLevelProfile(world);
++  const bool hat = stricmp(world.wo_fnmFileName, "Levels/01_Hatshepsut.wld") == 0;
++  if (!hat && !currentProfile->found) return;
++  if (hat) {
++    // Use the engine component cache without granting inventory.
++    const auto before = mallinfo().uordblks;
++    CPlayerWeapons_Precache((1ul << 3) | (1ul << 4));
++    TraceRoom("SSPS2 SHOTGUN CACHE: models and textures delta=%ld B",
++              static_cast<long>(mallinfo().uordblks) - static_cast<long>(before));
++  }
+   // This list covers the opening courtyard. PCM stays in the standard cache,
+   // where the next level and low-memory recovery can release it.
+   constexpr const char* openingSounds[] = {
+@@ -787,9 +824,14 @@ static void PreloadHatshepsutAssets(const CWorld& world)
      return loaded;
    };
    unsigned loaded = 0;
 -  for (const auto* path : openingSounds) loaded += load(path);
--  TraceRoom("SSPS2 PREWARM: %u/%u opening sounds ready", loaded,
++  const auto& opening = currentProfile->openingSounds;
++  const auto openingCount = opening.count ? unsigned(opening.count) : (hat ? static_cast<unsigned>(sizeof(openingSounds) / sizeof(openingSounds[0])) : 0u);
++  for (unsigned i = 0; i < openingCount; ++i) {
++    const char* path = opening.count ? opening.items[i] : openingSounds[i];
++    loaded += load(path);
++  }
+   TraceRoom("SSPS2 PREWARM: %u/%u opening sounds ready", loaded,
 -            static_cast<unsigned>(sizeof(openingSounds) / sizeof(openingSounds[0])));
-+  for (std::size_t i = 0; i < profile.openingSounds.count; ++i) loaded += load(profile.openingSounds.items[i]);
-+  TraceRoom("SSPS2 PREWARM: %u/%u opening sounds ready", loaded, unsigned(profile.openingSounds.count));
++            openingCount);
    const long beforeExtra = CSoundData::CachedPS2PCMBytes();
    TraceRoom("SSPS2 AUDIO: cap=%u opening_pcm=%ld B", ps2LimitEffects ? PS2VoiceBudget::Limit : 0u, beforeExtra);
    if (!ps2CombatAudio) return;
--  constexpr const char* extraSounds[] = {
--    "Models/Enemies/Eyeman/Sounds/Sight.wav",
--    "Models/Enemies/Eyeman/Sounds/Punch.wav",
--    "Models/Enemies/Eyeman/Sounds/Idle.wav",
--    "Sounds/Player/WoundWeak.wav",
--    "Sounds/Items/Weapon.wav",
--    "Sounds/Player/Jump.wav",
--    "Sounds/Player/Land.wav",
--    "Models/Enemies/Eyeman/Sounds/Mumble.wav",
--  };
+@@ -804,7 +846,12 @@ static void PreloadHatshepsutAssets(const CWorld& world)
+     "Models/Enemies/Eyeman/Sounds/Mumble.wav",
+   };
    loaded = 0;
 -  for (const auto* path : extraSounds) loaded += load(path, true);
-+  for (std::size_t i = 0; i < profile.extraSounds.count; ++i) loaded += load(profile.extraSounds.items[i], true);
++  const auto& extra = currentProfile->extraSounds;
++  const auto extraCount = extra.count ? unsigned(extra.count) : (hat ? static_cast<unsigned>(sizeof(extraSounds) / sizeof(extraSounds[0])) : 0u);
++  for (unsigned i = 0; i < extraCount; ++i) {
++    const char* path = extra.count ? extra.items[i] : extraSounds[i];
++    loaded += load(path, true);
++  }
    const long after = CSoundData::CachedPS2PCMBytes();
    TraceRoom("SSPS2 PREWARM: %u/%u extra sounds ready, added=%ld B cached=%ld B",
--            loaded, static_cast<unsigned>(sizeof(extraSounds) / sizeof(extraSounds[0])), after - beforeExtra, after);
-+            loaded, unsigned(profile.extraSounds.count), after - beforeExtra, after);
- }
- 
- static bool IsDarkAmbient(COLOR ambient)
-@@ -775,13 +771,9 @@ static bool IsDarkAmbient(COLOR ambient)
+             loaded, static_cast<unsigned>(sizeof(extraSounds) / sizeof(extraSounds[0])), after - beforeExtra, after);
+@@ -816,8 +863,11 @@ static bool IsDarkAmbient(COLOR ambient)
    return (ambient & 0xe0e0e000u) == 0;
  }
  
 -static bool TempleInterior(INDEX sector)
-+static bool TempleInterior(const CWorld& world, INDEX sector)
++static bool TempleInterior(bool hat, INDEX sector)
  {
--  switch (sector) {
--    case 7: case 9: case 13: case 17: case 21: case 24:
--    case 33: case 36: case 39: case 53: return true;
--    default: return false;
--  }
-+  return LevelProfileFor(world).templeSectors.Contains(sector);
- }
- 
- bool PlayLoadedSession(CGame& game)
-@@ -797,7 +789,7 @@ bool PlayLoadedSession(CGame& game)
-   if (!PS2PadPortOpen(0)) throw "could not open PS2 pad port 1";
++  if (currentProfile && currentProfile->templeSectors.count)
++    return currentProfile->templeSectors.Contains(sector);
++  if (!hat) return false;
+   switch (sector) {
+     case 7: case 9: case 13: case 17: case 21: case 24:
+     case 33: case 36: case 39: case 53: return true;
+@@ -841,7 +891,7 @@ bool PlayLoadedSession(CGame& game)
+   scr_printf("  Audio active: %s\n", hw ? "SPU2 ADPCM" : ps2RequestSpu ? "PCM FALLBACK" : "PCM");
    ps2LimitEffects = ps2CombatAudio;
    ps2PeakEffects = ps2SkippedEffects = ps2LimitedMixes = 0;
 -  PreloadHatshepsutAssets(_pNetwork->ga_World);
@@ -390,7 +377,7 @@ index be7ffee..66b953a 100644
    scr_printf("  6/6  Starting graphics...\n");
    RuntimeSectorRenderer renderer(true);
    GSGLOBAL* const gs = renderer.Graphics();
-@@ -948,7 +940,7 @@ bool PlayLoadedSession(CGame& game)
+@@ -1029,7 +1079,7 @@ bool PlayLoadedSession(CGame& game)
          previousSector = -1;
          TraceRoom("SSPS2 PLAY: restarting level after death without a checkpoint");
          if (!game.NewGame(world, world, properties.usp_sp)) throw "could not restart the local game";
@@ -399,14 +386,14 @@ index be7ffee..66b953a 100644
          restarted = true;
        } else {
          TraceRoom("SSPS2 PLAY: no checkpoint available");
-@@ -1148,8 +1140,8 @@ bool PlayLoadedSession(CGame& game)
+@@ -1237,8 +1287,8 @@ bool PlayLoadedSession(CGame& game)
                                   FLOAT3D(0, 1, 0) * rotation, FLOAT3D(0, 0, -1) * rotation, viewFocal};
      const bool sampleLighting = RoomDiagnosticsEnabled() && sector
          && (sector->bsc_iInWorld != previousSector || effectsChanged);
 -    const bool unlitTemple = profileHatshepsut && ps2ReducedParticles && sector
 -        && IsDarkAmbient(sector->bsc_colAmbient) && TempleInterior(sector->bsc_iInWorld);
 +    const bool unlitTemple = ps2ReducedParticles && sector
-+        && IsDarkAmbient(sector->bsc_colAmbient) && TempleInterior(world, sector->bsc_iInWorld);
++        && IsDarkAmbient(sector->bsc_colAmbient) && TempleInterior(profileHatshepsut, sector->bsc_iInWorld);
      BeginRoomFrame(sector ? sector->bsc_iInWorld : -1, sampleLighting, unlitTemple);
      renderer.BeginFrame(world.wo_colBackground);
      unsigned throughPortal, background, modelTriangles, brushTriangles;

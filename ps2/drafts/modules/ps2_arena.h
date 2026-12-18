@@ -131,7 +131,8 @@ public:
   // Level-lifetime data (brush meshes, texture tables).
   void* AllocateFront(std::size_t bytes, std::size_t align = CacheLine) {
     if (!IsPowerOfTwo(align)) return nullptr;
-    const std::size_t offset = AlignUp(front, align);
+    const auto addr = reinterpret_cast<std::uintptr_t>(base) + front;
+    const std::size_t offset = front + ((-addr) & (align - 1));
     if (offset > back || bytes > back - offset) return Fail();
     front = offset + bytes;
     Track();
@@ -141,7 +142,9 @@ public:
   // Region-lifetime data (portals, visible-sector lists, per-room batches).
   void* AllocateBack(std::size_t bytes, std::size_t align = CacheLine) {
     if (!IsPowerOfTwo(align) || bytes > back) return Fail();
-    const std::size_t offset = (back - bytes) & ~(align - 1);
+    const auto pad = (reinterpret_cast<std::uintptr_t>(base) + back - bytes) & (align - 1);
+    if (pad > back - bytes) return Fail();
+    const std::size_t offset = back - bytes - pad;
     if (offset < front) return Fail();
     back = offset;
     Track();

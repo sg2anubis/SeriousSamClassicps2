@@ -91,6 +91,11 @@ void TestPingPong() {
 int main() {
   TestLinear();
   TestDoubleEnded();
+  alignas(128) unsigned char storage[1088];
+  ps2::DoubleEndedArena misaligned(storage + 64, 1024);
+  assert(misaligned.AllocateFront(64, 128) == storage + 128);
+  assert(misaligned.AllocateBack(64, 128) == storage + 1024);
+  assert(!misaligned.AllocateBack(900, 128));
   TestPingPong();
   std::puts("ps2_arena: all checks passed");
   return 0;

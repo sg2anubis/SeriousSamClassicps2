@@ -43,12 +43,14 @@ void RumbleMixer::Play(const Pulse& pulse, std::uint32_t nowMs) {
     }
   }
   if (!target) {
+    auto remaining = [nowMs](const Active& slot) {
+      const auto small = slot.small && !After(nowMs, slot.smallUntil) ? slot.smallUntil - nowMs : 0u;
+      const auto large = slot.large && !After(nowMs, slot.largeUntil) ? slot.largeUntil - nowMs : 0u;
+      return small > large ? small : large;
+    };
     target = &active[0];
-    for (auto& slot : active) {
-      const auto end = slot.smallUntil > slot.largeUntil ? slot.smallUntil : slot.largeUntil;
-      const auto best = target->smallUntil > target->largeUntil ? target->smallUntil : target->largeUntil;
-      if (end < best) target = &slot;
-    }
+    for (auto& slot : active)
+      if (remaining(slot) < remaining(*target)) target = &slot;
   }
   target->used = true;
   target->small = pulse.small && pulse.smallMs;
@@ -60,7 +62,7 @@ void RumbleMixer::Play(const Pulse& pulse, std::uint32_t nowMs) {
 void RumbleMixer::WeaponFired(int weapon, std::uint32_t nowMs) { Play(WeaponPulse(weapon), nowMs); }
 
 void RumbleMixer::Damaged(float amount, std::uint32_t nowMs) {
-  if (amount <= 0) return;
+  if (!(amount > 0)) return;
   // 5 HP is a tap, 50 HP or more is a full hit.
   float scale = amount / 50.0f;
   if (scale > 1.0f) scale = 1.0f;
@@ -70,7 +72,7 @@ void RumbleMixer::Damaged(float amount, std::uint32_t nowMs) {
 }
 
 void RumbleMixer::Explosion(float distanceMeters, std::uint32_t nowMs) {
-  if (distanceMeters < 0 || distanceMeters > 30.0f) return;
+  if (!(distanceMeters >= 0 && distanceMeters <= 30.0f)) return;
   const float closeness = 1.0f - distanceMeters / 30.0f;
   const auto large = static_cast<std::uint8_t>(60 + 195 * closeness);
   Play({distanceMeters < 8.0f, large, 100, static_cast<std::uint16_t>(150 + 250 * closeness)}, nowMs);
